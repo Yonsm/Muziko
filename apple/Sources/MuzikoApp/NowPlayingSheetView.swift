@@ -85,6 +85,11 @@ public struct NowPlayingSheetView: View {
                 sheetContent(size: geo.size)
             }
         }
+        #if os(iOS)
+        .overlay(alignment: .top) {
+            MuzikoDownloadOverlay(pal: pal, topPadding: 54)
+        }
+        #endif
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onAppear {

@@ -454,7 +454,7 @@ struct MainShellView: View {
     }
 
     private var topStatusOverlay: some View {
-        let showPill = state.toastMessage == nil && (state.isDownloading || (showSlowHint && activeNetworkLoading))
+        let showPill = state.toastMessage == nil && !state.isDownloading && showSlowHint && activeNetworkLoading
         return ZStack(alignment: .top) {
             #if os(macOS)
             Color.clear
@@ -471,36 +471,22 @@ struct MainShellView: View {
             }
 
             if showPill {
-                let isDl = state.isDownloading
                 HStack(spacing: 8) {
-                    if isDl { ProgressView().controlSize(.mini).tint(pal.accent).fixedSize() }
-                    Text(isDl ? state.downloadStatusText : tr("网络较慢", "Slow"))
-                        .font(.system(size: 12.5, weight: isDl ? .medium : .regular))
+                    Text(tr("网络较慢", "Slow"))
+                        .font(.system(size: 12.5, weight: .regular))
                         .monospacedDigit()
-                        .foregroundStyle(isDl ? pal.text : pal.text2)
+                        .foregroundStyle(pal.text2)
                         .lineLimit(1)
-                        .frame(minWidth: isDl ? (MuzikoL10n.isZh ? 82 : 114) : nil, alignment: .leading)
-                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: isDl ? .danger : .secondary, size: .sm) {
-                        if isDl { state.cancelDownloads() } else { state.cancelTabLoading(selectedTab.rawValue) }
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) {
+                        state.cancelTabLoading(selectedTab.rawValue)
                     }
                     .fixedSize()
                 }
-                .padding(.leading, isDl ? 12 : 14).padding(.trailing, 8).padding(.vertical, 5)
+                .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 5)
                 .background(pal.card)
-                .overlay(alignment: .bottomLeading) {
-                    if isDl {
-                        Rectangle()
-                            .fill(pal.accent)
-                            .frame(height: 2.5)
-                            .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
-                            .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
                 .shadow(color: pal.shadowColor, radius: 12, y: 4)
-                .help(isDl ? state.downloadHoverTitle : "")
                 .padding(.top, 8)
                 .transition(.opacity)
             }

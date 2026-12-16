@@ -75,12 +75,31 @@ public struct ContentView: View {
     private var activeTabs: [MuzikoTab] { state.activeTabs }
 
     public var body: some View {
-        MainShellView(
-            activeTabs: activeTabs,
-            selectedTab: $selectedTab,
-            showNowPlaying: $showNowPlaying,
-            nowPlayingInitialPanel: $nowPlayingInitialPanel
-        )
+        ZStack {
+            MainShellView(
+                activeTabs: activeTabs,
+                selectedTab: $selectedTab,
+                showNowPlaying: $showNowPlaying,
+                nowPlayingInitialPanel: $nowPlayingInitialPanel
+            )
+            #if os(macOS)
+            if showNowPlaying {
+                NowPlayingSheetView(
+                    initialPanel: nowPlayingInitialPanel,
+                    onClose: { showNowPlaying = false },
+                    onPanelChange: { nowPlayingInitialPanel = $0 }
+                )
+                .environmentObject(player.timeState)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+                .zIndex(5)
+            }
+            #endif
+        }
+        .animation(.easeOut(duration: 0.18), value: showNowPlaying)
+        .overlay(alignment: .top) {
+            MuzikoDownloadOverlay(pal: pal, topPadding: showNowPlaying ? 54 : 8)
+        }
         .overlay(alignment: .top) {
             MuzikoToastOverlay(pal: pal)
         }
@@ -123,18 +142,6 @@ public struct ContentView: View {
                 .environmentObject(state)
                 .environmentObject(player)
                 .environmentObject(player.timeState)
-        }
-        #elseif os(macOS)
-        .sheet(isPresented: $showNowPlaying) {
-            NowPlayingSheetView(
-                initialPanel: nowPlayingInitialPanel,
-                onClose: { showNowPlaying = false },
-                onPanelChange: { nowPlayingInitialPanel = $0 }
-            )
-            .environmentObject(state)
-            .environmentObject(player)
-            .environmentObject(player.timeState)
-            .muzikoSheetFrame(idealWidth: 920, idealHeight: 680)
         }
         #endif
         .task {
@@ -238,6 +245,54 @@ struct MuzikoToastOverlay: View {
                     state.toastHostStack.removeAll { $0 == hostID }
                 }
             }
+    }
+}
+
+struct MuzikoDownloadOverlay: View {
+    @EnvironmentObject private var state: AppState
+    let pal: WebPalette
+    var topPadding: CGFloat = 8
+
+    var body: some View {
+        let show = state.toastMessage == nil && state.isDownloading
+        ZStack(alignment: .top) {
+            if show {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini).tint(pal.accent).fixedSize()
+                    Text(state.downloadStatusText)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(pal.text)
+                        .lineLimit(1)
+                        .frame(minWidth: MuzikoL10n.isZh ? 82 : 114, alignment: .leading)
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .danger, size: .sm) {
+                        state.cancelDownloads()
+                    }
+                    .fixedSize()
+                }
+                .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 5)
+                .background(pal.card)
+                .overlay(alignment: .bottomLeading) {
+                    Rectangle()
+                        .fill(pal.accent)
+                        .frame(height: 2.5)
+                        .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
+                        .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
+                        .allowsHitTesting(false)
+                }
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.shadowColor, radius: 12, y: 4)
+                #if os(macOS)
+                .help(state.downloadHoverTitle)
+                #endif
+                .padding(.top, topPadding)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .animation(.easeInOut(duration: 0.2), value: show)
+        .animation(.easeInOut(duration: 0.2), value: topPadding)
     }
 }
 
