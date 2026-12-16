@@ -3,6 +3,7 @@
 #include "ui/dialogs.hpp"
 
 #include <dwmapi.h>
+#include <imm.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
@@ -70,6 +71,25 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
       WINDOWPLACEMENT wp{sizeof(wp), 0, static_cast<UINT>(show), {-1, -1}, {-1, -1}, rc};
       placed = SetWindowPlacement(hwnd_, &wp) != FALSE;
     }
+  } else {
+    // 首次启动：按目标显示器 DPI 将默认逻辑尺寸（DIP）换算为物理像素并居中，避免高分屏缩水误入窄屏
+    UINT dpi = GetDpiForWindow(hwnd_);
+    float scale = dpi > 0 ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
+    LONG w = static_cast<LONG>(static_cast<float>(config_.window_w) * scale);
+    LONG h = static_cast<LONG>(static_cast<float>(config_.window_h) * scale);
+    if (HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY)) {
+      MONITORINFO mi{}; mi.cbSize = sizeof(mi);
+      if (GetMonitorInfoW(mon, &mi)) {
+        const RECT& work = mi.rcWork;
+        LONG work_w = work.right - work.left;
+        LONG work_h = work.bottom - work.top;
+        w = std::min<LONG>(w, static_cast<LONG>(work_w * 0.92f));
+        h = std::min<LONG>(h, static_cast<LONG>(work_h * 0.92f));
+        LONG x = work.left + std::max<LONG>(0, (work_w - w) / 2);
+        LONG y = work.top + std::max<LONG>(0, (work_h - h) / 2);
+        SetWindowPos(hwnd_, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+      }
+    }
   }
   if (!placed) ShowWindow(hwnd_, show);
   UpdateWindow(hwnd_);
@@ -86,6 +106,14 @@ int MainWindow::run_loop() {
 }
 
 LRESULT CALLBACK MainWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  if (msg == WM_GETMINMAXINFO) {
+    auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
+    UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
+    float scale = dpi > 0 ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
+    mmi->ptMinTrackSize.x = static_cast<LONG>(460.0f * scale);
+    mmi->ptMinTrackSize.y = static_cast<LONG>(560.0f * scale);
+    return 0;
+  }
   MainWindow* self = nullptr;
   if (msg == WM_NCCREATE) {
     auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
@@ -102,15 +130,9 @@ LRESULT CALLBACK MainWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
     case WM_CREATE:
+      ImmAssociateContext(hwnd_, nullptr);
       on_create();
       return 0;
-    case WM_GETMINMAXINFO: {
-      auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
-      float scale = hwnd_ ? (static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f) : 1.0f;
-      mmi->ptMinTrackSize.x = static_cast<LONG>(640.0f * scale);
-      mmi->ptMinTrackSize.y = static_cast<LONG>(520.0f * scale);
-      return 0;
-    }
     case WM_SIZE:
       if (wp != SIZE_MINIMIZED) {
         on_resize(LOWORD(lp), HIWORD(lp));
@@ -350,6 +372,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == VK_RIGHT) { player_.play_next(false); return 0; }
       if (wp == 'M') { player_.toggle_mute(); return 0; }
       if (wp == 'F') { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
+      if (wp == 'I') { if (const auto* ct = player_.current_track()) show_track_info(*ct); return 0; }
       if (wp == 'L') {
         if (overlay_ == OverlayMode::Lyrics) {
           close_overlay();
@@ -882,7 +905,7 @@ void MainWindow::save_window_placement(bool persist) {
     WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
     if (GetWindowPlacement(hwnd_, &wp)) {
       const RECT& r = wp.rcNormalPosition;
-      if (r.right - r.left >= 640 && r.bottom - r.top >= 520) {
+      if (r.right - r.left >= 460 && r.bottom - r.top >= 520) {
         config_.window_x = r.left;
         config_.window_y = r.top;
         config_.window_w = r.right - r.left;
@@ -937,7 +960,7 @@ void MainWindow::layout() {
   float hpad = (w <= 430.0f) ? 12.0f : 16.0f;
   float dock_h = DockBar::height_for_width(w - hpad * 2.0f);
   float dock_bot = h - 12.0f;
-  float dock_top = std::max(kTopBarH + search_h + chip_bar_h + 60.0f, dock_bot - dock_h);
+  float dock_top = std::max(kTopBarH, dock_bot - dock_h);
   dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
   list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));
   list_.set_bottom_inset(show_browse ? (dock_h + 24.0f) : 18.0f);

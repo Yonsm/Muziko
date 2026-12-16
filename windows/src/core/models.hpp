@@ -218,6 +218,7 @@ struct TrackItem {
   }
 
   std::string local_file() const {
+    if (kind != "library") return "";
     return !rid.empty() ? rid : (key.rfind("library:", 0) == 0 ? key.substr(8) : "");
   }
 

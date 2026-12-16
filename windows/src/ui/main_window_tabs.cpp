@@ -179,6 +179,11 @@ void MainWindow::load_discover() {
     list_.set_error("");
     set_list_items(discover_tracks_);
     invalidate();
+  } else if (discover_tracks_.empty()) {
+    list_.set_error("");
+    set_list_items(discover_tracks_);
+    list_.set_loading(true);
+    invalidate();
   }
   bool fetch_first = src.empty() || summary_.online_sources.empty() || src == summary_.online_sources.front();
   run_bg_task([this, gen, q, src, pl_bid, fetch_first]() -> std::function<void()> {
