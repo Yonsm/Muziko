@@ -235,9 +235,9 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_XBUTTONUP:
-      if (GET_XBUTTON_WPARAM(wp) == XBUTTON1 && overlay_ != OverlayMode::None) {
-        close_overlay();
-        return TRUE;
+      if (GET_XBUTTON_WPARAM(wp) == XBUTTON1) {
+        if (popup_menu_.open) { close_popup_menu(); invalidate(false); return TRUE; }
+        if (overlay_ != OverlayMode::None) { close_overlay(); return TRUE; }
       }
       break;
     case WM_MOUSEWHEEL:
@@ -278,10 +278,8 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           player_.play_previous();
           return TRUE;
         case APPCOMMAND_BROWSER_BACKWARD:
-          if (overlay_ != OverlayMode::None) {
-            close_overlay();
-            return TRUE;
-          }
+          if (popup_menu_.open) { close_popup_menu(); invalidate(false); return TRUE; }
+          if (overlay_ != OverlayMode::None) { close_overlay(); return TRUE; }
           break;
         default:
           break;

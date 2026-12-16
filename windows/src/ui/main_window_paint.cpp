@@ -533,9 +533,9 @@ void MainWindow::on_paint() {
   for (auto& trc : np_tile_rc_) trc = {};
   q_filter_all_rc_ = {}; q_filter_unplayed_rc_ = {}; slow_cancel_rc_ = {}; dl_cancel_rc_ = {};
 
+  D2D1_COLOR_F top_btn_bg = D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.035f : 0.028f);
   auto draw_top_circle_btn = [&](D2D1_RECT_F rc, IconKind ico, float ico_sz, bool hov) {
-    fill_rr(dc, brush, rc, 18.0f, hov ? theme_.surface_hover
-        : D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.035f : 0.028f));
+    fill_rr(dc, brush, rc, 18.0f, hov ? theme_.surface_hover : top_btn_bg);
     brush->SetColor(hov ? theme_.text_primary : theme_.text_secondary);
     dock_.icons().draw(dc, brush, rc, ico, ico_sz);
   };
@@ -576,8 +576,7 @@ void MainWindow::on_paint() {
     float back_w = measure_text_w(dw, btn_fmt, back_lbl, 120.0f, 36.0f, 28.0f) + 36.0f;
     ov_back_rc_ = D2D1::RectF(18.0f, 9.0f, 18.0f + back_w, 45.0f);
     bool back_hov = (ov_top_hover_ == 1);
-    fill_rr(dc, brush, ov_back_rc_, 18.0f, back_hov ? theme_.surface_hover
-        : D2D1::ColorF(theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, theme_.is_dark ? 0.035f : 0.028f));
+    fill_rr(dc, brush, ov_back_rc_, 18.0f, back_hov ? theme_.surface_hover : top_btn_bg);
     D2D1_COLOR_F back_fg = back_hov ? theme_.text_primary : theme_.text_secondary;
     brush->SetColor(back_fg);
     dock_.icons().draw(dc, brush, {ov_back_rc_.left + 8.0f, ov_back_rc_.top, ov_back_rc_.left + 26.0f, ov_back_rc_.bottom}, IconKind::Back, 16.0f);
@@ -585,8 +584,7 @@ void MainWindow::on_paint() {
     size_t qn = user_store_.queue.size();
     int qi = user_store_.queue_index;
     std::wstring cnt = (qn > 0 && qi >= 0 && qi < static_cast<int>(qn)) ? (std::to_wstring(qi + 1) + L"/" + std::to_wstring(qn)) : std::to_wstring(qn);
-    float max_seg = std::max(180.0f, w - (back_w + 26.0f) * 2.0f);
-    float seg_w = std::clamp(max_seg, 180.0f, 286.0f), seg_l = (w - seg_w) * 0.5f, mid = seg_l + seg_w * 0.5f;
+    float seg_w = std::clamp(w - (back_w + 26.0f) * 2.0f, 180.0f, 286.0f), seg_l = (w - seg_w) * 0.5f, mid = seg_l + seg_w * 0.5f;
     card_rr(dc, brush, {seg_l, 10.0f, seg_l + seg_w, 44.0f}, 17.0f, theme_.surface, theme_.border, 1.0f);
     ov_seg_playing_rc_ = D2D1::RectF(seg_l + 3.0f, 13.0f, mid - 1.5f, 41.0f);
     ov_seg_queue_rc_ = D2D1::RectF(mid + 1.5f, 13.0f, seg_l + seg_w - 3.0f, 41.0f);
