@@ -91,6 +91,10 @@ std::wstring fmt_count_label(const char* zh, const char* en, size_t n) {
   return utf8_to_wide(s);
 }
 
+inline D2D1_RECT_F queue_drawer_rect(float w, float dock_top) {
+  return {w - 376.0f, kTopBarH + 6.0f, w - 16.0f, dock_top - 10.0f};
+}
+
 }  // namespace
 
 bool MainWindow::ensure_paint_resources() {
@@ -1042,7 +1046,7 @@ void MainWindow::on_paint() {
     if (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_ && !scan_bar_since_ms_) scan_bar_since_ms_ = now_ms;
     bool is_queue = (overlay_ == OverlayMode::Queue);
     if (is_queue && w >= 900.0f) {
-      draw_shadow_card(dc, brush, {w - 376.0f, kTopBarH + 6.0f, w - 16.0f, dock_.bounds().top - 10.0f},
+      draw_shadow_card(dc, brush, queue_drawer_rect(w, dock_.bounds().top),
                        18.0f, 18.0f, 4.0f, theme_.is_dark ? 0.34f : 0.12f, theme_);
       draw_txt(dc, brush, np_title_fmt_.Get(), {w - 360.0f, kTopBarH + 16.0f, w - 32.0f, kTopBarH + 46.0f},
                fmt_count_label("播放队列", "Queue", user_store_.queue.size()), theme_.text_primary);
@@ -1504,7 +1508,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         return;
       }
       case DockHitAction::ToggleLyrics:
-        if (overlay_ == OverlayMode::Lyrics && lyrics_in_cover_) { close_overlay(); return; }
+        if (overlay_ == OverlayMode::Lyrics && (lyrics_in_cover_ || w >= 720.0f)) { close_overlay(); return; }
         if (const TrackItem* tr_cur = player_.current_track(); tr_cur && tr_cur->kind != "radio" && tr_cur->kind != "podcast") {
           open_overlay_lyrics(true);
         }
@@ -1581,7 +1585,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
 
   if (overlay_ == OverlayMode::Queue && w >= 900.0f) {
-    if (!in_rect(D2D1_RECT_F{w - 376.0f, kTopBarH + 6.0f, w - 16.0f, dock_.bounds().top - 10.0f}, dip_x, dip_y) &&
+    if (!in_rect(queue_drawer_rect(w, dock_.bounds().top), dip_x, dip_y) &&
         dip_y >= kTopBarH && dip_y < dock_.bounds().top) {
       close_overlay();
       return;
