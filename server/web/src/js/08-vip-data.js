@@ -521,7 +521,7 @@
     return root;
   }
 
-  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0, tfSeq = 0, tfNeedReload = false, tfImporting = false, tfCopying = false;
+  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfQrLoading = false, tfGen = 0, tfSeq = 0, tfNeedReload = false, tfImporting = false, tfCopying = false;
   const setTfTextErr = (msg) => { const e = $('tfTextErr'); if (e) { e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; } };
   const syncTfCopyBtn = () => { if ($('btnTfCopy')) $('btnTfCopy').disabled = tfCopying; };
   const syncTfImportBtn = () => { if ($('btnTfImport')) $('btnTfImport').disabled = tfImporting || !($('tfTextInput')?.value || '').trim(); };
@@ -534,6 +534,7 @@
     syncTfImportBtn();
     if (tfPollTimer) { clearInterval(tfPollTimer); tfPollTimer = null; }
     tfPolling = false;
+    tfQrLoading = false;
     tfSessionId = '';
   }
   const tfKindLabel = (k) => k === 'vip' ? tr('平台账号', 'Platform Accounts') : (k === 'sources' ? tr('动态音源', 'Dynamic Sources') : tr('用户数据', 'User Data'));
@@ -558,6 +559,7 @@
   async function startTransferQR(refresh = false) {
     stopTransferSession();
     const myGen = ++tfGen;
+    tfQrLoading = true;
     const img = $('tfQrImg'), st = $('tfQrStatus'), openBtn = $('btnTfOpen');
     const keepPrev = refresh && !!img?.getAttribute('src');
     if (!keepPrev) {
@@ -568,6 +570,7 @@
     try {
       const d = await rpc('transfer_start', { kind: tfKind });
       if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) return;
+      tfQrLoading = false;
       tfSessionId = d.id || '';
       if (openBtn && d.localUrl) { openBtn.href = d.localUrl; openBtn.style.display = ''; }
       if ($('tfQrStage')) $('tfQrStage').style.display = d.qrPng ? 'flex' : 'none';
@@ -609,7 +612,10 @@
         } catch (_) {} finally { tfPolling = false; }
       }, 1500);
     } catch (err) {
-      if (myGen === tfGen && st) st.textContent = err.message || tr('启动迁移失败', 'Failed to start transfer');
+      if (myGen === tfGen) {
+        tfQrLoading = false;
+        if (st) st.textContent = err.message || tr('启动迁移失败', 'Failed to start transfer');
+      }
     }
   }
   async function finishTransferImport(kind, res) {
@@ -649,7 +655,7 @@
   $('tfTextInput').oninput = () => { setTfTextErr(''); syncTfImportBtn(); };
   $('btnTfTabText').onclick = () => { if (tfTab !== 'text') setTransferTab('text'); };
   $('btnTfTabQr').onclick = () => { if (tfTab !== 'qr') setTransferTab('qr'); };
-  if ($('tfQrBox')) $('tfQrBox').onclick = () => { if (tfTab === 'qr') void startTransferQR(true); };
+  if ($('tfQrBox')) $('tfQrBox').onclick = () => { if (tfTab === 'qr' && !tfQrLoading) void startTransferQR(true); };
   $('btnTfCopy').onclick = async () => {
     if (tfCopying) return;
     const seq = tfSeq;
