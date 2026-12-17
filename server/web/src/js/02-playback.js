@@ -185,7 +185,7 @@
   }
 
   function setBuffering(on) {
-    [$('btnPlay'), $('sheetPlay')].forEach((b) => { if (b) b.classList.toggle('loading', !!on); });
+    if ($('btnPlay')) $('btnPlay').classList.toggle('loading', !!on);
   }
 
   const COVER_ICONS = { podcast: 'podcast', radio: 'radio', '': 'music' };
@@ -209,8 +209,6 @@
   function setPlayIcon(playing) {
     $('icoPlay').style.display = playing ? 'none' : 'block';
     $('icoPause').style.display = playing ? 'block' : 'none';
-    $('icoPlayBig').style.display = playing ? 'none' : 'block';
-    $('icoPauseBig').style.display = playing ? 'block' : 'none';
     document.body.classList.toggle('audio-playing', !!playing);
   }
 
@@ -233,12 +231,11 @@
     const hasQueue = state.queue.length > 0;
     const isLive = isLiveTrack(cur);
     if ($('dockProg')) $('dockProg').classList.toggle('is-live', isLive);
-    if ($('sheetProg')) $('sheetProg').classList.toggle('is-live', isLive);
     if ($('btnPlay')) $('btnPlay').title = hasTrack ? tr('播放 / 暂停', 'Play / Pause') : tr('播放当前列表', 'Play current list');
-    [$('sheetPlay'), $('sheetInfo'), $('embInfo'), $('sheetFav'), $('embFav'), $('btnDockFav'), $('sheetAddPl'), $('embAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
-    [$('btnPrev'), $('btnNext'), $('sheetPrev'), $('sheetNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
+    [$('embInfo'), $('embFav'), $('btnDockFav'), $('embAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
+    [$('btnPrev'), $('btnNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
     const canSeek = hasTrack && !isLive && Number.isFinite(audio.duration) && audio.duration > 0;
-    [$('seekBar'), $('sheetSeekBar')].forEach((bar) => { if (bar) bar.disabled = !canSeek; });
+    if ($('seekBar')) $('seekBar').disabled = !canSeek;
     const canLyric = supportsLyrics(cur);
     if ($('btnLyric')) {
       $('btnLyric').disabled = !canLyric;

@@ -206,8 +206,6 @@
     if (activeRow) activeRow.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'instant' });
   }
   const sheetSegEl = $('sheetSeg');
-  const sheetTopEl = document.querySelector('#sheetBackdrop .sheet-top');
-  const headerInnerEl = document.querySelector('header .header-inner');
   state.sheetMode = 'cover';
   function syncDockTools() {
     const fp = document.querySelector('.float-player');
@@ -265,16 +263,6 @@
     }
     if ($('btnQueue')) $('btnQueue').classList.toggle('active', open && (cols === 3 || eff === 'queue'));
   }
-  function syncSheetSegMount() {
-    if (!sheetSegEl || !sheetTopEl || !headerInnerEl) return;
-    const embedded = $('sheetBackdrop').classList.contains('open') && isWideSheet();
-    if (embedded) {
-      if (sheetSegEl.parentElement !== headerInnerEl) headerInnerEl.appendChild(sheetSegEl);
-    } else if (sheetSegEl.parentElement !== sheetTopEl) {
-      sheetTopEl.insertBefore(sheetSegEl, $('btnQueueMore') || null);
-    }
-    syncSheetDockActive();
-  }
   function syncSheetLayout() {
     const cols = sheetCols();
     const eff = (cols === 2 && state.sheetMode !== 'queue') ? 'lyric' : state.sheetMode;
@@ -294,7 +282,6 @@
       $('sheetTabQueue').classList.toggle('active', !locked && eff === 'queue');
       $('sheetTabQueue').disabled = locked;
     }
-    if ($('btnQueueMore')) $('btnQueueMore').style.display = (queueVisible() && state.queue.length > 0) ? '' : 'none';
     syncSheetDockActive();
   }
   function openSheet(mode) {
@@ -303,7 +290,7 @@
     const norm = mode === 'queue' ? 'queue' : (mode === 'lyric' ? 'lyric' : 'cover');
     state.sheetMode = (cols === 2 && norm === 'cover') ? 'lyric' : norm;
     const wasOpen = $('sheetBackdrop').classList.contains('open');
-    openOverlay($('sheetBackdrop'), cols >= 2 ? null : $('btnCloseSheet'));
+    openOverlay($('sheetBackdrop'), null);
     syncSheetLayout();
     syncDockTools();
     if (queueVisible()) {
@@ -330,21 +317,11 @@
     else if (typeof mql.addListener === 'function') mql.addListener(onSheetBreakpointChange);
   });
   const closeSheet = () => closeOverlay($('sheetBackdrop'));
-  document.querySelectorAll('.sheet-backdrop').forEach((box) => {
-    const top = box.querySelector('.sheet-top'), card = box.querySelector('.sheet');
-    if (!top || !card) return;
-    let y0 = null, dy = 0;
-    top.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
-    top.addEventListener('touchmove', (e) => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); if (dy > 4) { card.style.transition = 'none'; card.style.transform = 'translateY(' + dy + 'px)'; } }, { passive: true });
-    const end = () => { if (y0 === null) return; const close = dy > 64; y0 = null; dy = 0; card.style.transition = ''; card.style.transform = ''; if (close) closeSheet(); };
-    top.addEventListener('touchend', end, { passive: true });
-    top.addEventListener('touchcancel', end, { passive: true });
-  });
   const toggleNowPlayingPanel = (panel, fromMini) => {
     const open = $('sheetBackdrop').classList.contains('open');
     const cols = sheetCols();
     const curEff = (cols === 2 && state.sheetMode !== 'queue') ? 'lyric' : state.sheetMode;
-    if (open && (cols === 3 || curEff === panel || (fromMini && cols >= 2))) { closeSheet(); return; }
+    if (open && (fromMini || cols === 3 || curEff === panel)) { closeSheet(); return; }
     openSheet(panel);
   };
   const openNowPlayingFromBar = () => toggleNowPlayingPanel(sheetCols() >= 2 ? 'lyric' : 'cover', true);
@@ -357,7 +334,6 @@
   $('btnLyric').onclick = () => { if (supportsLyrics(currentTrack())) toggleNowPlayingPanel('lyric', false); };
   $('btnQueue').onclick = () => toggleNowPlayingPanel('queue', false);
   const toggleCurrentFav = () => { const cur = currentTrack(); if (cur) toggleFavorite(cur); };
-  $('sheetFav').onclick = toggleCurrentFav;
   if ($('embFav')) $('embFav').onclick = toggleCurrentFav;
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
   if ($('sheetTabCover')) $('sheetTabCover').onclick = () => openSheet('cover');
@@ -432,12 +408,6 @@
     else if (op === 'clear') clearQueue();
     return true;
   }
-  if ($('btnQueueMore')) $('btnQueueMore').onclick = (e) => {
-    e.stopPropagation();
-    if (!state.queue.length) return;
-    openRegionPopover(e.currentTarget, buildQueueMenuItems(), null, runQueueMenuAction);
-  };
-
   function setToolBtnLabel(id, txt) {
     const el = $(id);
     if (!el) return;
@@ -449,14 +419,13 @@
     const m = PLAY_MODES[state.playModeIdx] || PLAY_MODES[0];
     const isCustom = m.id !== 'list';
     const href = '#i-' + m.ico;
-    [$('btnLoop'), $('sheetLoop'), $('embLoop')].forEach((btn) => {
+    [$('btnLoop'), $('embLoop')].forEach((btn) => {
       if (!btn) return;
       btn.classList.toggle('active', isCustom);
       const use = btn.querySelector('use');
       if (use && use.getAttribute('href') !== href) use.setAttribute('href', href);
     });
     $('btnLoop').title = tr('播放模式：', 'Mode: ') + m.label;
-    setToolBtnLabel('sheetLoop', m.label);
     setToolBtnLabel('embLoop', m.label);
   }
   function toggleLoop() {
@@ -477,13 +446,12 @@
     $('btnSpeed').disabled = isLive;
     $('btnSpeed').title = tip;
     $('btnSpeed').classList.toggle('active', !isLive && spd !== 1.0);
-    [$('sheetSpeed'), $('embSpeed')].forEach((btn) => {
-      if (!btn) return;
-      setToolBtnLabel(btn.id, txt);
-      btn.disabled = isLive;
-      btn.title = isLive ? tip : tr('切换播放倍速', 'Switch playback speed');
-      btn.classList.toggle('active', !isLive && spd !== 1.0);
-    });
+    if ($('embSpeed')) {
+      setToolBtnLabel('embSpeed', txt);
+      $('embSpeed').disabled = isLive;
+      $('embSpeed').title = isLive ? tip : tr('切换播放倍速', 'Switch playback speed');
+      $('embSpeed').classList.toggle('active', !isLive && spd !== 1.0);
+    }
     if (notify && !isLive) {
       try { saveLocalValue('speed_idx', String(state.speedIdx)); } catch (_) {}
       showToast(tr('倍速 ', 'Speed ') + txt);
@@ -500,17 +468,15 @@
   function updateSleepDisplay() {
     if (!state.sleepMinutes || !sleepEndAt) {
       $('btnSleep').title = tr('睡眠定时', 'Sleep timer');
-      setToolBtnLabel('sheetSleep', tr('睡眠定时', 'Sleep'));
       setToolBtnLabel('embSleep', tr('定时', 'Sleep'));
-      [$('btnSleep'), $('sheetSleep'), $('embSleep')].forEach((b) => b && b.classList.remove('active'));
+      [$('btnSleep'), $('embSleep')].forEach((b) => b && b.classList.remove('active'));
       return;
     }
     const leftSec = Math.max(0, Math.ceil((sleepEndAt - Date.now()) / 1000));
     const leftMin = Math.ceil(leftSec / 60);
     $('btnSleep').title = tr('睡眠定时：剩余 ', 'Sleep: ') + leftMin + tr(' 分钟', ' min');
-    setToolBtnLabel('sheetSleep', fmtTime(leftSec));
     setToolBtnLabel('embSleep', fmtTime(leftSec));
-    [$('btnSleep'), $('sheetSleep'), $('embSleep')].forEach((b) => b && b.classList.add('active'));
+    [$('btnSleep'), $('embSleep')].forEach((b) => b && b.classList.add('active'));
   }
   function cycleSleep() {
     const nextIdx = (sleepSteps.indexOf(state.sleepMinutes) + 1) % sleepSteps.length;
@@ -536,9 +502,9 @@
       showToast(tr('已关闭睡眠定时', 'Sleep timer off'));
     }
   }
-  [$('btnLoop'), $('sheetLoop'), $('embLoop')].forEach((b) => { if (b) b.onclick = toggleLoop; });
-  [$('btnSpeed'), $('sheetSpeed'), $('embSpeed')].forEach((b) => { if (b) b.onclick = cycleSpeed; });
-  [$('btnSleep'), $('sheetSleep'), $('embSleep')].forEach((b) => { if (b) b.onclick = cycleSleep; });
+  [$('btnLoop'), $('embLoop')].forEach((b) => { if (b) b.onclick = toggleLoop; });
+  [$('btnSpeed'), $('embSpeed')].forEach((b) => { if (b) b.onclick = cycleSpeed; });
+  [$('btnSleep'), $('embSleep')].forEach((b) => { if (b) b.onclick = cycleSleep; });
 
   document.querySelectorAll('.tab-btn').forEach((btn) => { btn.onclick = () => switchTab(btn.dataset.tab); });
   $('localFilterForm').addEventListener('submit', (ev) => { ev.preventDefault(); void refreshLocal(); });
@@ -570,7 +536,6 @@
   } catch (_) {}
   renderSourceBar();
   const addCurrentToPlaylist = () => { const cur = currentTrack(); if (cur) addTrackToPlaylistPrompt(cur); else showToast(tr('当前未在播放', 'Not playing')); };
-  if ($('sheetAddPl')) $('sheetAddPl').onclick = addCurrentToPlaylist;
   if ($('embAddPl')) $('embAddPl').onclick = addCurrentToPlaylist;
   renderVipCard();
   document.querySelectorAll('#qualityBar .qual-btn').forEach((b) => {

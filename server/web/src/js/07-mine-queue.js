@@ -282,7 +282,7 @@
     const isRadio = !!(cur && cur.kind === 'radio');
     const key = cur ? itemKey(cur) : '';
     const isOn = isRadio ? isRadioSubscribed(cur) : !!(cur && state.favKeys.has(key));
-    [$('sheetFav'), $('btnDockFav'), $('embFav')].forEach((btn) => {
+    [$('btnDockFav'), $('embFav')].forEach((btn) => {
       if (!btn) return;
       btn.style.display = '';
       btn.classList.toggle('fav-on', isOn);
@@ -295,12 +295,12 @@
       const lbl = $('embFav').querySelector('.np-tool-lbl');
       if (lbl) lbl.textContent = isOn ? tr('已收藏', 'Saved') : tr('收藏', 'Favorite');
     }
-    [$('sheetAddPl'), $('embAddPl')].forEach((btn) => { if (btn) btn.style.display = isRadio ? 'none' : ''; });
+    if ($('embAddPl')) $('embAddPl').style.display = isRadio ? 'none' : '';
     const canWrite = canDownloadTracks();
     const canDl = !!(canWrite && isDownloadableItem(cur));
     const canDel = !!(canWrite && cur && cur.kind === 'library' && cur.file);
-    [$('sheetDownload'), $('embDownload')].forEach((btn) => { if (btn) btn.style.display = canDl ? '' : 'none'; });
-    [$('sheetDelete'), $('embDelete')].forEach((btn) => { if (btn) btn.style.display = canDel ? '' : 'none'; });
+    if ($('embDownload')) $('embDownload').style.display = canDl ? '' : 'none';
+    if ($('embDelete')) $('embDelete').style.display = canDel ? '' : 'none';
     syncTransportStates();
   }
 
@@ -368,9 +368,7 @@
       renderBigMetaTags(item);
       syncTransportStates();
       if (Number.isFinite(saved.time) && saved.time > 1 && item.kind !== 'radio') {
-        const resumed = fmtTime(saved.time);
-        $('curTime').textContent = resumed;
-        if ($('sheetCurTime')) $('sheetCurTime').textContent = resumed;
+        $('curTime').textContent = fmtTime(saved.time);
       }
       if (item.pic) setCover(item.pic);
       const playUrl = resolvedPlayUrl(item, false, state.effectiveQuality);
@@ -424,8 +422,6 @@
     const countText = total && state.current >= 0 ? (state.current + 1) + '/' + total : total;
     $('sheetTabQueue').textContent = tr('队列', 'Queue') + ' (' + countText + ')';
     syncSheetFav();
-    const qMore = $('btnQueueMore');
-    if (qMore) qMore.style.display = (queueVisible() && total > 0) ? '' : 'none';
     if (!queueVisible()) return;
     const podFeed = total ? queuePodcastFeed() : null;
     if (!podFeed) state.podcastUnheardOnly = false;
@@ -481,7 +477,6 @@
       const artHTML = picSrc
         ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">'
         : coverFallbackSVG(item.kind);
-      const badge = trackBadge(item);
       const vipTag = item.vipTag || '';
       const vipSt = vipTag && item.source ? (state.vips || []).find((a) => a.platform === item.source) : null;
       const vipOn = vipTag ? (!!item.vipPlayable && (!vipSt || (!!vipSt.loggedIn && vipSt.tokenState !== 'invalid'))) : false;
@@ -491,13 +486,12 @@
       row.innerHTML =
         '<div class="row-art">' + artHTML + (isPlaying ? '<div class="eq-overlay"><span class="eq"><i></i><i></i><i></i></span></div>' : '') + '</div>' +
         '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
-        vipHTML + (badge ? '<span class="tag"></span>' : '') +
+        vipHTML +
         '<div class="row-actions"><button type="button" class="drag-handle" data-act="drag" title="' + tr('拖动排序', 'Drag to reorder') + '">' + SVG_GRIP + '</button><button class="icon-btn" type="button" data-act="m" title="' + tr('更多操作', 'More') + '">' + SVG_MORE + '</button></div>';
       if (picSrc) row.querySelector('.row-art img').src = picSrc;
       row.querySelector('.row-title').textContent = item.title;
       row.querySelector('.row-sub').textContent = item.kind === 'podcast' ? podcastEpisodeSub(item) : (item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library')));
       if (vipTag) row.querySelector('.vip-pill').textContent = vipTag;
-      if (badge) row.querySelector('.tag').textContent = badge;
       frag.appendChild(row);
     }
     body.appendChild(frag);
