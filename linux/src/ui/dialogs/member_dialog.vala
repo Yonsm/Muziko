@@ -72,7 +72,7 @@ namespace Muziko {
                 prepare_modal_window (this, parent, 500, dyn_h);
                 build_readonly_ui ();
             } else {
-                prepare_modal_window (this, parent, 500, 524);
+                prepare_modal_window (this, parent, 500, 500);
                 build_flat_ui ();
             }
 
