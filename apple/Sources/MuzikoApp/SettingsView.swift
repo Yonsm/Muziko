@@ -934,6 +934,7 @@ struct DataTransferSheet: View {
     @Environment(\.colorScheme) private var colorScheme
 
     let kind: String
+    let tabHeight: CGFloat
     let onImported: (() -> Void)?
     let onClose: () -> Void
 
@@ -956,8 +957,9 @@ struct DataTransferSheet: View {
     @State private var safariItem: IdentifiableURL? = nil
     #endif
 
-    init(kind: String, initialTab: Tab = .qr, onImported: (() -> Void)? = nil, onClose: @escaping () -> Void) {
+    init(kind: String, initialTab: Tab = .qr, tabHeight: CGFloat = 388, onImported: (() -> Void)? = nil, onClose: @escaping () -> Void) {
         self.kind = kind
+        self.tabHeight = tabHeight
         self.onImported = onImported
         self.onClose = onClose
         _tab = State(initialValue: initialTab)
@@ -1072,6 +1074,7 @@ struct DataTransferSheet: View {
             fallbackTitle: Self.windowTitle(for: kind),
             pal: pal,
             state: state,
+            tabHeight: tabHeight,
             onClose: onClose
         ) {
             if tab == .text {
@@ -1156,7 +1159,7 @@ struct DataTransferSheet: View {
 
     private var qrBody: some View {
         VStack(spacing: 12) {
-            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, showStage: hasLan, pal: pal) { startQR() }
+            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, showStage: hasLan, cardSize: min(264, max(160, tabHeight - 110)), pal: pal) { startQR() }
 
             Spacer(minLength: 4)
 
