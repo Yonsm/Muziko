@@ -436,8 +436,8 @@
   .modal-head .modal-back, .modal-head [data-close] { grid-column: 1; justify-self: start; }
   #vipModal .modal-box, #transferModal .modal-box, #trackInfoModal .modal-box, #srcModal .modal-box, #updateModal .modal-box { max-width: 500px; }
   #playlistModal .modal-box { max-width: 420px; }
-  #transferModal .modal-box, #vipModal .modal-box:not(.is-list) { height: min(524px, 100%); }
-  #srcModal .modal-box { height: min(680px, 100%); }
+  #transferModal .modal-box, #vipModal .modal-box:not(.is-list) { height: min(500px, 100%); }
+  #srcModal .modal-box { height: 100%; }
   #vipModal .modal-box.is-list { height: auto; max-height: 100%; }
   #vipModal .modal-btns, #transferModal .modal-btns { margin-top: auto; width: 100%; }
   #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
@@ -555,7 +555,6 @@
   .brand-mark { position: relative; }
   .brand-main.has-update-dot .brand-mark::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--card); pointer-events: none; }
   .update-ver-pill.is-latest { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
-  #updateModal .modal-box { max-width: 500px; }
   .update-ver-bar, .update-notes { border-radius: 14px; background: var(--bg); border: 1px solid var(--line); }
   .update-ver-bar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; flex-shrink: 0; }
   .update-ver-pill { font: 600 13px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 10px; border-radius: var(--r-pill); background: var(--card); color: var(--text-2); border: 1px solid var(--line); }
