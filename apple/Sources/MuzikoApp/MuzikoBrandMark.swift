@@ -946,6 +946,7 @@ public struct MuzikoAutoScroll<Content: View>: View {
         ViewThatFits(in: .vertical) {
             content()
             ScrollView(.vertical, showsIndicators: false) { content() }
+                .muzikoVerticalEdgeFade()
         }
     }
 }
@@ -984,7 +985,18 @@ struct MuzikoTextEditorCard: View {
             #endif
         }
         .frame(minHeight: minHeight, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [pal.bg, pal.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 12)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [pal.bg.opacity(0), pal.bg], startPoint: .top, endPoint: .bottom)
+                .frame(height: 12)
+                .allowsHitTesting(false)
+        }
         .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
     }
     @ViewBuilder private var swiftUIEditor: some View {
@@ -993,7 +1005,7 @@ struct MuzikoTextEditorCard: View {
             .foregroundStyle(pal.text)
             .scrollContentBackground(.hidden)
             .disabled(disabled)
-            .padding(.horizontal, 7).padding(.vertical, 6)
+            .padding(.horizontal, 7).padding(.vertical, 8)
         if let focused { editor.focused(focused) } else { editor }
     }
 }
@@ -1026,7 +1038,7 @@ private struct MuzikoNoWrapTextView: NSViewRepresentable {
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.textContainer?.widthTracksTextView = false
         tv.textContainer?.containerSize = tv.maxSize
-        tv.textContainerInset = NSSize(width: 4, height: 6)
+        tv.textContainerInset = NSSize(width: 4, height: 8)
         tv.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         tv.textColor = textColor; tv.insertionPointColor = accentColor
         tv.isEditable = isEditable; tv.string = text; tv.delegate = context.coordinator
@@ -1043,7 +1055,45 @@ private struct MuzikoNoWrapTextView: NSViewRepresentable {
 }
 #endif
 
+private struct MuzikoVerticalEdgeFadeModifier: ViewModifier {
+    let height: CGFloat
+    @State private var canUp = false
+    @State private var canDown = false
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: SIMD2<Int>.self) { geo in
+                    let maxY = geo.contentSize.height - geo.containerSize.height
+                    let y = geo.contentOffset.y + geo.contentInsets.top
+                    return SIMD2(maxY > 2 && y > 2 ? 1 : 0, maxY > 2 && y < maxY - 2 ? 1 : 0)
+                } action: { _, v in
+                    let u = v.x != 0, d = v.y != 0
+                    if canUp != u { canUp = u }
+                    if canDown != d { canDown = d }
+                }
+                .mask {
+                    VStack(spacing: 0) {
+                        if canUp {
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: height)
+                        }
+                        Color.black
+                        if canDown {
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: height)
+                        }
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 extension View {
+    func muzikoVerticalEdgeFade(height: CGFloat = 16) -> some View {
+        modifier(MuzikoVerticalEdgeFadeModifier(height: height))
+    }
+
     func muzikoInsetCard(pal: WebPalette, radius: CGFloat = 14) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return self.background(pal.bg, in: shape).overlay(shape.stroke(pal.line, lineWidth: 1))
@@ -1244,7 +1294,7 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         let measured = ceil(NSHostingController(rootView: bodyView.frame(width: targetW)).sizeThatFits(in: CGSize(width: targetW, height: .greatestFiniteMagnitude)).height)
         let targetH = min(maxContentH, max(120, measured))
         let root: AnyView = measured > maxContentH
-            ? AnyView(ScrollView(.vertical, showsIndicators: true) { bodyView }.frame(width: targetW, height: targetH))
+            ? AnyView(ScrollView(.vertical, showsIndicators: true) { bodyView }.muzikoVerticalEdgeFade().frame(width: targetW, height: targetH))
             : AnyView(bodyView.frame(width: targetW))
         let hc = NSHostingController(rootView: root)
         if #available(macOS 13.0, *) { hc.sizingOptions = measured > maxContentH ? [] : [.preferredContentSize] }
