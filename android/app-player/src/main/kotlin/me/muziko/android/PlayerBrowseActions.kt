@@ -761,12 +761,16 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
         onBatchDownloadQueue = if (features.canWriteLibrary) ({ enqueueDownloads(eng.queue) }) else null,
         onSaveQueuePlaylist = { showCreatePlaylistDialog(eng.queue.filter { it.kind != "radio" && it.kind != "podcast" }, suggestedQueuePlaylistName()) },
         onShowTrackInfo = { showTrackInfoDialog(it) },
-        onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos) },
+        onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos, alignRight = true) },
         onRemoveFromQueue = { removeFromQueueSync(it) },
         onQueueCleared = { activeQueueTitle = ""; queueSortMode = "" },
         queueSortMode = { queueSortMode },
         onSortQueue = { sortQueue(it) },
         onCancelDownload = { cancelDownloads() },
+        isVipUnlocked = { item ->
+            val vipSt = vips.firstOrNull { it.platform.equals(item.source, ignoreCase = true) }
+            if (vipSt != null) vipSt.loggedIn && vipSt.tokenState != "invalid" && (item.vipPlayable || item.vipTag.equals("VIP", ignoreCase = true)) else item.vipPlayable
+        },
         initialPanel = initialPanel
     ).also {
         it.setOnDismissListener {
@@ -1200,7 +1204,7 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
         copyToClipboard(rows.joinToString("\n") { (l, v, _) -> "$l: $v" })
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
-    dlgRef = showCardDialog(card, maxWidthDp = 480, fullScreen = true, sheetBgColor = th.card)
+    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card)
     if (isCur && eng?.isProxied == true && track.kind == "online" && track.source.isNotEmpty() && track.rid.isNotEmpty()) {
         val qVal = eng.audioQuality.value
         runIo {
