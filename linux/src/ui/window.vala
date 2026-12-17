@@ -423,10 +423,38 @@ namespace Muziko {
         }
 
         private int last_layout_width = -1;
+        private uint window_save_timer_id = 0;
+
+        private void schedule_save_window () {
+            if (window_save_timer_id > 0) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
+            window_save_timer_id = Timeout.add (400, () => {
+                window_save_timer_id = 0;
+                save_window_state ();
+                return Source.REMOVE;
+            });
+        }
+
+        public void save_window_state () {
+            if (window_save_timer_id > 0) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
+            if (!alive) return;
+            int alloc_w = get_width ();
+            int alloc_h = get_height ();
+            if (get_mapped () && !maximized && !fullscreened && alloc_w >= 360 && alloc_h >= 480) {
+                controller.config.window_w = alloc_w;
+                controller.config.window_h = alloc_h;
+            }
+            controller.config.window_max = maximized;
+            ConfigStore.save_window (controller.config);
+        }
 
         private void setup_responsive_layout () {
             notify["default-width"].connect (sync_responsive);
+            notify["default-height"].connect (sync_responsive);
             notify["maximized"].connect (() => {
+                if (alive && get_mapped ()) {
+                    controller.config.window_max = maximized;
+                    schedule_save_window ();
+                }
                 Idle.add (() => {
                     if (alive) sync_responsive ();
                     return Source.REMOVE;
@@ -448,7 +476,7 @@ namespace Muziko {
                 });
             });
             close_request.connect (() => {
-                controller.config.window_max = maximized; ConfigStore.save_window (controller.config);
+                save_window_state ();
                 alive = false;
                 exporting = false;
                 end_boot_connect ();
@@ -462,15 +490,22 @@ namespace Muziko {
         }
 
         private void sync_responsive () {
-            int w = get_width ();
+            int alloc_w = get_width ();
+            int alloc_h = get_height ();
+            if (get_mapped () && !maximized && !fullscreened && alloc_w >= 360 && alloc_h >= 480) {
+                if (controller.config.window_w != alloc_w || controller.config.window_h != alloc_h) {
+                    controller.config.window_w = alloc_w;
+                    controller.config.window_h = alloc_h;
+                    schedule_save_window ();
+                }
+            }
+            int w = alloc_w;
             if (w <= 0) {
                 var surf = get_surface ();
                 if (surf != null) w = surf.get_width ();
             }
             if (w <= 0) w = default_width;
-            int h = get_height ();
-            if (h <= 0) h = default_height;
-            if (!maximized && !fullscreened && w >= 360 && h >= 480) { controller.config.window_w = w; controller.config.window_h = h; }
+            int h = alloc_h > 0 ? alloc_h : default_height;
             now_playing_sheet.set_layout_width (w, h);
             if (w == last_layout_width) return;
             last_layout_width = w;
