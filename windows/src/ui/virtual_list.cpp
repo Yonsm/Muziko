@@ -610,12 +610,14 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                    D2D1::RectF(text_left, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
     }
 
-    if (has_grip) {
-      D2D1_RECT_F grip_rc = D2D1::RectF(cell_r - 58.0f, y0 + (rh - 36.0f) * 0.5f, cell_r - 36.0f, y0 + (rh + 36.0f) * 0.5f);
+    if (has_grip && (is_hover || is_dragged)) {
+      float gx = cell_r - 47.0f;
       D2D1_COLOR_F gc = is_dragged ? theme.accent : theme.text_secondary;
-      if (!is_dragged) gc.a *= is_hover ? 0.95f : 0.28f;
+      if (!is_dragged) gc.a *= 0.92f;
       brush->SetColor(gc);
-      icons_.draw(dc, brush, grip_rc, IconKind::Menu, 13.0f, 1.55f);
+      for (float dx : {-2.0f, 2.0f})
+        for (float dy : {-4.0f, 0.0f, 4.0f})
+          dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(gx + dx, mid_y + dy), 1.15f, 1.15f), brush);
     }
     D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 36.0f, mid_y - 17.0f,
                                    cell_r - 2.0f, mid_y + 17.0f);
