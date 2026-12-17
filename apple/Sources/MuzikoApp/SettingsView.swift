@@ -1247,7 +1247,6 @@ struct MuzikoQRStageView: View {
                 .clipShape(card)
                 .fixedSize()
                 .frame(maxWidth: .infinity)
-                .padding(.top, 4)
                 .contentShape(Rectangle())
                 .onTapGesture { if !refreshing { onRefresh() } }
                 #if os(macOS)
