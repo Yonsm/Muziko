@@ -280,9 +280,7 @@
   function renderLyricDrawer() {
     const body = $('lyricBody');
     const wrap = $('lrcWrap');
-    const btnLrc = $('btnLyric');
     const hasLrc = state.lrcLines.length > 0;
-    if (btnLrc) btnLrc.classList.toggle('active', hasLrc);
     if (wrap) wrap.classList.toggle('is-empty', !hasLrc);
     body.classList.toggle('is-empty', !hasLrc);
     if (!hasLrc) {
