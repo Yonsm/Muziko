@@ -128,7 +128,7 @@
     }
     box.innerHTML = '';
     const frag = document.createDocumentFragment();
-    const isSearch = state.onlineMode === 'search', showBadge = isSearch && !state.onlineSource;
+    const isSearch = state.onlineMode === 'search', showBadge = isSearch && !state.onlineSource && (state.onlineSources || []).length > 1;
     list.forEach((t, i) => {
       if (t.kind !== 'playlist') t._sub = [t.artist, t.album, t.duration].filter(Boolean).join(' · ') || tr('音乐', 'Music');
       frag.appendChild(buildTrackRow(t, i, list, showBadge ? (srcNames[t.source] || (t.source ? t.source.toUpperCase() : '')) : '', { insertNext: isSearch }));
@@ -288,7 +288,7 @@
       if (request !== searchPage) return;
       const page = boardItems(data.tracks || []);
       searchOffset += SEARCH_PAGE_SIZE;
-      const added = appendOnlineTracks(state.search, page, { showBadge: !state.onlineSource, rowOpts: { insertNext: true } });
+      const added = appendOnlineTracks(state.search, page, { showBadge: !state.onlineSource && (state.onlineSources || []).length > 1, rowOpts: { insertNext: true } });
       state.searchHasMore = !!data.hasMore && added > 0 && searchOffset < 300;
       renderBoardTabs();
       updateLoadMore();
