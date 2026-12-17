@@ -191,12 +191,16 @@ private final class MainWindowFrameController {
         let saved = DeviceConfig.shared.windowFrame
         let rawSize = saved.map { NSSize(width: $0.width, height: $0.height) } ?? Self.defaultSize
         let rawRect = saved.flatMap { s in s.x.flatMap { x in s.y.map { y in NSRect(x: x, y: y, width: s.width, height: s.height) } } }
-        let screen: NSScreen? = rawRect.flatMap { rect in
-            NSScreen.screens
-                .map { ($0, $0.visibleFrame.intersection(rect)) }
-                .filter { !$0.1.isNull && $0.1.width > 0 && $0.1.height > 0 }
-                .max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }?.0
-        } ?? win.screen ?? NSScreen.main ?? NSScreen.screens.first
+        var matchedScreen: NSScreen?
+        if let rect = rawRect {
+            var bestArea: CGFloat = 0
+            for s in NSScreen.screens {
+                let inter = s.visibleFrame.intersection(rect)
+                let area = inter.isNull ? 0 : inter.width * inter.height
+                if area > bestArea { bestArea = area; matchedScreen = s }
+            }
+        }
+        let screen = matchedScreen ?? win.screen ?? NSScreen.main ?? NSScreen.screens.first
         guard let vis = screen?.visibleFrame else {
             return rawRect ?? NSRect(origin: win.frame.origin, size: rawSize)
         }

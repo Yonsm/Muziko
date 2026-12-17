@@ -819,7 +819,7 @@ public struct MuzikoSymbolView: View {
 
     public var body: some View {
         switch symbol {
-        case "play.fill", "pause.fill", "backward.end.fill", "forward.end.fill":
+        case "play.fill", "pause.fill", "backward.end.fill", "forward.end.fill", "muziko.grip":
             MuzikoGlyphShape(kind: symbol)
                 .fill(.foreground)
                 .frame(width: size, height: size)
@@ -924,6 +924,8 @@ private struct MuzikoGlyphShape: Shape {
             p.move(to: pt(9.5, 17.5)); p.addLine(to: pt(9.5, 5.8)); p.addLine(to: pt(20, 3.8)); p.addLine(to: pt(20, 15.8))
             p.addEllipse(in: rc(4.1, 14.8, 5.4, 5.4))
             p.addEllipse(in: rc(14.6, 13.1, 5.4, 5.4))
+        case "muziko.grip":
+            for x: CGFloat in [9, 15] { for y: CGFloat in [6, 12, 18] { p.addEllipse(in: rc(x - 1.5, y - 1.5, 3, 3)) } }
         default: break
         }
         return p
