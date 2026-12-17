@@ -132,17 +132,7 @@ struct WebStyleTrackRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if !track.vipTag.isEmpty {
-                let playable = state.isVIPPlayable(for: track)
-                Text(track.vipTag)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        (playable ? Color.orange : pal.text3).opacity(playable ? 0.16 : 0.12),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    )
-                    .foregroundStyle(playable ? Color.orange : pal.text3)
-                    .help(playable ? tr("会员已解锁，可播放", "Unlocked & playable") : tr("需对应平台会员或数字专辑，当前可能无法播放", "Requires membership/album"))
+                MuzikoVIPBadge(track: track, pal: pal)
             }
 
             if !badgeText.isEmpty {
@@ -187,6 +177,7 @@ struct WebStyleTrackRow: View {
             onShowAddToPlaylist: onAddToPlaylist,
             onShowTrackInfo: onShowTrackInfo,
             destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove It") : (onDeleteLocal != nil ? tr("从曲库删除", "Delete from Library") : nil),
+            destructiveSymbol: onRemoveFromPlaylist != nil ? "minus.circle" : "trash",
             onDestructive: onRemoveFromPlaylist ?? onDeleteLocal
         )
     }
@@ -213,6 +204,27 @@ struct WebStyleTrackRow: View {
             MuzikoSymbolView(isFeed ? "mic" : track.placeholderSymbol, size: 17, weight: .medium)
                 .foregroundStyle(pal.text3)
         }
+    }
+}
+
+/// 曲目列表与播放队列共用的 VIP/数字专辑标签。
+struct MuzikoVIPBadge: View {
+    @EnvironmentObject private var state: AppState
+    let track: TrackItem
+    let pal: WebPalette
+
+    var body: some View {
+        let playable = state.isVIPPlayable(for: track)
+        Text(track.vipTag)
+            .font(.system(size: 10.5, weight: .bold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(
+                (playable ? Color.orange : pal.text3).opacity(playable ? 0.16 : 0.12),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .foregroundStyle(playable ? Color.orange : pal.text3)
+            .help(playable ? tr("会员已解锁，可播放", "Unlocked & playable") : tr("需对应平台会员或数字专辑，当前可能无法播放", "Requires membership/album"))
     }
 }
 
