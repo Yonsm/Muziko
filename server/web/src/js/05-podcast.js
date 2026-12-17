@@ -91,7 +91,7 @@
     };
     options.forEach((item) => {
       if (!item) { frag.appendChild(Object.assign(document.createElement('div'), { className: 'menu-sep' })); return; }
-      const [code, label, danger, icon, badge] = item;
+      const [code, label, danger, icon] = item;
       const isAct = code === cur;
       const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'menu-item' + (isAct ? ' active' : '') });
       if (icon && icon.startsWith('flag:')) {
@@ -101,7 +101,6 @@
         btn.insertAdjacentHTML('beforeend', icon.endsWith('-fill') ? ico(icon.slice(0, -5), 14, 'ico-fill') : ico(icon, 14));
       }
       btn.appendChild(Object.assign(document.createElement('span'), { className: 'menu-item-lbl', textContent: label }));
-      if (badge) btn.appendChild(Object.assign(document.createElement('span'), { className: 'menu-dot', ariaHidden: 'true' }));
       if (danger) btn.style.color = 'var(--danger)';
       btn.onclick = (e) => { e.stopPropagation(); closeRegionPopover(); onPick(code); };
       if (isAct) activeBtn = btn;
@@ -198,8 +197,8 @@
     if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist'), false, 'playlist-add']);
     if (canDownloadTracks() && isDownloadableItem(item)) items.push(['dl', tr(item.kind === 'podcast' ? '下载单集' : '下载歌曲', 'Download'), false, 'download']);
     items.push(null, ['info', tr('曲目详情', 'Track Info'), false, 'info']);
-    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true, 'trash']);
-    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true, 'trash']);
+    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true, 'minus-circle']);
+    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true, 'minus-circle']);
     else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('从曲库删除', 'Delete from Library'), true, 'trash']);
     const anchor = (e && typeof e.getBoundingClientRect === 'function') ? e : { x: e.clientX ?? e.x, y: e.clientY ?? e.y };
     openRegionPopover(anchor, items, null, (act) => {
