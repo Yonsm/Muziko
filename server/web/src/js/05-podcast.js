@@ -226,19 +226,6 @@
   }
 
   const SVG_CHEV = ico('chev-d', 12, 'ico-sm menu-chev');
-  // 播放条 4→10 自适应：常驻 ♡ ▶ ⏭ 队列，歌名保底 ~165px，其余 6 项按优先级与固有宽度顺次装入。
-  const dockRow = document.querySelector('.float-player .player-row');
-  const dockCtrls = [[$('btnLyric')], [$('btnPrev')], [$('btnLoop')], [$('btnSpeed'), 48], [$('btnSleep')], [document.querySelector('.dock .vol-box'), 106]];
-  let lastDockW = 0;
-  function layoutDock() {
-    const w = dockRow?.clientWidth || 0;
-    if (!w || w === lastDockW) return;
-    lastDockW = w;
-    let left = w - 385;
-    for (const [el, fw] of dockCtrls) if (el) { const c = fw || 38, ok = left >= c; el.style.display = ok ? '' : 'none'; left = ok ? left - c : -1; }
-  }
-  if (dockRow) (typeof ResizeObserver === 'function' ? new ResizeObserver(layoutDock).observe(dockRow) : addEventListener('resize', layoutDock));
-  layoutDock();
 
   const segObservedBars = new WeakSet();
   const segResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {

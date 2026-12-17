@@ -207,11 +207,15 @@
   }
   const sheetSegEl = $('sheetSeg');
   state.sheetMode = 'cover';
+  let lastDockLayoutKey = '';
   function syncDockTools() {
     const fp = document.querySelector('.float-player');
     const winW = window.innerWidth || 0;
     const isCompact = winW <= 430;
     const playerW = (fp && fp.clientWidth) ? fp.clientWidth : Math.max(0, winW - 32);
+    const key = (isCompact ? '1:' : '0:') + playerW;
+    if (key === lastDockLayoutKey) return;
+    lastDockLayoutKey = key;
     let left = playerW - 410;
     const tools = { fav: false, loop: false, speed: false, sleep: false, volMute: false, volSlider: false };
     const cands = [
@@ -571,7 +575,7 @@
   function htmlText(value) {
     return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-  const UPDATE_COOLDOWN_MS = 864e5, updateState = { checking: false, info: null, autoScheduled: false };
+  const UPDATE_COOLDOWN_MS = 7 * 864e5, updateState = { checking: false, info: null, autoScheduled: false };
   const normVer = (v) => String(v || '').trim().replace(/^v+/i, ''), sameVer = (a, b) => !!(normVer(a) && normVer(a).toLowerCase() === normVer(b).toLowerCase());
   const safeExtUrl = (s) => { try { const u = new URL(String(s || '').trim()); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch (_) { return ''; } };
   const fmtByteSize = (n) => { const v = Number(n); return !Number.isFinite(v) || v <= 0 ? '' : v >= 1073741824 ? (v / 1073741824).toFixed(2) + ' GB' : v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB' : v >= 1024 ? Math.round(v / 1024) + ' KB' : v + ' B'; };
@@ -716,7 +720,6 @@
       const plugins = (h && Array.isArray(h.plugins)) ? h.plugins : [];
       pluginBox.innerHTML = plugins.map((sec) => '<div><div class="about-sec-title">' + htmlText(tr(sec.title, sec.titleEn || sec.title)) + '</div><div class="api-list">' + renderApiItems(sec.endpoints || []) + '</div></div>').join('');
     }
-    if ($('aboutApiView')?.style.display !== 'none') syncApiSlots();
     if ($('aboutKeyList')) {
       const keys = [
         ['Space', tr('播放 / 暂停', 'Play / Pause')],
@@ -743,22 +746,11 @@
         .catch(() => { if (seq === aboutSeq) setRows([]); });
     }
   }
-  const syncApiSlots = () => {
-    const slots = $('aboutApiSlots'), sc = document.querySelector('#coreModal .about-scroll');
-    if (!slots || !sc) return;
-    slots.innerHTML = ''; slots.style.display = 'none';
-    const last = [...sc.querySelectorAll('#aboutApiView > div:not(#aboutPluginSecs):not(#aboutApiSlots), #aboutPluginSecs > div')].pop();
-    const n = last ? Math.floor((sc.clientHeight - (last.getBoundingClientRect().bottom - sc.getBoundingClientRect().top) - 12) / 46) : 0;
-    if (n > 0) { slots.innerHTML = '<div class="api-slot"></div>'.repeat(n); slots.style.display = ''; }
-  };
   const setCoreApiView = (on) => {
-    const box = $('coreModal')?.querySelector('.modal-box');
-    if (box) { if (on && !box.style.height && box.offsetHeight > 0) box.style.height = box.offsetHeight + 'px'; else if (!on) box.style.height = ''; }
     const vis = (id, v) => { if ($(id)) $(id).style.display = v; };
     vis('coreModalTitle', on ? 'none' : ''); vis('coreApiTitle', on ? '' : 'none');
     vis('aboutMainView', on ? 'none' : 'contents'); vis('aboutApiView', on ? 'contents' : 'none');
     const sc = document.querySelector('#coreModal .about-scroll'); if (sc) sc.scrollTop = 0;
-    if (on) syncApiSlots();
   };
   if ($('btnViewApi')) $('btnViewApi').onclick = () => setCoreApiView(true);
   if ($('aboutCoreAddr')) {

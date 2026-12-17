@@ -158,8 +158,7 @@
   button, .row, .chip, .tab-btn, a { touch-action: manipulation; }
   html {
     overflow-x: clip;
-    overflow-y: scroll;
-    scrollbar-gutter: stable;
+    overflow-y: auto;
   }
   html, body {
     min-height: 100%;

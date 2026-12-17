@@ -13,10 +13,10 @@
   }
   .sheet-backdrop.open, .modal-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
   .sheet-backdrop {
-    top: calc(var(--safe-t) + 58px);
-    bottom: calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 12px);
+    top: 0;
+    bottom: 0;
     z-index: 25;
-    padding: 8px 16px 0;
+    padding: calc(var(--safe-t) + 66px) 16px calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 12px);
     background: var(--bg);
   }
   .sheet-backdrop::before { display: none; }
@@ -42,6 +42,7 @@
     transform: translateX(-50%);
     z-index: 2;
   }
+  body.sheet-embedded header { position: fixed; top: 0; left: 0; right: 0; }
   body.sheet-embedded header .header-inner .sheet-seg { display: inline-flex; }
   body.sheet-embedded .brand-sub { display: none; }
   body.sheet-embedded .tab-btn.active { color: var(--text-2); background: transparent; box-shadow: none; }
@@ -377,11 +378,11 @@
   .dl-err-list { margin: 0; padding-left: 18px; max-height: 38vh; overflow-y: auto; font-size: 13px; color: var(--text-2); line-height: 1.7; }
   .dl-text { flex: 0 0 auto; min-width: 82px; font-size: 12.5px; font-variant-numeric: tabular-nums; color: inherit; white-space: nowrap; }
   html[lang="en"] .dl-text { min-width: 114px; }
-  .acc-list { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; }
+  .acc-list { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; padding: 6px 0; }
+  :is(.acc-list, .pl-pick-list, .dl-err-list) { mask-image: linear-gradient(180deg, transparent 0%, #000 10px, #000 calc(100% - 10px), transparent 100%); -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 10px, #000 calc(100% - 10px), transparent 100%); }
   .acc-row { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); flex-shrink: 0; }
-  .acc-slot, .api-slot { height: 66px; flex-shrink: 0; border-radius: 14px; border: 1px dashed var(--line); background: color-mix(in srgb, var(--text) 2%, transparent); }
-  .api-slot { height: 40px; border-radius: 13px; }
-  @media (max-height: 540px) { .acc-slot, .api-slot { display: none; } }
+  .acc-slot { height: 66px; flex-shrink: 0; border-radius: 14px; border: 1px dashed var(--line); background: color-mix(in srgb, var(--text) 2%, transparent); }
+  @media (max-height: 540px) { .acc-slot { display: none; } }
   .st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
   .st-valid    { --st: #15803d; --st-bg: rgba(22, 163, 74, 0.15); }
   .st-invalid  { --st: #dc2626; --st-bg: rgba(220, 38, 38, 0.14); }
@@ -435,7 +436,8 @@
   .modal-head .modal-back, .modal-head [data-close] { grid-column: 1; justify-self: start; }
   #vipModal .modal-box, #transferModal .modal-box, #trackInfoModal .modal-box, #srcModal .modal-box, #updateModal .modal-box { max-width: 500px; }
   #playlistModal .modal-box { max-width: 420px; }
-  #transferModal .modal-box, #vipModal .modal-box:not(.is-list) { height: min(524px, 100%); }
+  #transferModal .modal-box, #vipModal .modal-box:not(.is-list) { height: min(500px, 100%); }
+  #srcModal .modal-box { height: 100%; }
   #vipModal .modal-box.is-list { height: auto; max-height: 100%; }
   #vipModal .modal-btns, #transferModal .modal-btns { margin-top: auto; width: 100%; }
   #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
@@ -508,7 +510,6 @@
   .api-path { font-size: 12px; color: var(--text-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; padding-left: 46px; }
   a.api-item .ico-sm { flex-shrink: 0; color: var(--text-3); transition: color 0.15s; }
   a.api-item:hover .ico-sm { color: var(--accent); }
-  .api-slots { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
   @media (min-width: 560px) {
     #aboutApiView .api-left { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     #aboutApiView .api-name { flex-shrink: 0; }
@@ -553,7 +554,6 @@
   .brand-mark { position: relative; }
   .brand-main.has-update-dot .brand-mark::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--card); pointer-events: none; }
   .update-ver-pill.is-latest { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
-  #updateModal .modal-box { max-width: 500px; }
   .update-ver-bar, .update-notes { border-radius: 14px; background: var(--bg); border: 1px solid var(--line); }
   .update-ver-bar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; flex-shrink: 0; }
   .update-ver-pill { font: 600 13px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 10px; border-radius: var(--r-pill); background: var(--card); color: var(--text-2); border: 1px solid var(--line); }

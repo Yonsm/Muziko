@@ -559,6 +559,14 @@
       else playPrev();
     }, { passive: true });
   }
+  const floatPlayerEl = document.querySelector('.float-player');
+  let dockRaf = 0;
+  if (floatPlayerEl && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      if (dockRaf) return;
+      dockRaf = requestAnimationFrame(() => { dockRaf = 0; syncDockTools(); });
+    }).observe(floatPlayerEl);
+  }
   let resizeRaf = 0;
   window.addEventListener('resize', () => {
     if (resizeRaf) return;
