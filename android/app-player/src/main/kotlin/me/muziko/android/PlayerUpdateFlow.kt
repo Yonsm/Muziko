@@ -65,7 +65,7 @@ private fun PlayerActivity.renderReleaseNotesMarkdown(raw: String): CharSequence
 }
 private fun PlayerActivity.uiPrefs() = getSharedPreferences("muziko_ui", Context.MODE_PRIVATE)
 private fun PlayerActivity.refreshAboutIfOpen() { if (aboutDialog?.isShowing == true) showAboutDialog(animate = false) }
-private fun PlayerActivity.applyUpdateResult(info: UpdateInfo) { uiPrefs().edit().putLong(UPDATE_PREF_LAST_CHECK_AT, System.currentTimeMillis()).apply(); latestUpdateInfo = info; updateHeaderActions(); refreshAboutIfOpen() }
+private fun PlayerActivity.applyUpdateResult(info: UpdateInfo) { uiPrefs().edit().putLong(UPDATE_PREF_LAST_CHECK_AT, System.currentTimeMillis()).apply(); latestUpdateInfo = info; updateHeaderBrand(); refreshAboutIfOpen() }
 internal fun PlayerActivity.hasVisibleUpdateBadge(): Boolean {
     val info = latestUpdateInfo ?: return false; val latest = normalizeUpdateVersion(info.latestVersion)
     return info.hasUpdate && latest.isNotEmpty() && normalizeUpdateVersion(userStore.getIgnoredUpdateVersion()).let { it.isEmpty() || !it.equals(latest, true) }
@@ -152,7 +152,7 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
             }
         }
     }
-    ignoreBtn = dialogPill(tr("忽略此版本", "Ignore"), th) { if (!downloading) { userStore.setIgnoredUpdateVersion(info.latestVersion); updateHeaderActions(); refreshAboutIfOpen(); toast(tr("已忽略 $newVer", "Ignored $newVer")); dlgRef?.dismiss() } }
+    ignoreBtn = dialogPill(tr("忽略此版本", "Ignore"), th) { if (!downloading) { userStore.setIgnoredUpdateVersion(info.latestVersion); updateHeaderBrand(); refreshAboutIfOpen(); toast(tr("已忽略 $newVer", "Ignored $newVer")); dlgRef?.dismiss() } }
     val releaseBtn = if (info.releaseUrl.isNotBlank()) dialogPill(tr("查看发布页", "Release Page"), th) { openExternalUrl(info.releaseUrl) } else null
     primaryBtn = dialogPill(if (hasDirectApk) tr("下载并安装", "Download & Install") else tr("前往下载", "Open Download"), th, primary = true) {
         if (!hasDirectApk) info.releaseUrl.trim().takeIf { it.isNotEmpty() }?.let { openExternalUrl(it) } ?: toast(tr("暂无可用下载链接", "No download URL available"), isError = true)

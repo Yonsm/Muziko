@@ -139,7 +139,9 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     val logoWrap = FrameLayout(this).apply {
         addView(logoBadge, FrameLayout.LayoutParams(dp(40), dp(40)))
-        brandUpdateDot = addUpdateDot(this, 2, visible = false)
+        brandUpdateDot = View(this@buildMainLayout).apply { visibility = View.GONE }.also {
+            addView(it, FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP or Gravity.END).apply { topMargin = dp(2); rightMargin = dp(2) })
+        }
     }
     brandBox.addView(logoWrap, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
     headerTitleTv = TextView(this).apply {
@@ -812,12 +814,7 @@ internal fun PlayerActivity.alphaColor(color: Int, alpha: Float): Int =
 private fun PlayerActivity.shouldShowHeaderSub(): Boolean =
     resources.configuration.screenHeightDp !in 1..480 && resources.configuration.screenWidthDp >= 720
 
-private fun PlayerActivity.addUpdateDot(parent: FrameLayout, marginDp: Int, visible: Boolean = true): View = View(this).apply {
-    background = roundRect(currentTheme.accent, dp(4)); visibility = if (visible) View.VISIBLE else View.GONE
-    parent.addView(this, FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP or Gravity.END).apply { topMargin = dp(marginDp); rightMargin = dp(marginDp) })
-}
-
-private fun PlayerActivity.updateHeaderBrand() {
+internal fun PlayerActivity.updateHeaderBrand() {
     val th = currentTheme
     logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(26)))
     brandUpdateDot?.apply { background = roundRect(th.accent, dp(4)); visibility = if (hasVisibleUpdateBadge()) View.VISIBLE else View.GONE }
@@ -1038,8 +1035,7 @@ private fun PlayerActivity.openHeaderMenu(anchor: View) {
     if (features.sourceMeta.any { it.supportsVip }) {
         entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
     }
-    val hasUpdateDot = hasVisibleUpdateBadge()
-    entries.add(DropEntry(if (hasUpdateDot) tr("偏好设置 · 新版本", "Settings · Update") else tr("偏好设置", "Settings"), selected = hasUpdateDot, icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
+    entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
     entries.add(DropEntry(tr("退出应用", "Exit"), icon = MuzikoIcons.Kind.EXIT) { exitApp() })
     showDropdownPopup(anchor, entries, alignRight = true)
 }
@@ -1054,7 +1050,6 @@ internal fun PlayerActivity.updateHeaderActions() {
             background = focusableBg(th.subtleCircleColor(), dp(20), th.accent)
             addView(ImageView(this@updateHeaderActions).apply { scaleType = ImageView.ScaleType.CENTER; setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MENU, th.text2, dp(18))) },
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            if (hasVisibleUpdateBadge()) addUpdateDot(this, 5)
             setOnClickListener { openHeaderMenu(it) }
         }
         headerActionsBox.addView(btn, LinearLayout.LayoutParams(dp(40), dp(40)))
