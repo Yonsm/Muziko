@@ -698,9 +698,9 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
         if (opt) visibility = View.GONE
         setOnClickListener { onClick(this) }
     }
-    miniFavBtn = dockIcon(tr("收藏", "Favorite")) { animatePop(it); playerService?.engine?.currentTrack?.let(::toggleFavorite) }
+    miniFavBtn = dockIcon(tr("收藏", "Favorite"), opt = true) { animatePop(it); playerService?.engine?.currentTrack?.let(::toggleFavorite) }
     miniLoopBtn = dockIcon(tr("播放模式", "Play mode"), opt = true) { playerService?.engine?.cyclePlayMode()?.let { m -> toast(m.label); updateMiniPlayer() } }
-    miniPrevBtn = dockIcon(tr("上一首", "Previous"), opt = true) { playerService?.engine?.previous() }
+    miniPrevBtn = dockIcon(tr("上一首", "Previous")) { playerService?.engine?.previous() }
     miniPlayBtn = dockIcon(tr("播放 / 暂停", "Play / Pause")) { triggerPlayOrFallback() }
     miniNextBtn = dockIcon(tr("下一首", "Next")) { playerService?.engine?.next(userInitiated = true) }
     miniSpeedBtn = TextView(this).apply {
@@ -882,13 +882,15 @@ internal fun PlayerActivity.syncDockLayout() {
         val lp = v.layoutParams
         if (lp.width != miniBtnPx) { lp.width = miniBtnPx; lp.height = miniBtnPx; v.layoutParams = lp }
     }
-    // 4→9 通用优先级预算（无软件音量条）：1=歌词 2=上一首 3=循环 4=倍速 5=定时
+    // 0.9.0 统一宽度预算：常驻 上一首/播放/下一首/队列（>430dp 常驻歌词）；按顺序溢出 收藏→循环→倍速→定时
+    val lrcVis = if (screenW <= 430) View.GONE else View.VISIBLE
+    if (miniLyricBtn.visibility != lrcVis) miniLyricBtn.visibility = lrcVis
     val compactWide = screenW < 960
     val tabDp = if (compactWide) 54 else 66
     val visTabs = bottomNav.childCount.coerceAtLeast(1)
     val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 43 else 63)) else (screenW - (if (screenW <= 430) 46 else 54))
-    var leftDp = playerW - 385
-    for ((v, cost) in listOf(miniLyricBtn to 38, miniPrevBtn to 38, miniLoopBtn to 38, miniSpeedBtn to 48, miniSleepBtn to 38)) {
+    var leftDp = playerW - 410
+    for ((v, cost) in listOf(miniFavBtn to 36, miniLoopBtn to 36, miniSpeedBtn to 44, miniSleepBtn to 36)) {
         val ok = leftDp >= cost
         val vis = if (ok) View.VISIBLE else View.GONE
         if (v.visibility != vis) v.visibility = vis
