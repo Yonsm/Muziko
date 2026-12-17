@@ -1007,7 +1007,7 @@ scale.mz-scale slider {
 }
 
 .mz-backdrop.mz-embedded {
-  background-color: transparent;
+  background-color: @mz_bg;
 }
 
 .mz-sheet {
