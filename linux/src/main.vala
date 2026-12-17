@@ -59,6 +59,9 @@ namespace Muziko {
         }
 
         protected override void shutdown () {
+            if (main_win != null) {
+                main_win.save_window_state ();
+            }
             if (mpris != null) {
                 mpris.shutdown ();
                 mpris = null;
