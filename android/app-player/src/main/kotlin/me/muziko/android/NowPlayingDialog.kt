@@ -790,7 +790,7 @@ class NowPlayingDialog(
             isFocusable = true
             contentDescription = tr("移出队列", "Remove from queue")
         }
-        row.addView(delBtn, LinearLayout.LayoutParams(dp(30), dp(30)))
+        row.addView(delBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
         row.tag = QueueRowHolder(dragIv, cover, t1, t2, badgeTv, delBtn)
         return row
     }
@@ -917,8 +917,8 @@ class NowPlayingDialog(
 
         if (h.delColor != th.text3) {
             h.delColor = th.text3
-            h.delBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text3, dp(13)))
-            h.delBtn.background = focusRingBg(Color.TRANSPARENT, dp(15), th.accent)
+            h.delBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MINUS_CIRCLE, th.text3, dp(18)))
+            h.delBtn.background = focusRingBg(Color.TRANSPARENT, dp(20), th.accent)
         }
         h.delBtn.setOnClickListener {
             val keepFocus = h.delBtn.hasFocus() && (!rootView.isInTouchMode || ctx.isTelevision())

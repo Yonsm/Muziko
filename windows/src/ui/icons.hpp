@@ -52,6 +52,8 @@ enum class IconKind : size_t {
   Pencil,
   ArrowUpRight,
   Check,
+  Sliders,
+  MinusCircle,
   Count
 };
 
@@ -528,6 +530,25 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
     case IconKind::Check:
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
         add_poly(s, {{5.5f, 12.5f}, {10.0f, 17.0f}, {18.5f, 7.5f}});
+      });
+      break;
+    case IconKind::Sliders:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_line(s, 3.5f, 6.0f, 13.5f, 6.0f);
+        add_line(s, 17.5f, 6.0f, 20.5f, 6.0f);
+        add_circle(s, 15.5f, 6.0f, 2.0f);
+        add_line(s, 3.5f, 12.0f, 6.5f, 12.0f);
+        add_line(s, 10.5f, 12.0f, 20.5f, 12.0f);
+        add_circle(s, 8.5f, 12.0f, 2.0f);
+        add_line(s, 3.5f, 18.0f, 12.0f, 18.0f);
+        add_line(s, 16.0f, 18.0f, 20.5f, 18.0f);
+        add_circle(s, 14.0f, 18.0f, 2.0f);
+      });
+      break;
+    case IconKind::MinusCircle:
+      g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
+        add_circle(s, 12.0f, 12.0f, 9.0f);
+        add_line(s, 8.5f, 12.0f, 15.5f, 12.0f);
       });
       break;
     default: break;

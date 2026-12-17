@@ -1111,7 +1111,7 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
     })
     if (queuePos >= 0) {
         entries.add(DropEntry("", isDivider = true))
-        entries.add(DropEntry(tr("移出队列", "Remove"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { removeFromQueueSync(queuePos) })
+        entries.add(DropEntry(tr("移出队列", "Remove"), icon = MuzikoIcons.Kind.MINUS_CIRCLE, destructive = true) { removeFromQueueSync(queuePos) })
     } else if (features.canWriteLibrary && item.kind == "library" && item.localFile.isNotEmpty()) {
         entries.add(DropEntry("", isDivider = true))
         entries.add(DropEntry(tr("从曲库删除", "Delete from library"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {

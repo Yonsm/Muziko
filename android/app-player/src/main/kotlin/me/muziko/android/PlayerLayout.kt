@@ -1032,6 +1032,9 @@ private fun PlayerActivity.openHeaderMenu(anchor: View) {
         }
     }
     entries.add(DropEntry("", isDivider = true))
+    if (!features.readOnly) {
+        entries.add(DropEntry(tr("动态音源", "Sources"), icon = MuzikoIcons.Kind.SLIDERS) { showSourcesDialog(false) })
+    }
     if (features.sourceMeta.any { it.supportsVip }) {
         entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
     }

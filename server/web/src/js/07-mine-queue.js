@@ -474,7 +474,7 @@
         '<div class="row-art">' + artHTML + (isPlaying ? '<div class="eq-overlay"><span class="eq"><i></i><i></i><i></i></span></div>' : '') + '</div>' +
         '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
         '<span class="tag"></span>' +
-        '<button class="icon-btn" type="button" data-act="rm" title="' + tr('移出队列', 'Remove') + '">' + ico('close', 15, 'ico-sm') + '</button>';
+        '<button class="icon-btn" type="button" data-act="rm" title="' + tr('移出队列', 'Remove') + '">' + ico('minus-circle', 16) + '</button>';
       if (picSrc) row.querySelector('.row-art img').src = picSrc;
       row.querySelector('.row-title').textContent = item.title;
       row.querySelector('.row-sub').textContent = item.kind === 'podcast' ? podcastEpisodeSub(item) : (item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library')));
