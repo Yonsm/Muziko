@@ -112,14 +112,6 @@ public struct ContentView: View {
                 Text(tr("将下载 \(state.pendingBatchDownloadTracks.count) 首到曲库，继续？", "Download \(state.pendingBatchDownloadTracks.count) tracks to library?"))
             }
         }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $showNowPlaying) {
-            NowPlayingSheetView(initialPanel: nowPlayingInitialPanel)
-                .environmentObject(state)
-                .environmentObject(player)
-                .environmentObject(player.timeState)
-        }
-        #endif
         .task {
             await state.bootstrapIfNeeded()
             if !activeTabs.contains(selectedTab), let first = activeTabs.first {

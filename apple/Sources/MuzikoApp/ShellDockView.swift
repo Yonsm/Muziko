@@ -130,13 +130,11 @@ extension MainShellView {
     #endif
 
     func toggleNowPlayingPanel(_ panel: Int, fromMiniInfo: Bool = false, cols: Int = 1) {
-        #if os(macOS)
         let curPanel = (cols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel
         if showNowPlaying && (cols == 3 || curPanel == panel || (fromMiniInfo && cols > 1)) {
             showNowPlaying = false
             return
         }
-        #endif
         nowPlayingInitialPanel = panel
         showNowPlaying = true
     }
@@ -695,7 +693,9 @@ struct IOS26PlayerAccessoryHost: View {
     let pal: WebPalette
     let isLoadingFallback: Bool
     let onPlayFallback: (() -> Void)?
-    let onOpenNowPlaying: (Int) -> Void
+    var isNowPlayingOpen: Bool = false
+    var activeNowPlayingPanel: Int = -1
+    let onOpenNowPlaying: (Int, Bool) -> Void
 
     var body: some View {
         let isInline = placement == .inline
@@ -709,7 +709,9 @@ struct IOS26PlayerAccessoryHost: View {
             isCompact: accessoryWidth <= 430,
             showProgressRow: false,
             isInlineAccessory: isInline,
-            onOpenNowPlaying: { panel, _ in onOpenNowPlaying(panel) }
+            isNowPlayingOpen: isNowPlayingOpen,
+            activeNowPlayingPanel: activeNowPlayingPanel,
+            onOpenNowPlaying: onOpenNowPlaying
         )
         .padding(.horizontal, isInline ? 6 : 12)
         .frame(maxWidth: .infinity, minHeight: 44)
