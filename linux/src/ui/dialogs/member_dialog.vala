@@ -208,7 +208,12 @@ namespace Muziko {
             manual_box.append (tv_card);
 
             var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { hexpand = true };
-            btn_open_login = new Gtk.Button.with_label ("") { valign = Gtk.Align.CENTER, visible = false };
+            btn_open_login = new Gtk.Button () { valign = Gtk.Align.CENTER, visible = false };
+            var login_open_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5);
+            var login_open_ico = new Gtk.Image.from_icon_name ("mz-globe-symbolic"); login_open_ico.pixel_size = 14;
+            login_open_box.append (login_open_ico);
+            login_open_box.append (new Gtk.Label (tr ("打开官网", "Open Site")));
+            btn_open_login.child = login_open_box;
             btn_open_login.add_css_class ("mz-btn-soft");
             btn_open_login.clicked.connect (() => { if (active_login_url.length > 0) open_external_uri (this, active_login_url); });
             var btn_sp = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { hexpand = true };
@@ -389,7 +394,6 @@ namespace Muziko {
                 manual_hint.visible = h.length > 0;
             }
             if (btn_open_login != null) {
-                btn_open_login.label = tr ("打开官网", "Open Site");
                 btn_open_login.visible = active_login_url.length > 0;
             }
             var found = find_vip (pid);
@@ -713,7 +717,11 @@ namespace Muziko {
             text_err = new Gtk.Label ("") { xalign = 0.0f, wrap = true, visible = false };
             text_err.add_css_class ("mz-qr-status"); text_err.add_css_class ("error");
             var foot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-            btn_copy = new Gtk.Button.with_label (tr ("复制天书", "Copy Tianshu")); btn_copy.add_css_class ("mz-btn-soft");
+            btn_copy = new Gtk.Button (); btn_copy.add_css_class ("mz-btn-soft");
+            var cp_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5);
+            var cp_ico = new Gtk.Image.from_icon_name ("edit-copy-symbolic"); cp_ico.pixel_size = 14;
+            cp_box.append (cp_ico); cp_box.append (new Gtk.Label (tr ("复制天书", "Copy Tianshu")));
+            btn_copy.child = cp_box;
             btn_copy.clicked.connect (do_copy);
             var sp = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { hexpand = true };
             btn_imp = new Gtk.Button.with_label (tr ("导入", "Import")); btn_imp.add_css_class ("mz-btn-primary");
