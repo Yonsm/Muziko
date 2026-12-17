@@ -1038,7 +1038,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             manualPane.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
             val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             if (meta.loginUrl.isNotEmpty()) {
-                btns.addView(dialogActionPill(tr("打开官网", "Open Site"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+                btns.addView(dialogActionPill(tr("打开官网", "Open Site"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14, icon = "safari") {
                     openExternalUrl(meta.loginUrl)
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
             }
@@ -1402,9 +1402,61 @@ private fun PlayerActivity.applyVips(updated: List<VIPStatus>, refreshOnline: Bo
     }
 }
 
-internal fun PlayerActivity.dialogActionPill(label: String, fg: Int, bg: android.graphics.drawable.Drawable, hPadDp: Int = 15, onClick: () -> Unit) = TextView(this).apply {
+private fun PlayerActivity.makeActionPillIcon(kind: String, color: Int): android.graphics.drawable.Drawable {
+    val sz = dp(14)
+    val sw = (1.35f * resources.displayMetrics.density).coerceAtLeast(1.5f)
+    return object : android.graphics.drawable.Drawable() {
+        private val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color; style = android.graphics.Paint.Style.STROKE; strokeWidth = sw
+            strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color; style = android.graphics.Paint.Style.FILL
+        }
+        override fun getIntrinsicWidth(): Int = sz
+        override fun getIntrinsicHeight(): Int = sz
+        override fun setAlpha(alpha: Int) { strokePaint.alpha = alpha; fillPaint.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { strokePaint.colorFilter = cf; fillPaint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+        override fun draw(canvas: android.graphics.Canvas) {
+            val w = bounds.width().toFloat().coerceAtLeast(sz.toFloat())
+            val h = bounds.height().toFloat().coerceAtLeast(sz.toFloat())
+            val ox = bounds.left.toFloat(); val oy = bounds.top.toFloat()
+            if (kind == "safari") {
+                val cx = ox + w * 0.5f; val cy = oy + h * 0.5f; val r = minOf(w, h) * 0.41f
+                canvas.drawCircle(cx, cy, r, strokePaint)
+                val p = android.graphics.Path().apply {
+                    moveTo(cx + r * 0.50f, cy - r * 0.50f)
+                    lineTo(cx + r * 0.16f, cy + r * 0.16f)
+                    lineTo(cx - r * 0.50f, cy + r * 0.50f)
+                    lineTo(cx - r * 0.16f, cy - r * 0.16f)
+                    close()
+                }
+                canvas.drawPath(p, fillPaint)
+            } else if (kind == "copy") {
+                val rr = w * 0.12f
+                canvas.drawRoundRect(ox + w * 0.34f, oy + h * 0.14f, ox + w * 0.88f, oy + h * 0.68f, rr, rr, strokePaint)
+                val p = android.graphics.Path().apply {
+                    moveTo(ox + w * 0.34f, oy + h * 0.34f)
+                    lineTo(ox + w * 0.16f, oy + h * 0.34f)
+                    lineTo(ox + w * 0.16f, oy + h * 0.86f)
+                    lineTo(ox + w * 0.68f, oy + h * 0.86f)
+                    lineTo(ox + w * 0.68f, oy + h * 0.68f)
+                }
+                canvas.drawPath(p, strokePaint)
+            }
+        }
+    }.apply { setBounds(0, 0, sz, sz) }
+}
+
+internal fun PlayerActivity.dialogActionPill(label: String, fg: Int, bg: android.graphics.drawable.Drawable, hPadDp: Int = 15, icon: String? = null, onClick: () -> Unit) = TextView(this).apply {
     text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(fg); gravity = Gravity.CENTER; isFocusable = true
     background = bg; setPadding(dp(hPadDp), 0, dp(hPadDp), 0); setOnClickListener { onClick() }
+    if (icon != null) {
+        compoundDrawablePadding = dp(5)
+        setCompoundDrawablesRelative(makeActionPillIcon(icon, fg), null, null, null)
+    }
 }
 
 
@@ -1506,7 +1558,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
 
     val (qrStage, qrIv) = makeQrStage(th) { startQrRef?.invoke() }
     val statusTv = TextView(this).apply { textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER }
-    val openBtn = dialogActionPill(tr("打开迁移页", "Open Transfer Page"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+    val openBtn = dialogActionPill(tr("打开迁移页", "Open Transfer Page"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14, icon = "safari") {
         if (localUrl.isNotEmpty()) openExternalUrl(localUrl)
     }.apply {
         val sz = dp(14)
@@ -1596,7 +1648,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
         val ok = !copying
         copyBtn.isEnabled = ok; copyBtn.isFocusable = ok; copyBtn.alpha = if (ok) 1f else 0.38f
     }
-    copyBtn = dialogActionPill(tr("复制天书", "Copy Tianshu"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+    copyBtn = dialogActionPill(tr("复制天书", "Copy Tianshu"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14, icon = "copy") {
         if (copying) return@dialogActionPill
         copying = true; syncCopyBtn()
         runIo {
