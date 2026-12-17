@@ -91,11 +91,6 @@ public struct ContentView: View {
             #endif
         }
         .tint(pal.accent)
-        .onValueChange(of: state.features.sources) { _ in
-            if !activeTabs.contains(selectedTab) {
-                selectedTab = activeTabs.first ?? .mine
-            }
-        }
         .alert(tr("确认下载", "Confirm Download"), isPresented: $state.showBatchDownloadConfirm) {
             Button(tr("继续下载", "Download")) {
                 let pending = state.pendingBatchDownloadTracks
@@ -142,6 +137,7 @@ public struct ContentView: View {
         }
         .onValueChange(of: state.focusTabTick) { _ in
             if let t = MuzikoTab(rawValue: state.focusTab), activeTabs.contains(t) {
+                showNowPlaying = false
                 selectedTab = t
             }
         }
