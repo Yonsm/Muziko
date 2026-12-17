@@ -44,26 +44,34 @@ IconKind tab_icon(MainTab t) {
   }
 }
 
-// 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
-int dock_opt_level(float player_w) {
-  constexpr float kCosts[] = {38.0f, 38.0f, 38.0f, 48.0f, 42.0f, 100.0f};
-  float left = player_w - 385.0f;
-  int n = 0;
-  for (float c : kCosts) {
-    if (left < c) break;
-    left -= c;
-    ++n;
+// 按可用宽度预算决定可选控件可见性（剩余空间 = player_w - 410，按优先级依次分配）
+DockOverflow compute_dock_overflow(float player_w) {
+  DockOverflow ov{};
+  float left = player_w - 410.0f;
+  bool shown[6] = {false, false, false, false, false, false};
+  constexpr float kCosts[6] = {36.0f, 36.0f, 44.0f, 36.0f, 32.0f, 74.0f};
+  for (int i = 0; i < 6; ++i) {
+    if (left < kCosts[i]) break;
+    left -= kCosts[i];
+    shown[i] = true;
   }
-  return n;
+  ov.fav_hidden = !shown[0];
+  ov.loop_hidden = !shown[1];
+  ov.speed_hidden = !shown[2];
+  ov.sleep_hidden = !shown[3];
+  ov.vol_mute_hidden = !shown[4];
+  ov.vol_slider_hidden = !shown[5];
+  return ov;
 }
 
 struct DockLayout {
   bool is_narrow = false;
-  int opt = 0;
+  bool compact = false;
+  DockOverflow ov{};
   float tab_w = 66.0f, tab_gap = 4.0f;
   float tx = 0.0f, row_top = 0.0f, row_bot = 0.0f, tab_card_top = 0.0f, pw = 38.0f;
   float prog_top = 0.0f, prog_bot = 0.0f, time_left = 0.0f, time_right = 0.0f;
-  float ctrl_top = 0.0f, ctrl_bot = 0.0f, info_left = 0.0f;
+  float ctrl_top = 0.0f, ctrl_bot = 0.0f, info_left = 0.0f, info_right = 0.0f;
   D2D1_RECT_F queue_rc{}, vol_rc{}, mute_rc{}, sleep_rc{}, speed_rc{}, mode_rc{}, lrc_rc{};
   D2D1_RECT_F next_rc{}, play_rc{}, prev_rc{}, fav_rc{};
   float prog_left = 0.0f, prog_right = 0.0f;
@@ -73,6 +81,7 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
   DockLayout L{};
   const float w = b.right - b.left;
   L.is_narrow = w < DockBar::kNarrowBreakW;
+  L.compact = w <= 430.0f;
   L.tab_w = (w >= 992.0f) ? 66.0f : 54.0f;
   L.tab_gap = 4.0f;
   L.row_top = b.top;
@@ -85,7 +94,7 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
   const float player_left = L.is_narrow ? (b.left + 14.0f) : (L.tx + 14.0f);
   const float player_right = b.right - (L.is_narrow ? 14.0f : 16.0f);
   const float player_w = std::max(0.0f, player_right - player_left);
-  L.opt = dock_opt_level(player_w);
+  L.ov = compute_dock_overflow(player_w);
 
   // Row 1: DockProgressRow (full player width)
   L.prog_top = b.top + 8.0f;
@@ -109,23 +118,24 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
     rx -= (rw + (L.is_narrow ? 2.0f : 3.0f));
     return r;
   };
-  // 与 macOS ShellDockView 严格一致：fav | mode | prev | play | next | speed | sleep | lrc | queue | mute + vol
-  if (L.opt >= 6) {
+  // 与 macOS ShellDockView 一致：fav? | mode? | prev | play | next | speed? | sleep? | lrc? | queue | mute? + vol?
+  if (!L.ov.vol_slider_hidden) {
     L.vol_rc = {rx - 64.0f, cy - 10.0f, rx, cy + 10.0f};
     rx -= 68.0f;
-    L.mute_rc = take(28.0f);
   }
+  if (!L.ov.vol_mute_hidden) L.mute_rc = take(28.0f);
   L.queue_rc = take(bw);
-  if (L.opt >= 1) L.lrc_rc = take(bw);
-  if (L.opt >= 5) L.sleep_rc = take(bw);
-  if (L.opt >= 4) L.speed_rc = take(42.0f);
+  if (!L.compact) L.lrc_rc = take(bw);
+  if (!L.ov.sleep_hidden) L.sleep_rc = take(bw);
+  if (!L.ov.speed_hidden) L.speed_rc = take(42.0f);
   L.next_rc = take(bw);
   L.pw = L.is_narrow ? 34.0f : 38.0f;
   L.play_rc = {rx - L.pw, cy - L.pw * 0.5f, rx, cy + L.pw * 0.5f};
   rx -= (L.pw + (L.is_narrow ? 2.0f : 3.0f));
-  if (L.opt >= 2) L.prev_rc = take(bw);
-  if (L.opt >= 3) L.mode_rc = take(bw);
-  L.fav_rc = take(bw);
+  L.prev_rc = take(bw);
+  if (!L.ov.loop_hidden) L.mode_rc = take(bw);
+  if (!L.ov.fav_hidden) L.fav_rc = take(bw);
+  L.info_right = rx - 4.0f;
   return L;
 }
 
@@ -140,6 +150,10 @@ D2D1_RECT_F tab_rect(D2D1_RECT_F b, const DockLayout& L, size_t i, size_t n) {
 }
 
 }  // namespace
+
+DockOverflow DockBar::overflow() const {
+  return compute_dock_layout(bounds_, tab_order_.size()).ov;
+}
 
 DockHitResult DockBar::hit_test(float x, float y) const {
   if (!pt_in(bounds_, x, y)) return {};
@@ -168,23 +182,21 @@ DockHitResult DockBar::hit_test(float x, float y) const {
   }
 
   if (pt_in(L.queue_rc, x, y)) return {DockHitAction::ToggleQueue, 0.0};
-  if (L.opt >= 6) {
-    if (pt_in(L.vol_rc, x, y)) {
-      double ratio = std::clamp<double>(static_cast<double>(x - L.vol_rc.left) / static_cast<double>(L.vol_rc.right - L.vol_rc.left), 0.0, 1.0);
-      return {DockHitAction::SetVolume, ratio};
-    }
-    if (pt_in(L.mute_rc, x, y)) return {DockHitAction::ToggleMute, 0.0};
+  if (!L.ov.vol_slider_hidden && pt_in(L.vol_rc, x, y)) {
+    double ratio = std::clamp<double>(static_cast<double>(x - L.vol_rc.left) / static_cast<double>(L.vol_rc.right - L.vol_rc.left), 0.0, 1.0);
+    return {DockHitAction::SetVolume, ratio};
   }
-  if (L.opt >= 5 && pt_in(L.sleep_rc, x, y)) return {DockHitAction::CycleSleep, 0.0};
-  if (L.opt >= 4 && pt_in(L.speed_rc, x, y)) return {DockHitAction::CycleSpeed, 0.0};
-  if (L.opt >= 3 && pt_in(L.mode_rc, x, y)) return {DockHitAction::CycleMode, 0.0};
-  if (L.opt >= 1 && pt_in(L.lrc_rc, x, y)) return {DockHitAction::ToggleLyrics, 0.0};
+  if (!L.ov.vol_mute_hidden && pt_in(L.mute_rc, x, y)) return {DockHitAction::ToggleMute, 0.0};
+  if (!L.ov.sleep_hidden && pt_in(L.sleep_rc, x, y)) return {DockHitAction::CycleSleep, 0.0};
+  if (!L.ov.speed_hidden && pt_in(L.speed_rc, x, y)) return {DockHitAction::CycleSpeed, 0.0};
+  if (!L.ov.loop_hidden && pt_in(L.mode_rc, x, y)) return {DockHitAction::CycleMode, 0.0};
+  if (!L.compact && pt_in(L.lrc_rc, x, y)) return {DockHitAction::ToggleLyrics, 0.0};
   if (pt_in(L.next_rc, x, y)) return {DockHitAction::Next, 0.0};
   if (pt_in(L.play_rc, x, y)) return {DockHitAction::PlayPause, 0.0};
-  if (L.opt >= 2 && pt_in(L.prev_rc, x, y)) return {DockHitAction::Prev, 0.0};
-  if (pt_in(L.fav_rc, x, y)) return {DockHitAction::ToggleFav, 0.0};
+  if (pt_in(L.prev_rc, x, y)) return {DockHitAction::Prev, 0.0};
+  if (!L.ov.fav_hidden && pt_in(L.fav_rc, x, y)) return {DockHitAction::ToggleFav, 0.0};
 
-  if (x >= L.info_left && x < L.fav_rc.left - 6.0f && y >= L.ctrl_top && y <= L.ctrl_bot) {
+  if (x >= L.info_left && x < L.info_right && y >= L.ctrl_top && y <= L.ctrl_bot) {
     return {DockHitAction::OpenNowPlaying, 0.0};
   }
 
@@ -304,9 +316,10 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   // Row 2 Left: Cover + 2-line track info
   {
-    float info_right = L.fav_rc.left - 8.0f;
-    if (hover_action == DockHitAction::OpenNowPlaying && info_right > L.info_left + 16.0f) {
-      brush->SetColor(theme.surface_hover);
+    float info_right = L.info_right;
+    const bool now_active = (active_overlay > 0);
+    if ((now_active || hover_action == DockHitAction::OpenNowPlaying) && info_right > L.info_left + 16.0f) {
+      brush->SetColor(now_active ? theme.accent_soft : theme.surface_hover);
       dc->FillRoundedRectangle(D2D1::RoundedRect({L.info_left - 4.0f, L.ctrl_top, info_right, L.ctrl_bot}, 12.0f, 12.0f), brush);
     }
     float cov_sz = L.is_narrow ? 34.0f : 38.0f;
@@ -340,15 +353,15 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     } else {
       draw_cover_placeholder(dc, brush, icons_, cov_rc, cov_r, "", theme);
     }
-    if (hover_action == DockHitAction::OpenNowPlaying || active_overlay == 1) {
+    if (hover_action == DockHitAction::OpenNowPlaying || now_active) {
       brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, hover_action == DockHitAction::OpenNowPlaying ? 0.48f : 0.34f));
       dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush);
       brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f));
-      icons_.draw(dc, brush, cov_rc, active_overlay == 1 ? IconKind::ChevronDown : IconKind::ChevronUp,
+      icons_.draw(dc, brush, cov_rc, now_active ? IconKind::ChevronDown : IconKind::ChevronUp,
                   L.is_narrow ? 15.0f : 17.0f, 2.2f);
     }
-    brush->SetColor(active_overlay == 1 ? theme.accent : theme.border);
-    dc->DrawRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush, active_overlay == 1 ? 1.4f : 1.0f);
+    brush->SetColor(now_active ? theme.accent : theme.border);
+    dc->DrawRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush, now_active ? 1.4f : 1.0f);
 
     float text_left = cov_rc.right + (L.is_narrow ? 8.0f : 10.0f);
     if (info_right > text_left + 20.0f) {
@@ -424,7 +437,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   };
 
   draw_btn_icon(L.queue_rc, IconKind::Queue, active_overlay == 2, 18.0f, hover_action == DockHitAction::ToggleQueue);
-  if (L.opt >= 6) {
+  if (!L.ov.vol_slider_hidden) {
     float cy = (L.ctrl_top + L.ctrl_bot) * 0.5f;
     brush->SetColor(theme.border);
     dc->FillRoundedRectangle(D2D1::RoundedRect({L.vol_rc.left, cy - 2.0f, L.vol_rc.right, cy + 2.0f}, 2.0f, 2.0f), brush);
@@ -435,52 +448,54 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
     brush->SetColor(theme.accent);
     dc->FillEllipse(D2D1::Ellipse({L.vol_rc.left + 64.0f * vol_ratio, cy}, 4.5f, 4.5f), brush);
+  }
+  if (!L.ov.vol_mute_hidden) {
     draw_btn_icon(L.mute_rc, personal.muted() ? IconKind::VolMute : IconKind::Vol, personal.muted(), 16.0f, hover_action == DockHitAction::ToggleMute);
   }
-  if (L.opt >= 5) {
+  if (!L.ov.sleep_hidden) {
     draw_btn_icon(L.sleep_rc, IconKind::Sleep, player.sleep_minutes() > 0, 18.0f, hover_action == DockHitAction::CycleSleep);
   }
-  if (L.opt >= 4) {
+  if (!L.ov.speed_hidden) {
     const bool is_live_ctrl = (cur && cur->kind == "radio");
     draw_pill(L.speed_rc, is_live_ctrl ? L"1.0x" : utf8_to_wide(format_speed_label(player.current_speed())),
               !is_live_ctrl && player.current_speed() > 1.01, hover_action == DockHitAction::CycleSpeed, is_live_ctrl);
   }
-  if (L.opt >= 3) {
+  if (!L.ov.loop_hidden) {
     IconKind mk = IconKind::Repeat;
     if (personal.play_mode == PlayMode::Single) mk = IconKind::Repeat1;
     else if (personal.play_mode == PlayMode::Shuffle) mk = IconKind::Shuffle;
     else if (personal.play_mode == PlayMode::Order) mk = IconKind::Order;
     draw_btn_icon(L.mode_rc, mk, personal.play_mode != PlayMode::List, 18.0f, hover_action == DockHitAction::CycleMode);
   }
-  if (L.opt >= 1) {
+  if (!L.compact) {
     bool can_lrc = cur && cur->kind != "radio" && cur->kind != "podcast";
     draw_btn_icon(L.lrc_rc, IconKind::Lyric, active_overlay == 1, 18.0f, hover_action == DockHitAction::ToggleLyrics, !can_lrc);
   }
 
-  bool cur_fav = cur && (cur->kind == "radio"
-                             ? personal.is_radio_subscribed(cur->canonical_key(), cur->url)
-                             : personal.is_favorite(cur->canonical_key()));
-  if (cur && hover_action == DockHitAction::ToggleFav) {
-    float r = (L.fav_rc.bottom - L.fav_rc.top) * 0.5f;
-    brush->SetColor(theme.surface_hover);
-    dc->FillRoundedRectangle(D2D1::RoundedRect(L.fav_rc, r, r), brush);
+  if (!L.ov.fav_hidden) {
+    bool cur_fav = cur && (cur->kind == "radio"
+                               ? personal.is_radio_subscribed(cur->canonical_key(), cur->url)
+                               : personal.is_favorite(cur->canonical_key()));
+    if (cur && hover_action == DockHitAction::ToggleFav) {
+      float r = (L.fav_rc.bottom - L.fav_rc.top) * 0.5f;
+      brush->SetColor(theme.surface_hover);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(L.fav_rc, r, r), brush);
+    }
+    D2D1_COLOR_F fav_c = cur_fav ? theme.accent : (cur && hover_action == DockHitAction::ToggleFav ? theme.text_primary : theme.text_secondary);
+    if (!cur) fav_c.a *= 0.38f;
+    brush->SetColor(fav_c);
+    icons_.draw(dc, brush, L.fav_rc, cur_fav ? IconKind::HeartFill : IconKind::Heart, 18.0f);
   }
-  D2D1_COLOR_F fav_c = cur_fav ? theme.accent : (cur && hover_action == DockHitAction::ToggleFav ? theme.text_primary : theme.text_secondary);
-  if (!cur) fav_c.a *= 0.38f;
-  brush->SetColor(fav_c);
-  icons_.draw(dc, brush, L.fav_rc, cur_fav ? IconKind::HeartFill : IconKind::Heart, 18.0f);
 
   bool has_q = !personal.queue.empty();
-  if (L.opt >= 2) {
-    if (has_q && hover_action == DockHitAction::Prev) {
-      float r = (L.prev_rc.bottom - L.prev_rc.top) * 0.5f;
-      brush->SetColor(theme.surface_hover);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(L.prev_rc, r, r), brush);
-    }
-    D2D1_COLOR_F pc = theme.text_primary; if (!has_q) pc.a *= 0.38f;
-    brush->SetColor(pc);
-    icons_.draw(dc, brush, L.prev_rc, IconKind::Prev, 18.0f);
+  if (has_q && hover_action == DockHitAction::Prev) {
+    float r = (L.prev_rc.bottom - L.prev_rc.top) * 0.5f;
+    brush->SetColor(theme.surface_hover);
+    dc->FillRoundedRectangle(D2D1::RoundedRect(L.prev_rc, r, r), brush);
   }
+  D2D1_COLOR_F pc = theme.text_primary; if (!has_q) pc.a *= 0.38f;
+  brush->SetColor(pc);
+  icons_.draw(dc, brush, L.prev_rc, IconKind::Prev, 18.0f);
   if (has_q && hover_action == DockHitAction::Next) {
     float r = (L.next_rc.bottom - L.next_rc.top) * 0.5f;
     brush->SetColor(theme.surface_hover);

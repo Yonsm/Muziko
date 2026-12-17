@@ -2223,12 +2223,12 @@ LRESULT qr_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shar
 }
 
 // ============================================================================
-// 主题化「平台账号」对话框（列表 + 扫码 + 凭据二级页面，完全对标 macOS AppleVIPSheet）
+// 主题化「平台账号」对话框（单层平铺：平台分段 + 状态/操作条 + 扫码/凭据主体；只读用户回退列表）
 // ============================================================================
 
-constexpr int kIdVipTabQr = 6002, kIdVipTabManual = 6003;
+constexpr int kIdVipModeToggle = 6002, kIdVipFlatLogout = 6003;
 constexpr int kIdVipOpenUrl = 6004, kIdVipSave = 6005, kIdVipEdit = 6006;
-constexpr int kIdVipActionBase = 6200, kIdVipLogoutBase = 6400;
+constexpr int kIdVipPlatBase = 6100;
 constexpr UINT kMsgVipRefreshed = WM_APP + 80, kMsgVipQrLoaded = WM_APP + 81, kMsgVipQrPolled = WM_APP + 82, kMsgVipSaved = WM_APP + 83;
 constexpr UINT_PTR kTimerVipQrPoll = 708;
 
@@ -2239,19 +2239,42 @@ COLORREF vip_status_color(const DialogThemeGdi& tg, const std::string& state, bo
   return tg.is_dark ? RGB(96, 165, 250) : RGB(29, 78, 216);
 }
 
+std::wstring vip_format_summary(const VIPStatus* v, bool read_only) {
+  if (!v || !v->logged_in) {
+    return read_only ? tr(L"未登录 · 由主用户管理", L"Not signed in · Managed by primary user") : tr(L"未登录", L"Not signed in");
+  }
+  std::wstring composed;
+  auto push_p = [&](const std::wstring& p) { if (!p.empty()) { if (!composed.empty()) composed += L" · "; composed += p; } };
+  push_p(utf8_to_wide(v->nickname));
+  push_p(utf8_to_wide(v->vip_label));
+  std::string tstate = v->token_state.empty() ? "untested" : v->token_state;
+  if (tstate == "invalid") push_p(tr(L"已失效", L"Expired"));
+  else if (tstate != "valid") push_p(tr(L"待验证", L"Unverified"));
+  push_p(utf8_to_wide(v->token_reason));
+  return composed.empty() ? tr(L"已登录", L"Signed in") : composed;
+}
+
 COLORREF blend_rgb(COLORREF bg, COLORREF fg, float alpha) {
   auto ch = [&](int b, int f) { return static_cast<BYTE>(std::clamp(static_cast<int>(b + (f - b) * alpha + 0.5f), 0, 255)); };
   return RGB(ch(GetRValue(bg), GetRValue(fg)), ch(GetGValue(bg), GetGValue(fg)), ch(GetBValue(bg), GetBValue(fg)));
 }
 
-// 层叠认证子对话框（扫码 / 凭据，系统标题栏，无返回按钮）
-struct VipAuthDialogState : DialogBase {
-  SourceMeta meta;
-  std::string initial_cookie;
-  bool is_qr = false;
-  RECT seg_bar_rc{};
+// 单层平铺「平台账号」对话框
+struct VipFlatDialogState : DialogBase {
+  std::vector<SourceMeta> sources;
+  std::vector<VIPStatus> vip_list;
+  VipUpdatedCallback on_updated;
+  size_t active_idx = 0;
+  bool is_qr = true;
+
+  RECT plat_bar_rc{}, status_bar_rc{}, status_dot_rc{}, status_txt_rc{};
+  COLORREF status_tint = RGB(140, 145, 155);
+  bool status_logged_in = false;
+  std::wstring status_text;
+
   HFONT f_body = nullptr, f_small = nullptr, f_mono = nullptr;
-  HWND btn_tab_qr = nullptr, btn_tab_manual = nullptr;
+  std::vector<HWND> plat_btns;
+  HWND btn_logout = nullptr, btn_mode = nullptr;
   HWND lbl_qr_hint = nullptr, lbl_qr_status = nullptr;
   HWND lbl_manual_hint = nullptr, edit_cookie = nullptr, btn_open_url = nullptr, btn_save = nullptr;
   QrBox qr;
@@ -2260,30 +2283,37 @@ struct VipAuthDialogState : DialogBase {
   VIPQRPoll pending_qr_poll;
   std::atomic<bool> qr_polling{false};
   std::atomic<int> qr_gen{0};
-  bool qr_failed = false, qr_refresh = false, is_saving = false;
+  bool qr_loading = false, qr_failed = false, qr_refresh = false, is_saving = false, busy_logout = false;
 
   std::mutex mu;
-  bool saved_ok = false, has_result_vips = false;
-  std::vector<VIPStatus> result_vips, pending_vips;
-  std::string toast_msg, pending_save_err;
-  bool pending_save_ok = false;
+  std::vector<VIPStatus> pending_vips;
+  std::string pending_save_err, pending_save_toast;
+  bool pending_save_ok = false, pending_clear_cloud = false;
 
+  const SourceMeta& cur_meta() const { return sources[active_idx]; }
+  const VIPStatus* find_vip(const std::string& pf) const {
+    for (const auto& v : vip_list) if (v.platform == pf) return &v;
+    return nullptr;
+  }
   bool is_danger_static(HWND c) const override { return qr_failed && c == lbl_qr_status; }
   void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerVipQrPoll); qr.release(); }
 };
 
-void vip_auth_stop_qr(HWND hwnd, VipAuthDialogState* st) {
+void vip_flat_stop_qr(HWND hwnd, VipFlatDialogState* st) {
   KillTimer(hwnd, kTimerVipQrPoll);
   ++st->qr_gen;
   st->qr_sid.clear();
   st->qr.release();
+  st->qr_loading = false;
   st->qr_failed = false;
   st->qr_refresh = false;
 }
 
-void vip_auth_start_qr(HWND hwnd, const std::shared_ptr<VipAuthDialogState>& st, bool refresh) {
+void vip_flat_start_qr(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st, bool refresh) {
+  if (st->qr_loading) return;
   KillTimer(hwnd, kTimerVipQrPoll);
   st->qr_sid.clear();
+  st->qr_loading = true;
   st->qr_failed = false;
   st->qr_refresh = refresh;
   if (!refresh) st->qr.release();
@@ -2291,7 +2321,7 @@ void vip_auth_start_qr(HWND hwnd, const std::shared_ptr<VipAuthDialogState>& st,
     set_text_redraw(st->lbl_qr_status, refresh ? tr(L"正在刷新二维码…", L"Refreshing QR code…") : tr(L"正在获取二维码…", L"Fetching QR code…"));
   }
   int my_gen = ++st->qr_gen;
-  std::string pf = st->meta.id;
+  std::string pf = st->cur_meta().id;
   std::thread([hwnd, st, pf, my_gen]() {
     MuzikoClient cli; VIPQRStart res; std::string err;
     bool ok = cli.start_vip_qr(pf, res, err);
@@ -2306,16 +2336,69 @@ void vip_auth_start_qr(HWND hwnd, const std::shared_ptr<VipAuthDialogState>& st,
   }).detach();
 }
 
-void vip_auth_layout(HWND hwnd, const std::shared_ptr<VipAuthDialogState>& st) {
+void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   auto S = [&](int d) { return st->S(d); };
   RECT cli{}; GetClientRect(hwnd, &cli);
   int cw = cli.right - cli.left, ch = cli.bottom - cli.top, pad = S(22);
-  bool show_tabs = st->meta.supports_qr;
-  bool is_qr = show_tabs && st->is_qr;
-  bool is_manual = !is_qr;
+  const auto& meta = st->cur_meta();
+  const VIPStatus* cur_v = st->find_vip(meta.id);
+  bool logged_in = cur_v && cur_v->logged_in;
+  std::string tstate = logged_in ? (cur_v->token_state.empty() ? "untested" : cur_v->token_state) : "none";
+  st->status_logged_in = logged_in;
+  st->status_tint = vip_status_color(st->tg, tstate, logged_in);
+  st->status_text = vip_format_summary(cur_v, false);
 
-  ShowWindow(st->btn_tab_qr, show_tabs ? SW_SHOW : SW_HIDE);
-  ShowWindow(st->btn_tab_manual, show_tabs ? SW_SHOW : SW_HIDE);
+  // 1. 顶部平台分段栏
+  int y = S(14);
+  if (st->sources.size() > 1) {
+    int bar_h = S(34), pad_x = S(4), pad_y = S(3), gap_s = S(2);
+    int bar_w = cw - pad * 2;
+    st->plat_bar_rc = {pad, y, pad + bar_w, y + bar_h};
+    int n = static_cast<int>(st->plat_btns.size());
+    int bw = (bar_w - pad_x * 2 - gap_s * (std::max)(0, n - 1)) / (std::max)(1, n);
+    for (int i = 0; i < n; ++i) {
+      MoveWindow(st->plat_btns[static_cast<size_t>(i)], pad + pad_x + i * (bw + gap_s), y + pad_y, bw, bar_h - pad_y * 2, FALSE);
+      ShowWindow(st->plat_btns[static_cast<size_t>(i)], SW_SHOW);
+    }
+    y += bar_h + S(12);
+  } else {
+    st->plat_bar_rc = {};
+    for (HWND b : st->plat_btns) ShowWindow(b, SW_HIDE);
+  }
+
+  // 2. 固定 46px 状态与操作栏
+  int st_h = S(46);
+  st->status_bar_rc = {pad, y, cw - pad, y + st_h};
+  int rx = st->status_bar_rc.right - S(10), bh = S(28), by_st = y + (st_h - bh) / 2;
+  bool show_mode = meta.supports_qr;
+  if (show_mode) {
+    int mw = S(58);
+    rx -= mw;
+    SetWindowTextW(st->btn_mode, st->is_qr ? tr(L"凭据", L"Cookie") : tr(L"扫码", L"QR"));
+    MoveWindow(st->btn_mode, rx, by_st, mw, bh, FALSE);
+    ShowWindow(st->btn_mode, SW_SHOW);
+    rx -= S(6);
+  } else {
+    ShowWindow(st->btn_mode, SW_HIDE);
+  }
+  if (logged_in) {
+    int lw = S(54);
+    rx -= lw;
+    MoveWindow(st->btn_logout, rx, by_st, lw, bh, FALSE);
+    ShowWindow(st->btn_logout, SW_SHOW);
+    EnableWindow(st->btn_logout, !st->busy_logout);
+    rx -= S(8);
+  } else {
+    ShowWindow(st->btn_logout, SW_HIDE);
+  }
+  int dsz = S(7), dx0 = st->status_bar_rc.left + S(12), dy0 = y + (st_h - dsz) / 2;
+  st->status_dot_rc = {dx0, dy0, dx0 + dsz, dy0 + dsz};
+  st->status_txt_rc = {dx0 + dsz + S(8), y + S(6), (std::max)(dx0 + dsz + S(40), rx), y + st_h - S(6)};
+  y += st_h + S(14);
+
+  // 3. 等高主体区（扫码 / 凭据）
+  bool is_qr = meta.supports_qr && st->is_qr;
+  bool is_manual = !is_qr;
   ShowWindow(st->lbl_qr_hint, is_qr ? SW_SHOW : SW_HIDE);
   ShowWindow(st->lbl_qr_status, is_qr ? SW_SHOW : SW_HIDE);
   ShowWindow(st->lbl_manual_hint, SW_HIDE);
@@ -2323,66 +2406,60 @@ void vip_auth_layout(HWND hwnd, const std::shared_ptr<VipAuthDialogState>& st) {
   ShowWindow(st->btn_open_url, SW_HIDE);
   ShowWindow(st->btn_save, is_manual ? SW_SHOW : SW_HIDE);
 
-  int content_top = S(16);
-  if (show_tabs) {
-    int bar_y = S(12), bar_h = S(32), pad_x = S(7), pad_y = S(3), gap_s = S(2), tw = S(84);
-    int seg_w = tw * 2 + gap_s + pad_x * 2, seg_l = (cw - seg_w) / 2;
-    st->seg_bar_rc = {seg_l, bar_y, seg_l + seg_w, bar_y + bar_h};
-    MoveWindow(st->btn_tab_qr, seg_l + pad_x, bar_y + pad_y, tw, bar_h - pad_y * 2, FALSE);
-    MoveWindow(st->btn_tab_manual, seg_l + pad_x + tw + gap_s, bar_y + pad_y, tw, bar_h - pad_y * 2, FALSE);
-    content_top = bar_y + bar_h + S(12);
-  } else {
-    st->seg_bar_rc = {};
-  }
-
   if (is_qr) {
-    std::wstring pname = utf8_to_wide(st->meta.name.empty() ? provider_short_name(st->meta.id) : st->meta.name);
-    std::wstring hint = tr(L"请使用 ", L"Scan the QR code with the ") + pname + tr(L" 相关 App 扫描下方二维码并确认登录", L" app and confirm");
-    MoveWindow(st->lbl_qr_hint, pad, content_top, cw - pad * 2, S(22), FALSE);
+    std::wstring pname = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
+    std::wstring hint = tr(L"请使用 ", L"Scan with the ") + pname + tr(L" App 扫描二维码并确认登录", L" app and confirm");
+    MoveWindow(st->lbl_qr_hint, pad, y, cw - pad * 2, S(22), FALSE);
     set_text_redraw(st->lbl_qr_hint, hint.c_str(), FALSE);
-    int qr_sz = S(276), qr_x = (cw - qr_sz) / 2, qr_y = content_top + S(30);
+    int avail_h = ch - S(18) - (y + S(28)) - S(42);
+    int qr_sz = std::clamp(avail_h, S(180), S(252));
+    int qr_x = (cw - qr_sz) / 2, qr_y = y + S(28);
     st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
-    MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + S(10), cw - pad * 2, S(36), FALSE);
+    MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + S(10), cw - pad * 2, S(34), FALSE);
   } else {
-    int y = content_top;
-    if (!st->meta.manual_hint.empty()) {
-      std::wstring mh = utf8_to_wide(st->meta.manual_hint);
+    int my = y;
+    if (!meta.manual_hint.empty()) {
+      std::wstring mh = utf8_to_wide(meta.manual_hint);
       set_text_redraw(st->lbl_manual_hint, mh.c_str(), FALSE);
       HDC hdc = GetDC(hwnd); HGDIOBJ old_f = hdc ? SelectObject(hdc, st->f_small) : nullptr;
       RECT calc{0, 0, cw - pad * 2, 0};
       if (hdc) DrawTextW(hdc, mh.c_str(), -1, &calc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
       if (hdc) { if (old_f) SelectObject(hdc, old_f); ReleaseDC(hwnd, hdc); }
       int hh = (std::max)(S(20), static_cast<int>(calc.bottom) + S(4));
-      MoveWindow(st->lbl_manual_hint, pad, y, cw - pad * 2, hh, FALSE);
+      MoveWindow(st->lbl_manual_hint, pad, my, cw - pad * 2, hh, FALSE);
       ShowWindow(st->lbl_manual_hint, SW_SHOW);
-      y += hh + S(10);
+      my += hh + S(10);
     }
-    int bh = S(34), by = ch - S(18) - bh, edit_h = (std::max)(S(80), by - S(14) - y);
-    MoveWindow(st->edit_cookie, pad, y, cw - pad * 2, edit_h, FALSE);
-    if (!st->meta.login_url.empty()) {
-      std::wstring pname = utf8_to_wide(st->meta.name.empty() ? provider_short_name(st->meta.id) : st->meta.name);
+    int fbh = S(34), fby = ch - S(18) - fbh, edit_h = (std::max)(S(80), fby - S(14) - my);
+    MoveWindow(st->edit_cookie, pad, my, cw - pad * 2, edit_h, FALSE);
+    if (!meta.login_url.empty()) {
+      std::wstring pname = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
       std::wstring olbl = tr(L"打开", L"Open ") + pname + L" ↗";
       SetWindowTextW(st->btn_open_url, olbl.c_str());
-      MoveWindow(st->btn_open_url, pad, by, S(124), bh, FALSE);
+      MoveWindow(st->btn_open_url, pad, fby, S(124), fbh, FALSE);
       ShowWindow(st->btn_open_url, SW_SHOW);
     }
     int sw = S(88);
-    MoveWindow(st->btn_save, cw - pad - sw, by, sw, bh, FALSE);
+    MoveWindow(st->btn_save, cw - pad - sw, fby, sw, fbh, FALSE);
     SetWindowTextW(st->btn_save, st->is_saving ? tr(L"保存中…", L"Saving…") : tr(L"保存", L"Save"));
     EnableWindow(st->btn_save, (!st->is_saving && has_non_space(read_edit_text(st->edit_cookie))) ? TRUE : FALSE);
   }
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
-void vip_auth_switch(HWND hwnd, const std::shared_ptr<VipAuthDialogState>& st, bool to_qr) {
-  if (!to_qr) vip_auth_stop_qr(hwnd, st.get());
-  st->is_qr = (to_qr && st->meta.supports_qr);
-  vip_auth_layout(hwnd, st);
-  if (st->is_qr) vip_auth_start_qr(hwnd, st, false);
+void vip_flat_select(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st, size_t idx, bool want_qr) {
+  vip_flat_stop_qr(hwnd, st.get());
+  st->active_idx = (idx < st->sources.size()) ? idx : 0;
+  const auto& meta = st->cur_meta();
+  const VIPStatus* cur_v = st->find_vip(meta.id);
+  st->is_qr = (want_qr && meta.supports_qr);
+  SetWindowTextW(st->edit_cookie, utf8_to_wide(cur_v ? cur_v->cookie : "").c_str());
+  vip_flat_layout(hwnd, st);
+  if (st->is_qr) vip_flat_start_qr(hwnd, st, false);
   else if (!has_non_space(read_edit_text(st->edit_cookie))) SetFocus(st->edit_cookie);
 }
 
-LRESULT vip_auth_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr<VipAuthDialogState>& st) {
+LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr<VipFlatDialogState>& st) {
   switch (msg) {
     case WM_CREATE: {
       st->init_theme(hwnd);
@@ -2392,21 +2469,44 @@ LRESULT vip_auth_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       st->f_mono = st->fonts.add(13, st->dpi, FW_NORMAL, false, L"Consolas");
       RECT cli{}; GetClientRect(hwnd, &cli);
       int cw = cli.right - cli.left, pad = S(22);
-      st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), 0, 0, S(82), S(24), kIdVipTabQr, st->f_small);
-      st->btn_tab_manual = mk_btn(hwnd, tr(L"凭据", L"Cookie"), 0, 0, S(82), S(24), kIdVipTabManual, st->f_small);
-      st->lbl_qr_hint = mk_static(hwnd, *st, L"", pad, S(56), cw - pad * 2, S(24), st->f_small, false, true, SS_CENTER);
-      st->lbl_qr_status = mk_static(hwnd, *st, L"", pad, S(368), cw - pad * 2, S(36), st->f_small, false, true, SS_CENTER);
-      st->lbl_manual_hint = mk_static(hwnd, *st, L"", pad, S(58), cw - pad * 2, S(24), st->f_small, false, true);
-      st->edit_cookie = mk_ctrl(hwnd, L"EDIT", utf8_to_wide(st->initial_cookie).c_str(),
+      st->plat_btns.reserve(st->sources.size());
+      for (size_t i = 0; i < st->sources.size(); ++i) {
+        std::wstring lbl = utf8_to_wide(st->sources[i].short_name.empty() ? provider_short_name(st->sources[i].id) : st->sources[i].short_name);
+        st->plat_btns.push_back(mk_btn(hwnd, lbl.c_str(), 0, 0, S(64), S(28), kIdVipPlatBase + static_cast<int>(i), st->f_small));
+      }
+      st->btn_logout = mk_btn(hwnd, tr(L"退出", L"Sign out"), 0, 0, S(54), S(28), kIdVipFlatLogout, st->f_small);
+      st->btn_mode = mk_btn(hwnd, tr(L"凭据", L"Cookie"), 0, 0, S(58), S(28), kIdVipModeToggle, st->f_small);
+      st->lbl_qr_hint = mk_static(hwnd, *st, L"", pad, S(110), cw - pad * 2, S(22), st->f_small, false, true, SS_CENTER);
+      st->lbl_qr_status = mk_static(hwnd, *st, L"", pad, S(390), cw - pad * 2, S(34), st->f_small, false, true, SS_CENTER);
+      st->lbl_manual_hint = mk_static(hwnd, *st, L"", pad, S(110), cw - pad * 2, S(22), st->f_small, false, true);
+      st->edit_cookie = mk_ctrl(hwnd, L"EDIT", L"",
                                 WS_BORDER | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL,
-                                pad, S(90), cw - pad * 2, S(240), st->f_mono ? st->f_mono : st->f_body, kIdVipEdit);
-      st->btn_open_url = mk_btn(hwnd, L"", pad, 0, S(124), S(32), kIdVipOpenUrl, st->f_small);
-      st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), 0, 0, S(88), S(32), kIdVipSave, st->f_body);
-      vip_auth_switch(hwnd, st, st->is_qr);
+                                pad, S(140), cw - pad * 2, S(240), st->f_mono ? st->f_mono : st->f_body, kIdVipEdit);
+      st->btn_open_url = mk_btn(hwnd, L"", pad, 0, S(124), S(34), kIdVipOpenUrl, st->f_small);
+      st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), 0, 0, S(88), S(34), kIdVipSave, st->f_body);
+      vip_flat_select(hwnd, st, 0, st->sources[0].supports_qr);
+      std::thread([hwnd, st]() {
+        MuzikoClient cli; std::vector<VIPStatus> fresh; std::string err;
+        if (cli.fetch_vips(fresh, err) && st->alive.load()) {
+          { std::lock_guard<std::mutex> lk(st->mu); st->pending_vips = std::move(fresh); }
+          if (st->alive.load()) PostMessageW(hwnd, kMsgVipRefreshed, 1, 0);
+        }
+      }).detach();
+      return 0;
+    }
+    case kMsgVipRefreshed: {
+      std::vector<VIPStatus> fresh;
+      { std::lock_guard<std::mutex> lk(st->mu); fresh = std::move(st->pending_vips); }
+      if (wp != 0) {
+        st->vip_list = std::move(fresh);
+        if (st->on_updated) st->on_updated(st->vip_list, false, "", false);
+        vip_flat_layout(hwnd, st);
+      }
       return 0;
     }
     case kMsgVipQrLoaded: {
       if (static_cast<int>(wp) != st->qr_gen.load() || !st->is_qr) return 0;
+      st->qr_loading = false;
       std::string sid, err; std::vector<uint8_t> png;
       { std::lock_guard<std::mutex> lk(st->mu); sid = st->pending_qr_sid; png = std::move(st->pending_qr_png); err = st->pending_qr_err; }
       if (!lp || sid.empty()) {
@@ -2422,7 +2522,7 @@ LRESULT vip_auth_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
     }
     case WM_TIMER:
       if (wp == kTimerVipQrPoll && st->is_qr && !st->qr_sid.empty() && !st->qr_polling.exchange(true)) {
-        std::string pf = st->meta.id;
+        std::string pf = st->cur_meta().id;
         std::thread([hwnd, st, pf, sid = st->qr_sid, g = st->qr_gen.load()]() {
           MuzikoClient cli; VIPQRPoll pr; std::string err; bool ok = cli.poll_vip_qr(pf, sid, pr, err);
           st->qr_polling.store(false);
@@ -2440,67 +2540,113 @@ LRESULT vip_auth_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       } else if (pr.status == "expired" || pr.status == "failed") {
         KillTimer(hwnd, kTimerVipQrPoll); st->qr_sid.clear(); st->qr_failed = (pr.status == "failed");
         set_text_redraw(st->lbl_qr_status, st->qr_failed
-            ? utf8_to_wide(pr.message.empty() ? tr_u8("扫码受限，请切换上方其他登录方式", "QR login blocked — switch to another tab above") : pr.message).c_str()
+            ? utf8_to_wide(pr.message.empty() ? tr_u8("扫码受限，请切换凭据登录", "QR login blocked — switch to Cookie") : pr.message).c_str()
             : tr(L"二维码已过期，点击二维码刷新", L"QR expired — tap QR to refresh"));
       } else if (pr.status == "ok") {
-        KillTimer(hwnd, kTimerVipQrPoll);
-        st->saved_ok = true;
-        st->has_result_vips = pr.has_vips;
-        if (pr.has_vips) st->result_vips = std::move(pr.vips);
-        std::string disp = st->meta.name.empty() ? provider_short_name(st->meta.id) : st->meta.name;
-        st->toast_msg = std::string(tr_u8("已登录：", "Signed in: ")) + disp;
-        st->close_now(hwnd);
+        KillTimer(hwnd, kTimerVipQrPoll); st->qr_sid.clear();
+        if (pr.has_vips) st->vip_list = std::move(pr.vips);
+        std::string disp = st->cur_meta().name.empty() ? provider_short_name(st->cur_meta().id) : st->cur_meta().name;
+        std::string toast = std::string(tr_u8("已登录：", "Signed in: ")) + disp;
+        if (st->on_updated) st->on_updated(st->vip_list, true, toast, false);
+        SetWindowTextW(st->lbl_qr_status, tr(L"登录成功，点击二维码可重新扫码", L"Signed in — tap QR to rescan"));
+        vip_flat_layout(hwnd, st);
       }
       return 0;
     }
     case kMsgVipSaved: {
-      bool ok = false; std::vector<VIPStatus> next_vips; std::string err;
-      { std::lock_guard<std::mutex> lk(st->mu); ok = st->pending_save_ok; next_vips = std::move(st->pending_vips); err = std::move(st->pending_save_err); }
-      st->is_saving = false;
+      bool ok = false, clr = false; std::vector<VIPStatus> next_vips; std::string err, toast;
+      {
+        std::lock_guard<std::mutex> lk(st->mu);
+        ok = st->pending_save_ok; clr = st->pending_clear_cloud;
+        next_vips = std::move(st->pending_vips); err = std::move(st->pending_save_err); toast = std::move(st->pending_save_toast);
+      }
+      st->is_saving = false; st->busy_logout = false;
       if (ok) {
-        st->saved_ok = true; st->has_result_vips = true;
-        st->result_vips = std::move(next_vips);
-        st->toast_msg = tr_u8("平台账号凭据已更新", "Account credentials updated");
-        st->close_now(hwnd);
+        st->vip_list = std::move(next_vips);
+        if (st->on_updated) st->on_updated(st->vip_list, clr, toast, false);
+        const VIPStatus* cur_v = st->find_vip(st->cur_meta().id);
+        if (!st->is_qr) SetWindowTextW(st->edit_cookie, utf8_to_wide(cur_v ? cur_v->cookie : "").c_str());
+        vip_flat_layout(hwnd, st);
       } else {
         show_notice(hwnd, tr(L"平台账号", L"Accounts"), utf8_to_wide(err.empty() ? tr_u8("操作失败", "Operation failed") : err));
-        vip_auth_layout(hwnd, st);
+        vip_flat_layout(hwnd, st);
       }
       return 0;
     }
     case WM_PAINT: {
       BufferedPaint bp(hwnd, *st);
       HDC hdc = bp.dc();
-      if (st->seg_bar_rc.right > st->seg_bar_rc.left) {
-        draw_round_box(hdc, st->seg_bar_rc, (st->seg_bar_rc.bottom - st->seg_bar_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
+      if (st->plat_bar_rc.right > st->plat_bar_rc.left) {
+        draw_round_box(hdc, st->plat_bar_rc, (st->plat_bar_rc.bottom - st->plat_bar_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
       }
-      if (st->is_qr) st->qr.paint(hdc, st->dpi, st->tg);
+      draw_round_box(hdc, st->status_bar_rc, st->S(12), st->tg.card, st->tg.border, 1);
+      draw_round_box(hdc, st->status_dot_rc, (st->status_dot_rc.bottom - st->status_dot_rc.top) / 2, st->status_tint, st->status_tint, 0.0f);
+      SetBkMode(hdc, TRANSPARENT);
+      HGDIOBJ old_f = SelectObject(hdc, st->f_small);
+      SetTextColor(hdc, st->status_logged_in ? st->status_tint : st->tg.text_sec);
+      DrawTextW(hdc, st->status_text.c_str(), -1, &st->status_txt_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+      SelectObject(hdc, old_f);
+      if (st->is_qr && st->cur_meta().supports_qr) st->qr.paint(hdc, st->dpi, st->tg);
       return 0;
     }
     case WM_SETCURSOR:
-      if (st->is_qr && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
+      if (st->is_qr && !st->qr_loading && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
       break;
     case WM_LBUTTONUP:
-      if (st->is_qr && st->qr.hit_lp(lp)) { vip_auth_start_qr(hwnd, st, true); return 0; }
+      if (st->is_qr && !st->qr_loading && st->qr.hit_lp(lp)) { vip_flat_start_qr(hwnd, st, true); return 0; }
       break;
     case WM_DRAWITEM:
       if (lp) {
         auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); int id = static_cast<int>(dis->CtlID);
-        if (id == kIdVipTabQr || id == kIdVipTabManual) {
-          bool active = (id == kIdVipTabQr) ? st->is_qr : !st->is_qr;
-          draw_seg_item(dis, st->tg, st->dpi, active, seg_track_bg(st->tg, false), true);
+        if (id >= kIdVipPlatBase && id < kIdVipPlatBase + static_cast<int>(st->sources.size())) {
+          size_t idx = static_cast<size_t>(id - kIdVipPlatBase);
+          draw_seg_item(dis, st->tg, st->dpi, idx == st->active_idx, seg_track_bg(st->tg, false), true);
+          const VIPStatus* pv = st->find_vip(st->sources[idx].id);
+          if (pv && pv->logged_in) {
+            std::string ts = pv->token_state.empty() ? "untested" : pv->token_state;
+            COLORREF dc = vip_status_color(st->tg, ts, true);
+            int ds = st->S(6), dr_x = dis->rcItem.right - st->S(10), dr_y = (dis->rcItem.top + dis->rcItem.bottom - ds) / 2;
+            draw_round_box(dis->hDC, {dr_x - ds, dr_y, dr_x, dr_y + ds}, ds / 2, dc, dc, 0.0f);
+          }
           return TRUE;
         }
-        draw_themed_button(dis, st->tg, id == kIdVipSave ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi, false, false);
+        BtnStyle bs = (id == kIdVipSave) ? BtnStyle::Primary : ((id == kIdVipFlatLogout) ? BtnStyle::Danger : BtnStyle::Secondary);
+        bool in_card = (id == kIdVipFlatLogout || id == kIdVipModeToggle);
+        draw_themed_button(dis, st->tg, bs, st->dpi, false, in_card);
         return TRUE;
       }
       break;
     case WM_COMMAND: {
       int id = LOWORD(wp), code = HIWORD(wp);
       if (id == IDCANCEL) { st->close_now(hwnd); return 0; }
-      if (id == kIdVipTabQr && !st->is_qr) { vip_auth_switch(hwnd, st, true); return 0; }
-      if (id == kIdVipTabManual && st->is_qr) { vip_auth_switch(hwnd, st, false); return 0; }
-      if (id == kIdVipOpenUrl) { open_http_url_u8(hwnd, st->meta.login_url); return 0; }
+      if (id >= kIdVipPlatBase && id < kIdVipPlatBase + static_cast<int>(st->sources.size())) {
+        size_t idx = static_cast<size_t>(id - kIdVipPlatBase);
+        if (idx != st->active_idx) vip_flat_select(hwnd, st, idx, st->sources[idx].supports_qr);
+        return 0;
+      }
+      if (id == kIdVipModeToggle && st->cur_meta().supports_qr) {
+        vip_flat_select(hwnd, st, st->active_idx, !st->is_qr);
+        return 0;
+      }
+      if (id == kIdVipFlatLogout && !st->busy_logout) {
+        st->busy_logout = true;
+        vip_flat_layout(hwnd, st);
+        std::string pf = st->cur_meta().id;
+        std::thread([hwnd, st, pf]() {
+          MuzikoClient cli; std::vector<VIPStatus> next; std::string err;
+          bool ok = cli.delete_vip(pf, next, err);
+          if (!st->alive.load()) return;
+          {
+            std::lock_guard<std::mutex> lk(st->mu);
+            st->pending_save_ok = ok; st->pending_clear_cloud = true;
+            st->pending_vips = std::move(next); st->pending_save_err = err;
+            st->pending_save_toast = tr_u8("已退出登录", "Signed out");
+          }
+          if (st->alive.load()) PostMessageW(hwnd, kMsgVipSaved, 0, 0);
+        }).detach();
+        return 0;
+      }
+      if (id == kIdVipOpenUrl) { open_http_url_u8(hwnd, st->cur_meta().login_url); return 0; }
       if (id == kIdVipEdit && code == EN_CHANGE && !st->is_qr) {
         EnableWindow(st->btn_save, (!st->is_saving && has_non_space(read_edit_text(st->edit_cookie))) ? TRUE : FALSE);
         InvalidateRect(st->btn_save, nullptr, FALSE);
@@ -2510,13 +2656,18 @@ LRESULT vip_auth_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
         std::string raw = trim_ascii_ws(normalize_lf(wide_to_utf8(read_edit_text(st->edit_cookie))));
         if (raw.empty()) return 0;
         st->is_saving = true;
-        vip_auth_layout(hwnd, st);
-        std::string pf = st->meta.id;
+        vip_flat_layout(hwnd, st);
+        std::string pf = st->cur_meta().id;
         std::thread([hwnd, st, pf, raw]() {
           MuzikoClient cli; std::vector<VIPStatus> next; std::string err;
           bool ok = cli.save_vip(pf, raw, "", next, err);
           if (!st->alive.load()) return;
-          { std::lock_guard<std::mutex> lk(st->mu); st->pending_save_ok = ok; st->pending_vips = std::move(next); st->pending_save_err = err; }
+          {
+            std::lock_guard<std::mutex> lk(st->mu);
+            st->pending_save_ok = ok; st->pending_clear_cloud = true;
+            st->pending_vips = std::move(next); st->pending_save_err = err;
+            st->pending_save_toast = tr_u8("平台账号凭据已更新", "Account credentials updated");
+          }
           if (st->alive.load()) PostMessageW(hwnd, kMsgVipSaved, 0, 0);
         }).detach();
         return 0;
@@ -2525,19 +2676,6 @@ LRESULT vip_auth_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
     }
   }
   return DefWindowProcW(hwnd, msg, wp, lp);
-}
-
-bool show_vip_auth_dialog(HWND owner, const SourceMeta& meta, bool start_qr, const std::string& initial_cookie,
-                          std::vector<VIPStatus>& out_vips, bool& out_has_vips, std::string& out_toast) {
-  auto st = std::make_shared<VipAuthDialogState>();
-  st->meta = meta; st->is_qr = (start_qr && meta.supports_qr); st->initial_cookie = initial_cookie;
-  std::wstring title = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
-  run_modal_dialog(owner, L"MuzikoVipAuthDlg", modal_wnd_proc<VipAuthDialogState, vip_auth_msg>, title, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
-  if (!st->saved_ok) return false;
-  out_has_vips = st->has_result_vips;
-  if (st->has_result_vips) out_vips = std::move(st->result_vips);
-  out_toast = std::move(st->toast_msg);
-  return true;
 }
 
 struct VipRowUi {
@@ -2598,19 +2736,7 @@ void vip_layout_and_sync(HWND hwnd, const std::shared_ptr<VipDialogState>& st) {
     row.is_stamp = alnum;
     row.badge_text = alnum ? utf8_to_wide(sh.substr(0, 2) + "\n" + sh.substr(2)) : utf8_to_wide(sh);
 
-    if (row.logged_in) {
-      std::wstring st_txt = (tstate == "valid") ? tr(L"有效", L"Valid")
-                          : ((tstate == "invalid") ? tr(L"已失效", L"Expired") : tr(L"待验证", L"Unverified"));
-      std::wstring composed;
-      auto push_p = [&](const std::wstring& p) { if (!p.empty()) { if (!composed.empty()) composed += L" · "; composed += p; } };
-      push_p(utf8_to_wide(it->vip_label));
-      push_p(st_txt);
-      push_p(utf8_to_wide(it->nickname));
-      push_p(utf8_to_wide(it->token_reason));
-      row.status_text = std::move(composed);
-    } else {
-      row.status_text = st->summary.read_only ? tr(L"未登录 · 由主用户管理", L"Not signed in · Managed by primary user") : tr(L"未登录", L"Not signed in");
-    }
+    row.status_text = vip_format_summary(row.logged_in ? &(*it) : nullptr, st->summary.read_only);
 
     row.card_rc = {st->list_vp_rc.left, y, st->list_vp_rc.left + card_w, y + row_h};
     int bsz = S(42), bx0 = row.card_rc.left + S(12), by0 = y + (row_h - bsz) / 2;
@@ -2670,13 +2796,6 @@ LRESULT vip_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr
           pad, S(16), cw - pad * 2, S(36), st->f_small, false, true);
 
       st->rows.resize(st->sources.size());
-      for (size_t i = 0; i < st->sources.size(); ++i) {
-        int idx = static_cast<int>(i);
-        if (!st->summary.read_only) {
-          st->rows[i].btn_action = mk_btn(hwnd, tr(L"登录", L"Sign in"), 0, 0, S(54), S(28), kIdVipActionBase + idx, st->f_small);
-          st->rows[i].btn_logout = mk_btn(hwnd, tr(L"退出", L"Sign out"), 0, 0, S(52), S(28), kIdVipLogoutBase + idx, st->f_small);
-        }
-      }
       st->sb_on_scroll = [st](HWND h, int ny) {
         st->scroll_y = ny;
         vip_layout_and_sync(h, st);
@@ -2771,50 +2890,8 @@ LRESULT vip_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr
       }
       return 0;
     }
-    case WM_DRAWITEM:
-      if (lp) {
-        auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); int id = static_cast<int>(dis->CtlID);
-        BtnStyle s = (id >= kIdVipLogoutBase && id < kIdVipLogoutBase + 100) ? BtnStyle::Danger : BtnStyle::Secondary;
-        bool in_card = (id >= kIdVipActionBase && id < kIdVipLogoutBase + 100);
-        draw_themed_button(dis, st->tg, s, st->dpi, false, in_card);
-        return TRUE;
-      }
-      break;
     case WM_COMMAND: {
-      int id = LOWORD(wp), n = static_cast<int>(st->sources.size());
-      if (id == IDCANCEL) { st->close_now(hwnd); return 0; }
-      if (id >= kIdVipActionBase && id < kIdVipActionBase + n) {
-        size_t idx = static_cast<size_t>(id - kIdVipActionBase);
-        bool logged = st->rows[idx].logged_in;
-        std::string cur_cookie;
-        for (const auto& v : st->vip_list) if (v.platform == st->sources[idx].id) { cur_cookie = v.cookie; break; }
-        std::vector<VIPStatus> next_vips; bool has_vips = false; std::string toast;
-        if (show_vip_auth_dialog(hwnd, st->sources[idx], (!logged && st->sources[idx].supports_qr), cur_cookie, next_vips, has_vips, toast)) {
-          if (has_vips) st->vip_list = std::move(next_vips);
-          if (st->on_updated) st->on_updated(st->vip_list, true, toast, false);
-          vip_layout_and_sync(hwnd, st);
-        }
-        return 0;
-      }
-      if (id >= kIdVipLogoutBase && id < kIdVipLogoutBase + n && !st->busy_logout) {
-        size_t idx = static_cast<size_t>(id - kIdVipLogoutBase);
-        st->busy_logout = true;
-        vip_layout_and_sync(hwnd, st);
-        std::string pf = st->sources[idx].id;
-        std::thread([hwnd, st, pf]() {
-          MuzikoClient cli; std::vector<VIPStatus> next; std::string err;
-          bool ok = cli.delete_vip(pf, next, err);
-          if (!st->alive.load()) return;
-          {
-            std::lock_guard<std::mutex> lk(st->mu);
-            st->pending_save_ok = ok; st->pending_clear_cloud = true;
-            st->pending_vips = std::move(next); st->pending_save_err = err;
-            st->pending_save_toast = tr_u8("已退出登录", "Signed out");
-          }
-          if (st->alive.load()) PostMessageW(hwnd, kMsgVipSaved, 0, 0);
-        }).detach();
-        return 0;
-      }
+      if (LOWORD(wp) == IDCANCEL) { st->close_now(hwnd); return 0; }
       break;
     }
   }
@@ -3769,7 +3846,7 @@ bool prompt_text(HWND owner, const std::wstring& title, const std::wstring& labe
   st->label = label; st->value = utf8_to_wide(initial_utf8); st->placeholder = placeholder;
   st->action_label = action_label; st->action_url = action_url; st->ok_label = ok_label; st->ok_empty_label = ok_empty_label;
   st->on_submit = std::move(on_submit); st->multiline = multiline; st->allow_empty = allow_empty;
-  if (!run_modal_dialog(owner, L"MuzikoPromptDialogClass", modal_wnd_proc<TextPromptState, prompt_msg>, title, 456, multiline ? 240 : (label.empty() ? 136 : 172),
+  if (!run_modal_dialog(owner, L"MuzikoPromptDialogClass", modal_wnd_proc<TextPromptState, prompt_msg>, title, 460, multiline ? 240 : (label.empty() ? 136 : 172),
                         WS_POPUP | WS_CAPTION | WS_SYSMENU, st,
                         [multiline](HWND dlg, const MSG& m) {
                           if (!multiline && m.message == WM_KEYDOWN && m.wParam == VK_RETURN) { SendMessageW(dlg, WM_COMMAND, IDOK, 0); return true; }
@@ -3816,13 +3893,19 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary, const UserStor
       }
     }
   }
-  run_modal_dialog(owner, L"MuzikoAboutSettingsDlg", modal_wnd_proc<AboutDialogState, about_msg>, tr(L"偏好设置", L"Settings"), 580, 640, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL, st, WS_EX_COMPOSITED);
+  run_modal_dialog(owner, L"MuzikoAboutSettingsDlg", modal_wnd_proc<AboutDialogState, about_msg>, tr(L"偏好设置", L"Settings"), 600, 640, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL, st, WS_EX_COMPOSITED);
   if (st->action == AboutAction::Command && out_cmd) *out_cmd = st->clicked_cmd;
   return st->action;
 }
 
 void show_vip_dialog(HWND owner, const ServiceSummary& summary, const std::vector<VIPStatus>& vip_list, VipUpdatedCallback on_updated) {
   auto vips = summary.vip_sources(); if (vips.empty()) return;
+  if (!summary.read_only) {
+    auto st = std::make_shared<VipFlatDialogState>();
+    st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
+    run_modal_dialog(owner, L"MuzikoVipFlatDlg", modal_wnd_proc<VipFlatDialogState, vip_flat_msg>, tr(L"平台账号", L"Accounts"), 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+    return;
+  }
   auto st = std::make_shared<VipDialogState>();
   st->summary = summary; st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
   int rows_n = std::max<int>(1, static_cast<int>(st->sources.size()));
@@ -3871,7 +3954,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
   changed_out = false;
   auto st = std::make_shared<SourcesDialogState>();
   st->edit_mode = initial_edit; st->on_copy = std::move(on_copy); st->on_saved = std::move(on_saved);
-  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 580, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
+  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
   changed_out = st->changed;
   return st->loaded;
 }
@@ -3882,7 +3965,7 @@ AddToPlaylistResult show_add_to_playlist_dialog(HWND owner, const TrackItem& tra
   std::string tkey = track.canonical_key(); st->contains_track.reserve(playlists.size());
   for (const auto& pl : playlists) st->contains_track.push_back(std::any_of(pl.items.begin(), pl.items.end(), [&](const TrackItem& it) { return it.canonical_key() == tkey; }));
   int dlg_h = playlists.empty() ? 200 : std::clamp<int>(190 + static_cast<int>(playlists.size()) * 48, 260, 420);
-  run_modal_dialog(owner, L"MuzikoAddToPlaylistDlg", modal_wnd_proc<AddToPlaylistState, add_pl_msg>, tr(L"加入歌单", L"Add to Playlist"), 440, dlg_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st,
+  run_modal_dialog(owner, L"MuzikoAddToPlaylistDlg", modal_wnd_proc<AddToPlaylistState, add_pl_msg>, tr(L"加入歌单", L"Add to Playlist"), 420, dlg_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st,
                    [&st](HWND dlg, const MSG& m) {
                      if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN && GetFocus() == st->hwnd_edit) { SendMessageW(dlg, WM_COMMAND, kIdAddPlCreate, 0); return true; }
                      return false;
@@ -3921,12 +4004,12 @@ void show_track_info(HWND owner, const TrackItem& track, const TrackInfoOptions&
   if (!track.direct_url.empty() && track.direct_url != track.url && track.direct_url != opts.playback_url) add_row(tr(L"直链地址", L"Direct"), track.direct_url);
   if (!track.raw_url.empty() && track.raw_url != track.url && track.raw_url != track.direct_url && track.raw_url != opts.playback_url) add_row(tr(L"来源地址", L"Link"), track.raw_url);
   add_row(tr(L"封面链接", L"Cover"), track.pic);
-  run_modal_dialog(owner, L"MuzikoTrackInfoDlg", modal_wnd_proc<TrackInfoState, track_info_msg>, tr(L"曲目详情", L"Track Info"), 540, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL, st);
+  run_modal_dialog(owner, L"MuzikoTrackInfoDlg", modal_wnd_proc<TrackInfoState, track_info_msg>, tr(L"曲目详情", L"Track Info"), 500, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL, st);
 }
 
 UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info) {
   auto st = std::make_shared<UpdateDialogState>(); st->info = info;
-  run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 520, 420, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+  run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 500, 420, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
   return st->action;
 }
 

@@ -43,7 +43,13 @@ class MainWindow {
  private:
   enum class OverlayMode { None, Lyrics, Queue };
   enum class MineSubTab { Favorites, LocalPlaylists, CloudPlaylists, Podcast, Radio, History };
-  enum class DockDragMode { None, Seek, Volume };
+  enum class DockDragMode { None, Seek, Volume, NpVolume };
+  enum class NpActionKind { Fav, Playlist, Download, Delete, Info, Mode, Speed, Sleep };
+  struct NpActionBtn {
+    NpActionKind kind;
+    D2D1_RECT_F rc{};
+    bool disabled = false;
+  };
   struct ChipItem {
     std::wstring label;
     bool selected = false;
@@ -117,8 +123,9 @@ class MainWindow {
   void open_overlay_queue(bool scroll_to_current = true);
   void close_overlay(bool instant = false);
   void finish_close_overlay();
-  bool np_queue_visible() const { return overlay_ == OverlayMode::Queue; }
-  bool np_cover_visible() const { return overlay_ == OverlayMode::Lyrics || (overlay_ == OverlayMode::Queue && d2d_.dip_width() >= 720.0f); }
+  bool np_is_three_col() const { return d2d_.dip_width() >= 1000.0f; }
+  bool np_queue_visible() const { return overlay_ != OverlayMode::None && (np_is_three_col() || overlay_ == OverlayMode::Queue); }
+  bool np_cover_visible() const { return overlay_ != OverlayMode::None && (d2d_.dip_width() >= 720.0f || overlay_ == OverlayMode::Lyrics); }
   D2D1_RECT_F np_queue_card_rect(float w, float dock_top) const;
   void apply_window_icons(UINT dpi);
   void apply_titlebar_theme();
@@ -295,18 +302,17 @@ class MainWindow {
   // 覆盖层顶栏、沉浸播放页与队列交互状态
   D2D1_RECT_F brand_rc_{};
   bool brand_hover_ = false;
+  D2D1_RECT_F ov_seg_cover_rc_{};
   D2D1_RECT_F ov_seg_playing_rc_{};
   D2D1_RECT_F ov_seg_queue_rc_{};
   D2D1_RECT_F ov_menu_rc_{};
-  int ov_top_hover_ = 0;  // 0=none, 2=playing, 3=queue, 4=menu
+  int ov_top_hover_ = 0;  // 0=none, 1=cover, 2=lyrics, 3=queue, 4=menu
   PopupMenuState popup_menu_;
   D2D1_RECT_F np_stage_rc_{};
-  D2D1_RECT_F np_dl_rc_{};
-  D2D1_RECT_F np_info_rc_{};
-  D2D1_RECT_F np_fav_rc_{};
-  D2D1_RECT_F np_tile_rc_[4]{};
-  int np_tile_count_ = 4;
-  int np_hover_btn_ = 0;  // 0=none, 1=dl/del, 2=info, 3=fav, 4=prev, 5=play, 6=next, 7=prog, 8=mute, 9=vol, 10..13=tiles
+  std::vector<NpActionBtn> np_actions_;
+  D2D1_RECT_F np_vol_mute_rc_{};
+  D2D1_RECT_F np_vol_slider_rc_{};
+  int np_hover_btn_ = 0;  // 0=none, 8=mute, 9=vol, 100+i=np_actions_[i]
   int last_sleep_rem_secs_ = -1;
 
   // 队列筛选与拖拽排序状态
