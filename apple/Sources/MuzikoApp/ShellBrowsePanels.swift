@@ -148,7 +148,7 @@ extension MainShellView {
                         tracks: activeOnlineTracks,
                         colCount: colCount,
                         isCompact: isCompact,
-                        badge: { state.onlineSearchMode && state.selectedOnlineSource.isEmpty ? TrackItem.providerName($0.source) : "" },
+                        badge: { state.onlineSearchMode && state.selectedOnlineSource.isEmpty && state.features.onlineSources.count > 1 ? TrackItem.providerName($0.source) : "" },
                         onPlay: { idx in
                             if state.onlineSearchMode { state.playInsertNext(activeOnlineTracks[idx]) }
                             else { state.playTracks(activeOnlineTracks, startIndex: idx) }

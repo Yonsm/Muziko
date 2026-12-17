@@ -479,7 +479,7 @@ namespace Muziko {
                                 }
                                 pop.popup ();
                             },
-                            false, tr ("订阅", "Followed")
+                            false, tr ("订阅", "Show")
                         );
                         if (cur_tr != null && cur_tr.kind == "podcast" && cur_tr.feed_url.length > 0 && cur_tr.feed_url == feed.url) row.add_css_class ("playing");
                         if (feed.url.length > 0) rendered_coll_rows.insert ("pod:" + feed.url, row);
