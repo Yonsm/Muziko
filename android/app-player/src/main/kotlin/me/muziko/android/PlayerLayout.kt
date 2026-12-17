@@ -1367,7 +1367,7 @@ internal fun PlayerActivity.bindTrackRow(row: LinearLayout, item: TrackItem, pos
         h.vipTv.visibility = View.GONE
     }
 
-    val badge = if (activeTab == "mine" || (activeTab == "online" && onlineSearchMode && selectedSource.isEmpty())) item.sourceLabel else ""
+    val badge = if (activeTab == "mine" || (activeTab == "online" && onlineSearchMode && selectedSource.isEmpty() && features.onlineSources.size > 1)) item.sourceLabel else ""
     if (badge.isNotEmpty()) {
         h.tagTv.visibility = View.VISIBLE; h.tagTv.text = badge; h.tagTv.setTextColor(th.text2)
         if (h.tagBgKey != th.cardHover) { h.tagBgKey = th.cardHover; h.tagTv.background = roundRect(th.cardHover, dp(7)) }
