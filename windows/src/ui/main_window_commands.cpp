@@ -21,21 +21,23 @@ void MainWindow::open_header_menu(POINT pt) {
     menu_add(items, std::move(lbl), std::move(fn), dis, false, danger, L"", icon);
   };
 
-  if (overlay_ == OverlayMode::Lyrics) {
-    if (const TrackItem* cur_tr = player_.current_track()) {
-      TrackItem tc = *cur_tr;
-      add(tr(L"曲目详情", L"Track Info"), [this, tc]() { show_track_info(tc); }, IconKind::Info);
-      has_top = true;
-      if (summary_.can_write_library()) {
-        if (cur_tr->is_downloadable()) {
-          add(tr(L"下载歌曲", L"Download Track"), [this, tc]() { if (!batch_dl_running_) start_batch_download({tc}); }, IconKind::Download, batch_dl_running_);
-        } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
-          add(tr(L"删除曲目", L"Delete Track"), [this, tc]() { confirm_delete_local_track(tc); }, IconKind::Trash, false, true);
+  if (overlay_ != OverlayMode::None) {
+    if (overlay_ == OverlayMode::Lyrics) {
+      if (const TrackItem* cur_tr = player_.current_track()) {
+        TrackItem tc = *cur_tr;
+        add(tr(L"曲目详情", L"Track Info"), [this, tc]() { show_track_info(tc); }, IconKind::Info);
+        has_top = true;
+        if (summary_.can_write_library()) {
+          if (cur_tr->is_downloadable()) {
+            add(tr(L"下载歌曲", L"Download Track"), [this, tc]() { if (!batch_dl_running_) start_batch_download({tc}); }, IconKind::Download, batch_dl_running_);
+          } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
+            add(tr(L"删除曲目", L"Delete Track"), [this, tc]() { confirm_delete_local_track(tc); }, IconKind::Trash, false, true);
+          }
         }
       }
     }
-  } else if (overlay_ == OverlayMode::Queue) {
-    if (!user_store_.queue.empty()) {
+    if (np_queue_visible() && !user_store_.queue.empty()) {
+      if (has_top) menu_sep(items);
       auto pod_feed = queue_podcast_feed();
       auto any_q = [&](auto pred) { return std::any_of(user_store_.queue.begin(), user_store_.queue.end(), pred); };
       bool is_pod_q = pod_feed.has_value() || any_q([](const TrackItem& x) { return x.kind == "podcast"; });
@@ -99,8 +101,6 @@ void MainWindow::open_header_menu(POINT pt) {
       }, IconKind::Trash, false, true);
       has_top = true;
     }
-    open_popup_menu(pt, true, std::move(items));
-    return;
   } else {
     std::vector<TrackItem> playable;
     std::string cur_dir = local_dir_filter_.empty() ? "*" : local_dir_filter_;
@@ -683,7 +683,7 @@ void MainWindow::confirm_delete_local_track(const TrackItem& t) {
       user_store_.save();
       show_toast(std::string(tr_u8("已删除：", "Deleted: ")) + title, false);
       tab_loaded(MainTab::Library) = false;
-      if (overlay_ == OverlayMode::Queue) rebuild_queue_list(false);
+      if (np_queue_visible()) rebuild_queue_list(false);
       else if (active_tab_ == MainTab::Library) load_library(search_query_, local_dir_filter_);
       else if (active_tab_ == MainTab::Mine) load_mine();
       invalidate();
@@ -814,7 +814,7 @@ void MainWindow::rebuild_queue_list(bool reset_scroll) {
 }
 
 void MainWindow::locate_current_in_queue() {
-  if (overlay_ != OverlayMode::Queue || user_store_.queue_index < 0) return;
+  if (!np_queue_visible() || user_store_.queue_index < 0) return;
   for (int i = 0; i < static_cast<int>(queue_row_map_.size()); ++i) {
     if (queue_row_map_[static_cast<size_t>(i)] == user_store_.queue_index) {
       list_.scroll_to_index_centered(i); invalidate(false); return;
@@ -823,7 +823,7 @@ void MainWindow::locate_current_in_queue() {
 }
 
 int MainWindow::queue_real_index(int displayed_idx) const {
-  if (overlay_ != OverlayMode::Queue) return displayed_idx;
+  if (!np_queue_visible()) return displayed_idx;
   if (displayed_idx < 0 || displayed_idx >= static_cast<int>(queue_row_map_.size())) return -1;
   return queue_row_map_[static_cast<size_t>(displayed_idx)];
 }
@@ -835,7 +835,7 @@ void MainWindow::remove_queue_item_at(int real_idx) {
   active_queue_title_.clear();
   player_.remove_from_queue(real_idx);
   if (user_store_.queue.empty()) clear_queue_context();
-  if (overlay_ == OverlayMode::Queue) rebuild_queue_list(false);
+  if (np_queue_visible()) rebuild_queue_list(false);
   invalidate();
 }
 
@@ -854,7 +854,7 @@ void MainWindow::cancel_queue_drag() {
 void MainWindow::play_list_row(int idx) {
   if (idx < 0 || idx >= static_cast<int>(list_.items().size())) return;
   const TrackItem& t = list_.items()[static_cast<size_t>(idx)];
-  if (overlay_ == OverlayMode::Queue) {
+  if (np_queue_visible()) {
     if (int real_idx = queue_real_index(idx); real_idx >= 0) player_.play_index(real_idx);
     return;
   }

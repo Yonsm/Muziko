@@ -116,8 +116,8 @@ LRESULT CALLBACK MainWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
     UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
     float scale = dpi > 0 ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
-    mmi->ptMinTrackSize.x = static_cast<LONG>(460.0f * scale);
-    mmi->ptMinTrackSize.y = static_cast<LONG>(560.0f * scale);
+    mmi->ptMinTrackSize.x = static_cast<LONG>(360.0f * scale);
+    mmi->ptMinTrackSize.y = static_cast<LONG>(480.0f * scale);
     return 0;
   }
   MainWindow* self = nullptr;
@@ -328,7 +328,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (wp == 'D' && !rep) {
           if (summary_.can_write_library() && !batch_dl_running_) {
-            if (overlay_ == OverlayMode::Queue) start_batch_download(user_store_.queue);
+            if (np_queue_visible()) start_batch_download(user_store_.queue);
             else if (overlay_ == OverlayMode::None && list_.has_downloadable()) start_batch_download(list_.items());
           }
           return 0;
@@ -350,6 +350,10 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         break;
       }
       auto toggle_lyrics = [&]() {
+        if (overlay_ != OverlayMode::None && np_is_three_col()) {
+          close_overlay();
+          return;
+        }
         if (overlay_ == OverlayMode::Lyrics) {
           const TrackItem* ct = player_.current_track();
           bool can_lrc = ct && ct->kind != "radio" && ct->kind != "podcast";
@@ -374,7 +378,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == 'D' && !rep) { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
         if (wp == 'L' && !rep) { toggle_lyrics(); return 0; }
         if (wp == 'U' && !rep) {
-          if (np_queue_visible()) close_overlay();
+          if (overlay_ == OverlayMode::Queue || (overlay_ != OverlayMode::None && np_is_three_col())) close_overlay();
           else open_overlay_queue(true);
           return 0;
         }
@@ -415,7 +419,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == 'I') { if (const auto* ct = player_.current_track()) show_track_info(*ct); return 0; }
       if (wp == 'L') { toggle_lyrics(); return 0; }
       if (wp == 'Q') {
-        if (np_queue_visible()) close_overlay();
+        if (overlay_ == OverlayMode::Queue || (overlay_ != OverlayMode::None && np_is_three_col())) close_overlay();
         else open_overlay_queue(true);
         return 0;
       }
@@ -425,7 +429,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
       if (wp == kTimerPlayback) {
         player_.tick();
-        if (overlay_ == OverlayMode::Lyrics) {
+        if (np_cover_visible()) {
           int rem = player_.sleep_remaining_secs();
           if (rem != last_sleep_rem_secs_) {
             last_sleep_rem_secs_ = rem;
@@ -488,7 +492,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           load_library(search_query_, local_dir_filter_);
         }
         bool cover_anim = false;
-        if (overlay_ == OverlayMode::Lyrics) {
+        if (np_cover_visible()) {
           float target_s = (player_.is_playing() || player_.is_buffering()) ? 1.0f : 0.94f;
           float diff = target_s - np_cover_scale_;
           if (diff > 0.0013f || diff < -0.0013f) { np_cover_scale_ += diff * 0.22f; cover_anim = true; }
@@ -964,7 +968,7 @@ void MainWindow::save_window_placement(bool persist) {
     WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
     if (GetWindowPlacement(hwnd_, &wp)) {
       const RECT& r = wp.rcNormalPosition;
-      if (r.right - r.left >= 460 && r.bottom - r.top >= 520) {
+      if (r.right - r.left >= 360 && r.bottom - r.top >= 480) {
         config_.window_x = r.left;
         config_.window_y = r.top;
         config_.window_w = r.right - r.left;
@@ -1022,16 +1026,21 @@ void MainWindow::layout() {
   float dock_bot = h - 12.0f;
   float dock_top = std::max(kTopBarH, dock_bot - dock_h);
   dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
-  if (np_queue_visible() && w >= 720.0f) {
+  if (np_queue_visible()) {
     if (!list_.queue_mode()) {
       list_.set_queue_mode(true);
       rebuild_queue_list(false);
     }
-    D2D1_RECT_F qrc = np_queue_card_rect(w, dock_top);
-    list_.set_bounds(qrc);
-    list_.set_bottom_inset(8.0f);
+    if (w >= 720.0f) {
+      D2D1_RECT_F qrc = np_queue_card_rect(w, dock_top);
+      list_.set_bounds(qrc);
+      list_.set_bottom_inset(8.0f);
+    } else {
+      list_.set_bounds(D2D1::RectF(14.0f, kTopBarH + 4.0f, w - 14.0f, h));
+      list_.set_bottom_inset(dock_h + 36.0f);
+    }
   } else {
-    if (overlay_ == OverlayMode::Lyrics && list_.queue_mode()) {
+    if (overlay_ != OverlayMode::None && list_.queue_mode()) {
       list_.set_queue_mode(false);
     }
     list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));

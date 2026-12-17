@@ -104,8 +104,8 @@ AppConfig ConfigStore::load() {
     cfg.close_behavior = cfg.minimize_to_tray ? CloseBehavior::Smart : CloseBehavior::Exit;
   }
   int w = val.integer("windowW", cfg.window_w), h = val.integer("windowH", cfg.window_h);
-  if (w >= 460 && w <= 8192) cfg.window_w = w;
-  if (h >= 520 && h <= 4320) cfg.window_h = h;
+  if (w >= 360 && w <= 8192) cfg.window_w = w;
+  if (h >= 480 && h <= 4320) cfg.window_h = h;
   if (val.get("windowX") && val.get("windowY")) { cfg.window_x = val.integer("windowX", 0); cfg.window_y = val.integer("windowY", 0); }
   cfg.window_max = val.boolean("windowMax", false);
   cfg.last_update_check_at = val.int64("lastUpdateCheckAt", 0);
