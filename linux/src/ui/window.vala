@@ -13,7 +13,7 @@ namespace Muziko {
 
         private Gtk.Box header_box;
         private Gtk.Label lbl_slogan;
-        private Gtk.Box? update_dot_brand = null; private Gtk.Box? update_dot_menu = null; private uint silent_update_timer_id = 0;
+        private Gtk.Box? update_dot_brand = null; private uint silent_update_timer_id = 0;
         private UpdateInfo? available_update = null; private AboutDialog? active_about_dialog = null;
 
         private Gtk.ProgressBar boot_progress;
@@ -222,7 +222,11 @@ namespace Muziko {
             lbl_slogan.add_css_class ("mz-brand-sub");
             lbl_slogan.ellipsize = Pango.EllipsizeMode.END;
 
-            brand_box.append (wrap_update_dot (mark_wrap, out update_dot_brand));
+            update_dot_brand = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.END, valign = Gtk.Align.START, can_target = false, visible = false };
+            update_dot_brand.add_css_class ("mz-update-dot");
+            var mark_ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = mark_wrap };
+            mark_ov.add_overlay (update_dot_brand);
+            brand_box.append (mark_ov);
             brand_box.append (title);
             brand_btn.child = brand_box;
             brand_btn.clicked.connect (open_about_dialog);
@@ -244,7 +248,7 @@ namespace Muziko {
             btn_more.valign = Gtk.Align.CENTER;
             btn_more.tooltip_text = tr ("菜单", "Menu");
             btn_more.clicked.connect (() => open_header_menu (btn_more));
-            header.append (wrap_update_dot (btn_more, out update_dot_menu, 3));
+            header.append (btn_more);
 
             return header;
         }
@@ -839,13 +843,17 @@ namespace Muziko {
                 }
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            if (!summary.read_only) {
+                var bs = TrackRow.make_menu_btn (tr ("动态音源", "Sources"), false, "mz-sliders-symbolic");
+                bs.clicked.connect (() => { pop.popdown (); open_sources_dialog (false); });
+                box.append (bs);
+            }
             if (summary.has_vip_sources ()) {
                 var ba = TrackRow.make_menu_btn (tr ("平台账号", "Accounts"), false, "mz-user-symbolic");
                 ba.clicked.connect (() => { pop.popdown (); open_member_dialog (); });
                 box.append (ba);
             }
-            bool has_upd = available_update != null && available_update.is_actionable (controller.user_store);
-            var bset = TrackRow.make_menu_btn (has_upd ? tr ("偏好设置 · 新版本", "Settings · Update") : tr ("偏好设置", "Settings"), false, "mz-settings-symbolic"); if (has_upd) bset.add_css_class ("accent");
+            var bset = TrackRow.make_menu_btn (tr ("偏好设置", "Settings"), false, "mz-settings-symbolic");
             bset.clicked.connect (() => { pop.popdown (); open_about_dialog (); });
             box.append (bset);
             pop.popup ();
@@ -1062,13 +1070,8 @@ namespace Muziko {
             dlg.present ();
         }
 
-        private Gtk.Overlay wrap_update_dot (Gtk.Widget target, out Gtk.Box? dot, int m = 0) {
-            var d = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.END, valign = Gtk.Align.START, margin_top = m, margin_end = m, can_target = false, visible = false };
-            d.add_css_class ("mz-update-dot"); dot = d; var ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = target }; ov.add_overlay (d); return ov;
-        }
         private void sync_update_dot () {
-            bool show = available_update != null && available_update.is_actionable (controller.user_store);
-            if (update_dot_brand != null) update_dot_brand.visible = show; if (update_dot_menu != null) update_dot_menu.visible = show;
+            if (update_dot_brand != null) update_dot_brand.visible = available_update != null && available_update.is_actionable (controller.user_store);
         }
         private void schedule_silent_update_check () {
             if (!controller.user_store.auto_check_update) return;

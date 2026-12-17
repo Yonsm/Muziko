@@ -565,12 +565,12 @@ namespace Muziko {
             box.append (b_info);
             if (on_remove_queue != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_rm = make_menu_btn (tr ("移出队列", "Remove from Queue"), true, "mz-trash-symbolic");
+                var b_rm = make_menu_btn (tr ("移出队列", "Remove from Queue"), true, "mz-minus-circle-symbolic");
                 b_rm.clicked.connect (() => { pop.popdown (); on_remove_queue (); });
                 box.append (b_rm);
             } else if (on_remove_pl != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_rm = make_menu_btn (tr ("移出歌单", "Remove from Playlist"), true, "mz-trash-symbolic");
+                var b_rm = make_menu_btn (tr ("移出歌单", "Remove from Playlist"), true, "mz-minus-circle-symbolic");
                 b_rm.clicked.connect (() => { pop.popdown (); on_remove_pl (); });
                 box.append (b_rm);
             } else if (controller.library_enabled && track.kind == "library" && track.local_file ().length > 0) {
