@@ -729,7 +729,7 @@ public final class AppState: ObservableObject {
         guard !silentUpdateScheduled else { return }; silentUpdateScheduled = true
         silentUpdateTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 9_000_000_000)
-            guard !Task.isCancelled, let self, autoCheckUpdate, isConnected, !isCheckingUpdate, Date().timeIntervalSince1970 - DeviceConfig.shared.lastUpdateCheckAt >= 86_400 else { return }
+            guard !Task.isCancelled, let self, autoCheckUpdate, isConnected, !isCheckingUpdate, Date().timeIntervalSince1970 - DeviceConfig.shared.lastUpdateCheckAt >= 604_800 else { return }
             _ = try? await performUpdateCheck(force: false)
         }
     }

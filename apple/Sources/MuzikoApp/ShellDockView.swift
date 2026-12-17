@@ -130,13 +130,11 @@ extension MainShellView {
     #endif
 
     func toggleNowPlayingPanel(_ panel: Int, fromMiniInfo: Bool = false, cols: Int = 1) {
-        #if os(macOS)
         let curPanel = (cols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel
         if showNowPlaying && (cols == 3 || curPanel == panel || (fromMiniInfo && cols > 1)) {
             showNowPlaying = false
             return
         }
-        #endif
         nowPlayingInitialPanel = panel
         showNowPlaying = true
     }
@@ -454,6 +452,11 @@ struct DockPlayerConsole: View {
         let coverSize: CGFloat = isInlineAccessory ? 28 : (!showProgressRow ? 32 : (isCompact ? 34 : 38))
         let coverRadius: CGFloat = isInlineAccessory ? 7 : (!showProgressRow ? 8 : (isCompact ? 9 : 10))
         let playSize: CGFloat = !showProgressRow ? 32 : (isCompact ? 36 : 38)
+        #if os(macOS)
+        let infoBg = isNowPlayingOpen ? pal.tabLens : (infoHovered ? pal.cardHover : Color.clear)
+        #else
+        let infoBg = isNowPlayingOpen ? pal.tabLens : Color.clear
+        #endif
 
         VStack(spacing: showProgressRow ? 5 : 0) {
             if showProgressRow {
@@ -498,12 +501,10 @@ struct DockPlayerConsole: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    #if os(macOS)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(isNowPlayingOpen ? pal.tabLens : (infoHovered ? pal.cardHover : Color.clear), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .padding(.horizontal, -6)
-                    #endif
+                    .padding(.horizontal, isInlineAccessory ? 4 : 6)
+                    .padding(.vertical, isInlineAccessory ? 2 : 3)
+                    .background(infoBg, in: RoundedRectangle(cornerRadius: isInlineAccessory ? 10 : 12, style: .continuous))
+                    .padding(.horizontal, isInlineAccessory ? -4 : -6)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -695,7 +696,9 @@ struct IOS26PlayerAccessoryHost: View {
     let pal: WebPalette
     let isLoadingFallback: Bool
     let onPlayFallback: (() -> Void)?
-    let onOpenNowPlaying: (Int) -> Void
+    var isNowPlayingOpen: Bool = false
+    var activeNowPlayingPanel: Int = -1
+    let onOpenNowPlaying: (Int, Bool) -> Void
 
     var body: some View {
         let isInline = placement == .inline
@@ -709,7 +712,9 @@ struct IOS26PlayerAccessoryHost: View {
             isCompact: accessoryWidth <= 430,
             showProgressRow: false,
             isInlineAccessory: isInline,
-            onOpenNowPlaying: { panel, _ in onOpenNowPlaying(panel) }
+            isNowPlayingOpen: isNowPlayingOpen,
+            activeNowPlayingPanel: activeNowPlayingPanel,
+            onOpenNowPlaying: onOpenNowPlaying
         )
         .padding(.horizontal, isInline ? 6 : 12)
         .frame(maxWidth: .infinity, minHeight: 44)
