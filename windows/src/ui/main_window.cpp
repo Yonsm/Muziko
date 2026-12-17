@@ -349,6 +349,22 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
       }
+      auto toggle_lyrics = [&]() {
+        if (overlay_ == OverlayMode::Lyrics) {
+          const TrackItem* ct = player_.current_track();
+          bool can_lrc = ct && ct->kind != "radio" && ct->kind != "podcast";
+          if (d2d_.dip_width() < 720.0f && !lyrics_in_cover_ && can_lrc) {
+            lyrics_in_cover_ = true;
+            invalidate(false);
+          } else {
+            close_overlay();
+          }
+        } else {
+          const TrackItem* ct = player_.current_track();
+          if (!ct || ct->kind == "radio" || ct->kind == "podcast") return;
+          open_overlay_lyrics(true);
+        }
+      };
       if (ctrl && !shift) {
         if (wp == VK_UP || wp == VK_DOWN) { player_.set_volume(user_store_.volume + (wp == VK_UP ? 0.05 : -0.05)); return 0; }
         if (wp == VK_LEFT && !rep) { player_.play_previous(); return 0; }
@@ -356,23 +372,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_OEM_COMMA && !rep) { on_command(kCmdAbout); return 0; }
         if (wp == 'I' && !rep) { if (const auto* ct = player_.current_track()) show_track_info(*ct); return 0; }
         if (wp == 'D' && !rep) { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
-        if (wp == 'L' && !rep) {
-          if (overlay_ == OverlayMode::Lyrics) {
-            const TrackItem* ct = player_.current_track();
-            bool can_lrc = ct && ct->kind != "radio" && ct->kind != "podcast";
-            if (d2d_.dip_width() < 720.0f && !lyrics_in_cover_ && can_lrc) {
-              lyrics_in_cover_ = true;
-              invalidate(false);
-            } else {
-              close_overlay();
-            }
-          } else {
-            const TrackItem* ct = player_.current_track();
-            if (!ct || ct->kind == "radio" || ct->kind == "podcast") return 0;
-            open_overlay_lyrics(true);
-          }
-          return 0;
-        }
+        if (wp == 'L' && !rep) { toggle_lyrics(); return 0; }
         if (wp == 'U' && !rep) {
           if (np_queue_visible()) close_overlay();
           else open_overlay_queue(true);
@@ -413,23 +413,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp == 'M') { player_.toggle_mute(); return 0; }
       if (wp == 'F') { if (const auto* ct = player_.current_track()) toggle_track_favorite(*ct); return 0; }
       if (wp == 'I') { if (const auto* ct = player_.current_track()) show_track_info(*ct); return 0; }
-      if (wp == 'L') {
-        if (overlay_ == OverlayMode::Lyrics) {
-          const TrackItem* ct = player_.current_track();
-          bool can_lrc = ct && ct->kind != "radio" && ct->kind != "podcast";
-          if (d2d_.dip_width() < 720.0f && !lyrics_in_cover_ && can_lrc) {
-            lyrics_in_cover_ = true;
-            invalidate(false);
-          } else {
-            close_overlay();
-          }
-        } else {
-          const TrackItem* ct = player_.current_track();
-          if (!ct || ct->kind == "radio" || ct->kind == "podcast") return 0;
-          open_overlay_lyrics(true);
-        }
-        return 0;
-      }
+      if (wp == 'L') { toggle_lyrics(); return 0; }
       if (wp == 'Q') {
         if (np_queue_visible()) close_overlay();
         else open_overlay_queue(true);
@@ -1294,6 +1278,9 @@ void MainWindow::check_for_updates(bool manual, bool force) {
       config_.last_update_check_at = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
       ConfigStore::save(config_);
       bool show = info.has_update && !info.latest_version.empty() && (manual || info.latest_version != user_store_.ignored_update_version);
+      if (manual && show && user_store_.ignored_update_version == info.latest_version) {
+        user_store_.ignored_update_version.clear(); user_store_.save();
+      }
       if (show) available_update_ = info; else available_update_.reset();
       invalidate(false);
       if (manual) { if (show) open_update_dialog(info); else show_toast(tr_u8("当前已是最新版本", "You're up to date"), false); }
