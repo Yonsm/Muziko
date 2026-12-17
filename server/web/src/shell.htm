@@ -200,69 +200,86 @@
 </main>
 
 <!-- 沉浸式正在播放 / 歌词 / 队列 浮层 -->
-<div class="sheet-backdrop" id="sheetBackdrop" inert role="dialog" aria-modal="true" aria-labelledby="sheetTabNP">
+<div class="sheet-backdrop" id="sheetBackdrop" inert role="dialog" aria-modal="true" aria-labelledby="sheetTabCover">
   <div class="sheet">
     <div class="sheet-top">
       <button type="button" class="icon-btn btn-back-pill" id="btnCloseSheet" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg><span data-en="Back">返回</span></button>
-      <div class="sheet-seg">
-        <button class="sheet-seg-btn active" id="sheetTabNP" data-en="Playing">播放中</button>
-        <button class="sheet-seg-btn" id="sheetTabQueue" data-en="Queue (0)">队列 (0)</button>
+      <div class="sheet-seg" id="sheetSeg">
+        <button type="button" class="sheet-seg-btn active" id="sheetTabCover" data-en="Cover">封面</button>
+        <button type="button" class="sheet-seg-btn" id="sheetTabLyric" data-en="Lyrics">歌词</button>
+        <button type="button" class="sheet-seg-btn" id="sheetTabQueue" data-en="Queue (0)">队列 (0)</button>
       </div>
       <button type="button" class="icon-btn" id="btnQueueMore" style="display:none" title="队列操作" data-en-title="Queue actions"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-menu"/></svg></button>
     </div>
     <div class="sheet-body">
-      <div class="np-grid" id="sheetNP">
-        <div class="np-cover">
-          <img id="bigCoverImg" alt="">
-          <svg aria-hidden="true" class="ico" width="60" height="60"><use href="#i-music"/></svg>
-        </div>
-        <div class="np-bottom">
-          <div class="np-head">
-            <div class="np-info">
-              <h2 id="bigTitle" data-en="Not Playing">未在播放</h2>
-              <p id="bigSub" data-en="Pick a track, podcast, or radio station">选择曲目、播客或电台开始聆听</p>
-              <div class="np-meta-tags" id="bigMetaTags"></div>
+      <div class="np-layout" id="sheetLayout">
+        <div class="np-info-col" id="sheetInfoCol">
+          <div class="np-cover">
+            <img id="bigCoverImg" alt="">
+            <svg aria-hidden="true" class="ico" width="60" height="60"><use href="#i-music"/></svg>
+          </div>
+          <div class="np-bottom">
+            <div class="np-head">
+              <div class="np-info">
+                <h2 id="bigTitle" data-en="Not Playing">未在播放</h2>
+                <p id="bigSub" data-en="Pick a track, podcast, or radio station">选择曲目、播客或电台开始聆听</p>
+                <div class="np-meta-tags" id="bigMetaTags"></div>
+              </div>
+              <div class="np-head-actions">
+                <button class="icon-btn" id="sheetDownload" type="button" title="下载当前曲目到曲库" data-en-title="Download current track"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-download"/></svg></button>
+                <button class="icon-btn" id="sheetDelete" type="button" style="display:none" title="从曲库删除" data-en-title="Delete from library"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-trash"/></svg></button>
+                <button class="icon-btn" id="sheetInfo" type="button" title="曲目详情与链接" data-en-title="Track Info &amp; Links"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-info"/></svg></button>
+                <button class="icon-btn" id="sheetFav" type="button" title="收藏" data-en-title="Favorite"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-heart"/></svg></button>
+              </div>
             </div>
-            <div class="np-head-actions">
-              <button class="icon-btn" id="sheetDownload" type="button" title="下载当前曲目到曲库" data-en-title="Download current track"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-download"/></svg></button>
-              <button class="icon-btn" id="sheetDelete" type="button" style="display:none" title="从曲库删除" data-en-title="Delete from library"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-trash"/></svg></button>
-              <button class="icon-btn" id="sheetInfo" type="button" title="曲目详情与链接" data-en-title="Track Info &amp; Links"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-info"/></svg></button>
-              <button class="icon-btn" id="sheetFav" type="button" title="收藏" data-en-title="Favorite"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-heart"/></svg></button>
+            <div class="np-embedded-deck" id="npEmbeddedDeck">
+              <div class="np-deck-row" id="npDeckPrimary">
+                <button type="button" class="np-tool-btn is-compact" id="embFav" title="收藏" data-en-title="Favorite"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="15" height="15"><use href="#i-heart"/></svg></span><span class="np-tool-lbl" data-en="Favorite">收藏</span></button>
+                <button type="button" class="np-tool-btn is-compact" id="embAddPl" title="添加到自定义歌单" data-en-title="Add to playlist"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="15" height="15"><use href="#i-playlist-add"/></svg></span><span class="np-tool-lbl" data-en="Playlist">歌单</span></button>
+                <button type="button" class="np-tool-btn is-compact" id="embDownload" style="display:none" title="下载当前曲目到曲库" data-en-title="Download current track"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="15" height="15"><use href="#i-download"/></svg></span><span class="np-tool-lbl" data-en="Download">下载</span></button>
+                <button type="button" class="np-tool-btn is-compact" id="embDelete" style="display:none" title="从曲库删除" data-en-title="Delete from library"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="15" height="15"><use href="#i-trash"/></svg></span><span class="np-tool-lbl" data-en="Delete">删除</span></button>
+                <button type="button" class="np-tool-btn is-compact" id="embInfo" title="曲目详情与链接" data-en-title="Track Info &amp; Links"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="15" height="15"><use href="#i-info"/></svg></span><span class="np-tool-lbl" data-en="Info">详情</span></button>
+              </div>
+              <div class="np-deck-row" id="npDeckOverflow" style="display:none">
+                <button type="button" class="np-tool-btn is-compact" id="embLoop" style="display:none" title="切换播放模式" data-en-title="Switch playback mode"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="15" height="15"><use href="#i-repeat"/></svg></span><span class="np-tool-lbl" data-en="Repeat All">列表循环</span></button>
+                <button type="button" class="np-tool-btn is-compact" id="embSpeed" style="display:none" title="切换播放倍速" data-en-title="Switch playback speed"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="15" height="15"><use href="#i-speed"/></svg></span><span class="np-tool-lbl">1.0x</span></button>
+                <button type="button" class="np-tool-btn is-compact" id="embSleep" style="display:none" title="设置睡眠定时" data-en-title="Sleep timer"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="15" height="15"><use href="#i-sleep"/></svg></span><span class="np-tool-lbl" data-en="Sleep">定时</span></button>
+              </div>
             </div>
-          </div>
-          <div class="np-prog" id="sheetProg">
-            <div class="live-badge"><svg aria-hidden="true" class="ico ico-sm" width="13" height="13"><use href="#i-radio"/></svg><span data-en="LIVE">LIVE 实时直播</span></div>
-            <input class="muz-range" type="range" id="sheetSeekBar" min="0" max="1000" value="0">
-            <div class="np-prog-times">
-              <span id="sheetCurTime">00:00</span>
-              <span id="sheetTotTime">00:00</span>
+            <div class="np-prog" id="sheetProg">
+              <div class="live-badge"><svg aria-hidden="true" class="ico ico-sm" width="13" height="13"><use href="#i-radio"/></svg><span data-en="LIVE">LIVE 实时直播</span></div>
+              <input class="muz-range" type="range" id="sheetSeekBar" min="0" max="1000" value="0">
+              <div class="np-prog-times">
+                <span id="sheetCurTime">00:00</span>
+                <span id="sheetTotTime">00:00</span>
+              </div>
             </div>
-          </div>
-          <div class="np-controls">
-            <button class="t-btn" id="sheetPrev" title="上一首" data-en-title="Previous"><svg aria-hidden="true" class="ico ico-fill" width="22" height="22"><use href="#i-prev"/></svg></button>
-            <button class="t-btn play-main play-main-lg" id="sheetPlay" title="播放/暂停" data-en-title="Play / Pause">
-              <svg aria-hidden="true" id="icoPlayBig" class="ico ico-fill" width="24" height="24"><use href="#i-play"/></svg>
-              <svg aria-hidden="true" id="icoPauseBig" class="ico ico-fill" width="24" height="24" style="display:none"><use href="#i-pause"/></svg>
-            </button>
-            <button class="t-btn" id="sheetNext" title="下一首" data-en-title="Next"><svg aria-hidden="true" class="ico ico-fill" width="22" height="22"><use href="#i-next"/></svg></button>
-          </div>
-          <div class="np-tools">
-            <button type="button" class="np-tool-btn" id="sheetLoop" title="切换播放模式" data-en-title="Switch playback mode"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-repeat"/></svg></span><span class="np-tool-lbl" data-en="Repeat All">列表循环</span></button>
-            <button type="button" class="np-tool-btn" id="sheetSpeed" title="切换播放倍速" data-en-title="Switch playback speed"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-speed"/></svg></span><span class="np-tool-lbl">1.0x</span></button>
-            <button type="button" class="np-tool-btn" id="sheetSleep" title="设置睡眠定时" data-en-title="Sleep timer"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-sleep"/></svg></span><span class="np-tool-lbl" data-en="Sleep">睡眠定时</span></button>
-            <button type="button" class="np-tool-btn" id="sheetAddPl" title="添加到自定义歌单" data-en-title="Add to playlist"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-playlist-add"/></svg></span><span class="np-tool-lbl" data-en="Playlist">加入歌单</span></button>
-          </div>
-          <div class="np-vol hide-sm">
-            <button class="t-btn t-btn-sm" id="sheetMute" type="button" title="静音 / 取消静音" data-en-title="Mute / Unmute"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-vol"/></svg></button>
-            <input class="muz-range" type="range" id="sheetVolBar" min="0" max="1" step="0.02" value="0.85" style="--pct:85%">
+            <div class="np-controls">
+              <button class="t-btn" id="sheetPrev" title="上一首" data-en-title="Previous"><svg aria-hidden="true" class="ico ico-fill" width="22" height="22"><use href="#i-prev"/></svg></button>
+              <button class="t-btn play-main play-main-lg" id="sheetPlay" title="播放/暂停" data-en-title="Play / Pause">
+                <svg aria-hidden="true" id="icoPlayBig" class="ico ico-fill" width="24" height="24"><use href="#i-play"/></svg>
+                <svg aria-hidden="true" id="icoPauseBig" class="ico ico-fill" width="24" height="24" style="display:none"><use href="#i-pause"/></svg>
+              </button>
+              <button class="t-btn" id="sheetNext" title="下一首" data-en-title="Next"><svg aria-hidden="true" class="ico ico-fill" width="22" height="22"><use href="#i-next"/></svg></button>
+            </div>
+            <div class="np-tools">
+              <button type="button" class="np-tool-btn" id="sheetLoop" title="切换播放模式" data-en-title="Switch playback mode"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-repeat"/></svg></span><span class="np-tool-lbl" data-en="Repeat All">列表循环</span></button>
+              <button type="button" class="np-tool-btn" id="sheetSpeed" title="切换播放倍速" data-en-title="Switch playback speed"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-speed"/></svg></span><span class="np-tool-lbl">1.0x</span></button>
+              <button type="button" class="np-tool-btn" id="sheetSleep" title="设置睡眠定时" data-en-title="Sleep timer"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-sleep"/></svg></span><span class="np-tool-lbl" data-en="Sleep">睡眠定时</span></button>
+              <button type="button" class="np-tool-btn" id="sheetAddPl" title="添加到自定义歌单" data-en-title="Add to playlist"><span class="np-tool-ico"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-playlist-add"/></svg></span><span class="np-tool-lbl" data-en="Playlist">加入歌单</span></button>
+            </div>
+            <div class="np-vol" id="sheetVolBox">
+              <button class="t-btn t-btn-sm" id="sheetMute" type="button" title="静音 / 取消静音" data-en-title="Mute / Unmute"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-vol"/></svg></button>
+              <input class="muz-range" type="range" id="sheetVolBar" min="0" max="1" step="0.02" value="0.85" style="--pct:85%">
+            </div>
           </div>
         </div>
         <div class="np-right lrc-wrap" id="lrcWrap">
           <div class="lrc-list" id="lyricBody"></div>
         </div>
-      </div>
-      <div id="sheetQueue" style="display:none">
-        <div class="queue-box"><div class="list" id="queueBody"></div></div>
+        <div class="np-queue-col" id="sheetQueue">
+          <div class="queue-box"><div class="list" id="queueBody"></div></div>
+        </div>
       </div>
     </div>
   </div>
@@ -290,19 +307,19 @@
           </div>
         </div>
         <div class="transport">
-          <button class="t-btn" id="btnDockFav" title="收藏" data-en-title="Favorite" disabled><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-heart"/></svg></button>
-          <button class="t-btn" id="btnLoop" title="循环模式：列表循环" data-en-title="Loop mode: Repeat All"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-repeat"/></svg></button>
+          <button class="t-btn" id="btnLyric" title="同步歌词" data-en-title="Lyrics"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-lyric"/></svg></button>
+          <button class="t-btn" id="btnQueue" title="播放队列" data-en-title="Playback queue"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-queue"/></svg></button>
           <button class="t-btn" id="btnPrev" title="上一首" data-en-title="Previous"><svg aria-hidden="true" class="ico ico-fill" width="18" height="18"><use href="#i-prev"/></svg></button>
           <button class="t-btn play-main" id="btnPlay" title="播放 / 暂停" data-en-title="Play / Pause">
             <svg aria-hidden="true" id="icoPlay" class="ico ico-fill" width="20" height="20"><use href="#i-play"/></svg>
             <svg aria-hidden="true" id="icoPause" class="ico ico-fill" width="20" height="20" style="display:none"><use href="#i-pause"/></svg>
           </button>
           <button class="t-btn" id="btnNext" title="下一首" data-en-title="Next"><svg aria-hidden="true" class="ico ico-fill" width="18" height="18"><use href="#i-next"/></svg></button>
+          <button class="t-btn" id="btnDockFav" title="收藏" data-en-title="Favorite" disabled><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-heart"/></svg></button>
+          <button class="t-btn" id="btnLoop" title="循环模式：列表循环" data-en-title="Loop mode: Repeat All"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-repeat"/></svg></button>
           <button class="t-btn text-pill" id="btnSpeed" title="播放倍速" data-en-title="Playback speed">1.0x</button>
           <button class="t-btn" id="btnSleep" title="睡眠定时" data-en-title="Sleep timer"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-sleep"/></svg></button>
-          <button class="t-btn" id="btnLyric" title="同步歌词" data-en-title="Lyrics"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-lyric"/></svg></button>
-          <button class="t-btn" id="btnQueue" title="播放队列" data-en-title="Playback queue"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-queue"/></svg></button>
-          <div class="vol-box">
+          <div class="vol-box" id="dockVolBox">
             <button class="t-btn t-btn-sm" id="btnMute" type="button" title="静音 / 取消静音" data-en-title="Mute / Unmute"><svg aria-hidden="true" class="ico" width="16" height="16"><use href="#i-vol"/></svg></button>
             <input class="muz-range" type="range" id="volBar" min="0" max="1" step="0.02" value="0.85" style="--pct:85%">
           </div>

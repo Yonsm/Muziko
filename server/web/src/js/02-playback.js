@@ -133,6 +133,7 @@
       if (!saved) { try { saved = localStorage.getItem('tab') || ''; } catch (_) {} }
       switchTab((saved && vis[saved] ? saved : '') || order.find((name) => vis[name]) || 'mine', false);
     }
+    if (typeof syncDockTools === 'function') syncDockTools();
   }
 
   const picUrlCache = new Map();
@@ -234,7 +235,7 @@
     if ($('dockProg')) $('dockProg').classList.toggle('is-live', isLive);
     if ($('sheetProg')) $('sheetProg').classList.toggle('is-live', isLive);
     if ($('btnPlay')) $('btnPlay').title = hasTrack ? tr('播放 / 暂停', 'Play / Pause') : tr('播放当前列表', 'Play current list');
-    [$('sheetPlay'), $('sheetInfo'), $('sheetFav'), $('btnDockFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
+    [$('sheetPlay'), $('sheetInfo'), $('embInfo'), $('sheetFav'), $('embFav'), $('btnDockFav'), $('sheetAddPl'), $('embAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
     [$('btnPrev'), $('btnNext'), $('sheetPrev'), $('sheetNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
     const canSeek = hasTrack && !isLive && Number.isFinite(audio.duration) && audio.duration > 0;
     [$('seekBar'), $('sheetSeekBar')].forEach((bar) => { if (bar) bar.disabled = !canSeek; });
@@ -244,8 +245,8 @@
       $('btnLyric').title = !hasTrack || canLyric ? tr('同步歌词', 'Lyrics') : tr('播客与电台不支持歌词', 'Lyrics unavailable for podcasts & radio');
       if (!canLyric) $('btnLyric').classList.remove('active');
     }
-    if (!canLyric && $('sheetNP')) $('sheetNP').classList.remove('is-lyric');
     applySpeedUI(false);
+    if (typeof syncDockTools === 'function') syncDockTools();
   }
 
   function renderBigMetaTags(item) {

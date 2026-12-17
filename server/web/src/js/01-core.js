@@ -389,7 +389,8 @@
     return modals[modals.length - 1] || document.querySelector('.sheet-backdrop.open');
   }
   let overlayLocked = false, overlayScrollY = 0, lastOverlayTop, lastEmbeddedSheet = false;
-  const isWideSheet = () => !!(typeof wideSheetMql !== 'undefined' && wideSheetMql ? wideSheetMql.matches : window.innerWidth >= 720);
+  const sheetCols = () => (window.innerWidth >= 1000 ? 3 : (window.innerWidth >= 720 ? 2 : 1));
+  const isWideSheet = () => sheetCols() >= 2;
   function syncOverlayLock() {
     const top = topOverlay();
     const locked = !!top;

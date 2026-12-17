@@ -282,19 +282,25 @@
     const isRadio = !!(cur && cur.kind === 'radio');
     const key = cur ? itemKey(cur) : '';
     const isOn = isRadio ? isRadioSubscribed(cur) : !!(cur && state.favKeys.has(key));
-    [$('sheetFav'), $('btnDockFav')].forEach((btn) => {
+    [$('sheetFav'), $('btnDockFav'), $('embFav')].forEach((btn) => {
       if (!btn) return;
       btn.style.display = '';
       btn.classList.toggle('fav-on', isOn);
-      if (btn.firstElementChild) btn.firstElementChild.classList.toggle('ico-fill', isOn);
+      btn.classList.toggle('active', btn.id === 'embFav' && isOn);
+      const svg = btn.querySelector('svg');
+      if (svg) svg.classList.toggle('ico-fill', isOn);
       btn.title = isOn ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
     });
-    if ($('sheetAddPl')) $('sheetAddPl').style.display = isRadio ? 'none' : '';
+    if ($('embFav')) {
+      const lbl = $('embFav').querySelector('.np-tool-lbl');
+      if (lbl) lbl.textContent = isOn ? tr('已收藏', 'Saved') : tr('收藏', 'Favorite');
+    }
+    [$('sheetAddPl'), $('embAddPl')].forEach((btn) => { if (btn) btn.style.display = isRadio ? 'none' : ''; });
     const canWrite = canDownloadTracks();
     const canDl = !!(canWrite && isDownloadableItem(cur));
     const canDel = !!(canWrite && cur && cur.kind === 'library' && cur.file);
-    if ($('sheetDownload')) $('sheetDownload').style.display = canDl ? '' : 'none';
-    if ($('sheetDelete')) $('sheetDelete').style.display = canDel ? '' : 'none';
+    [$('sheetDownload'), $('embDownload')].forEach((btn) => { if (btn) btn.style.display = canDl ? '' : 'none'; });
+    [$('sheetDelete'), $('embDelete')].forEach((btn) => { if (btn) btn.style.display = canDel ? '' : 'none'; });
     syncTransportStates();
   }
 
@@ -394,7 +400,7 @@
 
   let dragFromIdx = -1, dragOverIdx = -1;
   function queueVisible() {
-    return $('sheetBackdrop').classList.contains('open') && $('sheetTabQueue').classList.contains('active');
+    return $('sheetBackdrop').classList.contains('open') && (sheetCols() === 3 || state.sheetMode === 'queue');
   }
   function setQueueRowPlaying(row, on) {
     if (!row) return;
@@ -412,6 +418,7 @@
     }
   }
   const wideSheetMql = window.matchMedia ? window.matchMedia('(min-width: 720px)') : null;
+  const threeColMql = window.matchMedia ? window.matchMedia('(min-width: 1000px)') : null;
   function renderQueue() {
     const total = state.queue.length;
     const countText = total && state.current >= 0 ? (state.current + 1) + '/' + total : total;
