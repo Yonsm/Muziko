@@ -604,8 +604,20 @@ scrollbar slider:hover {
 
 .mz-row {
   border-radius: 14px;
-  padding: 8px 12px;
+  padding: 8px 6px 8px 12px;
   background-color: transparent;
+}
+
+.mz-queue-grip {
+  min-width: 22px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.mz-row:hover .mz-queue-grip,
+.mz-row.dragging .mz-queue-grip,
+.mz-queue-grip:hover {
+  opacity: 0.72;
 }
 
 .mz-row:hover {
