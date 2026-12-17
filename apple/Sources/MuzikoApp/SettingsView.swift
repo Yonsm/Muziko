@@ -444,7 +444,7 @@ public struct SettingsView: View {
 
 struct UpdateSheet: View {
     @EnvironmentObject private var state: AppState; @Environment(\.colorScheme) private var colorScheme; @Environment(\.openURL) private var openURL
-    let result: UpdateCheckResult; let onClose: () -> Void; private var pal: WebPalette { state.palette(for: colorScheme) }
+    let result: UpdateCheckResult; var maxNotesHeight: CGFloat? = nil; let onClose: () -> Void; private var pal: WebPalette { state.palette(for: colorScheme) }
 
     var body: some View {
         let t: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -476,7 +476,7 @@ struct UpdateSheet: View {
                 MuzikoAutoScroll {
                     Group { if notes.isEmpty { Text(tr("暂无更新说明", "No release notes provided.")).font(.system(size: 13)).foregroundStyle(pal.text3) } else { releaseNotesView(notes) } }
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
-                }.muzikoInsetCard(pal: pal).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }.frame(maxHeight: maxNotesHeight).muzikoInsetCard(pal: pal).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             HStack(spacing: 8) {
                 MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }
@@ -722,6 +722,7 @@ struct SwitchRemoteCoreSheet: View {
 struct SourcesManageSheet: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
+    var tabHeight: CGFloat = 388
     var onBusyChange: ((Bool) -> Void)? = nil
     let onClose: () -> Void
     @State private var editMode = false
@@ -849,7 +850,7 @@ struct SourcesManageSheet: View {
                 (tr("编辑", "Edit"), editMode, switchToEdit)
             ],
             fallbackTitle: tr("动态音源", "Sources"),
-            pal: pal, state: state,
+            pal: pal, state: state, tabHeight: tabHeight,
             tabsDisabled: !ready, closeDisabled: isSaving,
             onClose: { if !isSaving { onClose() } }
         ) {
