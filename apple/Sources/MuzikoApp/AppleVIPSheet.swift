@@ -23,6 +23,7 @@ public struct AppleVIPSheet: View {
     #endif
 
     public var isCompact: Bool
+    public var tabHeight: CGFloat
     public var onBusyChange: ((Bool) -> Void)?
     public let onClose: () -> Void
 
@@ -45,8 +46,8 @@ public struct AppleVIPSheet: View {
     #endif
     @FocusState private var isCookieFocused: Bool
 
-    public init(isCompact: Bool = false, onBusyChange: ((Bool) -> Void)? = nil, onClose: @escaping () -> Void) {
-        self.isCompact = isCompact; self.onBusyChange = onBusyChange; self.onClose = onClose
+    public init(isCompact: Bool = false, tabHeight: CGFloat = 388, onBusyChange: ((Bool) -> Void)? = nil, onClose: @escaping () -> Void) {
+        self.isCompact = isCompact; self.tabHeight = tabHeight; self.onBusyChange = onBusyChange; self.onClose = onClose
     }
 
     private var pal: WebPalette { state.palette(for: colorScheme) }
@@ -176,6 +177,7 @@ public struct AppleVIPSheet: View {
                     },
                     fallbackTitle: tr("平台账号", "Accounts"),
                     pal: pal, state: state,
+                    tabHeight: tabHeight,
                     scrollPadding: hPad, tabsDisabled: isBusy, closeDisabled: isBusy,
                     onClose: { guard !isBusy else { return }; stopQrPoll(); onClose() }
                 ) {
@@ -276,7 +278,7 @@ public struct AppleVIPSheet: View {
         switch mode {
         case .qr:
             VStack(spacing: 10) {
-                MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, cardSize: 224, pal: pal) { startQrLogin(for: pf) }
+                MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, cardSize: min(224, max(140, tabHeight - 140)), pal: pal) { startQrLogin(for: pf) }
             }
             .padding(.horizontal, hPad).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         #if os(iOS)
