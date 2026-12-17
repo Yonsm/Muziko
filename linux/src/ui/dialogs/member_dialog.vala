@@ -312,7 +312,7 @@ namespace Muziko {
                 string target = vip_platforms[0].id;
                 for (int i = 0; i < vip_platforms.length; i++) {
                     var v = find_vip (vip_platforms[i].id);
-                    if (v == null || !v.logged_in || v.token_state != "valid") { target = vip_platforms[i].id; break; }
+                    if (v == null || !v.logged_in || v.token_state == "invalid") { target = vip_platforms[i].id; break; }
                 }
                 select_platform (target, true);
                 return;
@@ -397,8 +397,8 @@ namespace Muziko {
             sync_cookie_input_ui ();
             refresh_active_status_bar ();
 
-            bool valid_logged = found != null && found.logged_in && found.token_state == "valid";
-            if (active_supports_qr && !valid_logged) show_qr_view (false);
+            bool needs_login = found == null || !found.logged_in || found.token_state == "invalid";
+            if (active_supports_qr && needs_login) show_qr_view (false);
             else show_manual_view ();
         }
 
