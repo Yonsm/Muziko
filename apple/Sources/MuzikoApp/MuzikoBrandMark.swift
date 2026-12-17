@@ -1304,7 +1304,7 @@ enum MacDialogRouter {
         show("switch_core", tr("切换核心服务", "Switch Core Service"), w: 460, state: state) { h in SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onBusyChange: h.setBusy, onSuccess: h.close, onClose: h.close) }
     }
     static func presentSources(state: AppState) {
-        show("sources", tr("动态音源", "Sources"), w: 580, state: state) { h in SourcesManageSheet(onBusyChange: h.setBusy, onClose: h.close) }
+        show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentTransfer(kind: String, state: AppState) {
         show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, onClose: h.close) }
