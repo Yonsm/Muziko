@@ -595,7 +595,7 @@ private fun PlayerActivity.sheetCardBg(th: MuzikoTheme): android.graphics.drawab
 
 private fun PlayerActivity.showVipSubDialog(
     content: View,
-    maxWidthDp: Int = 580,
+    maxWidthDp: Int = 500,
     widthRatio: Float = 0.92f,
     autoFocusEmptyInput: Boolean = true,
     onCleanup: (() -> Unit)? = null
@@ -604,9 +604,8 @@ private fun PlayerActivity.showVipSubDialog(
     vipSubCleanup?.invoke()
     vipSubCleanup = onCleanup
     if (!isPhoneSheet()) {
-        val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
-        val lockH = (resources.displayMetrics.heightPixels * 0.78f).toInt().coerceIn(minOf(dp(500), maxH), maxH)
-        content.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, lockH)
+        val maxH = modalMaxHeightPx()
+        content.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), maxH))
     }
     val existing = vipSubDialog?.takeIf { it.isShowing }
     if (existing != null) {
@@ -658,9 +657,8 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         setPadding(dp(20), dp(16), dp(20), dp(16))
     }
     val phoneSheet = isPhoneSheet()
-    val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
     if (!phoneSheet) {
-        card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(520), maxH))
+        card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), modalMaxHeightPx()))
     }
 
     card.addView(dialogHeader(tr("平台账号", "Accounts"), th, bottomPadDp = 10) { vipDialog?.dismiss() })
@@ -1598,8 +1596,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     card.addView(qrPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     card.addView(textPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     if (!isPhoneSheet()) {
-        val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
-        card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), maxH))
+        card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), modalMaxHeightPx()))
     }
     dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) {
         alive = false; stopSession()
