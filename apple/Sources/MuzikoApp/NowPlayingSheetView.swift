@@ -895,7 +895,25 @@ public struct NowPlayingSheetView: View {
                 }
             }
 
-        let rowContent = MuzikoTrackRowCore(
+        let queueActions = HStack(spacing: 0) {
+            MuzikoIconBtn("minus.circle", pal: pal, size: 30, iconSize: 15, weight: .medium, tint: pal.text3) {
+                guard draggingQueueIndex == nil else { return }
+                muzikoHaptic(.light)
+                state.removeTrackFromQueue(at: idx)
+            }
+            .help(tr("移出队列", "Remove from queue"))
+            MuzikoIconBtn("line.3.horizontal", pal: pal, size: 30, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
+                .help(tr("拖拽排序", "Drag to reorder"))
+                .highPriorityGesture(dragGesture)
+        }
+        #if os(macOS)
+        .opacity(isDragging ? 0.28 : (isHovered ? 1 : 0))
+        .allowsHitTesting(isHovered || isDragging)
+        #else
+        .opacity(isDragging ? 0.28 : 0.72)
+        #endif
+
+        let trackCard = MuzikoTrackRowCore(
             pal: pal, track: item, coverSide: coverSide,
             isActive: active, isHovered: isHovered, isPlaying: player.isPlayingOrLoading,
             spacing: inColumn ? 8 : 11, hPad: inColumn ? 8 : 12, vPad: 9,
@@ -906,25 +924,7 @@ public struct NowPlayingSheetView: View {
                 if active { player.togglePlayPause() } else { player.playIndex(idx) }
             }
         ) {
-            HStack(spacing: 0) {
-                MuzikoIconBtn("minus.circle", pal: pal, size: 28, iconSize: 15, tint: pal.text3) {
-                    muzikoHaptic(.light)
-                    state.removeTrackFromQueue(at: idx)
-                }
-                .help(tr("移出队列", "Remove from queue"))
-                MuzikoSymbolView("line.3.horizontal", size: 15)
-                    .foregroundStyle(isHovered ? pal.text2 : pal.text3)
-                    .frame(width: 20, height: 34)
-                    .contentShape(Rectangle())
-                    .help(tr("拖拽排序", "Drag to reorder"))
-                    .highPriorityGesture(dragGesture)
-            }
-            #if os(macOS)
-            .opacity(isHovered || isDragging ? 1 : 0)
-            .allowsHitTesting(isHovered || isDragging)
-            #else
-            .opacity(0.72)
-            #endif
+            EmptyView()
         } coverBackdrop: {
             EmptyView()
         } subtitle: {
@@ -936,53 +936,51 @@ public struct NowPlayingSheetView: View {
             MuzikoRowMoreButton(pal: pal, rowHovered: isHovered, items: menuItems)
         }
 
-        rowContent
-            .background(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear))
-            )
-            .opacity(isDragging ? 0.28 : 1.0)
-            .overlay {
-                if isDragging {
-                    rowContent
-                        .background(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(pal.card)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .stroke(pal.lineStrong, lineWidth: 1)
-                        )
-                        .shadow(color: pal.shadowColor, radius: 12, y: 6)
-                        .scaleEffect(1.01)
-                        .opacity(0.94)
-                        .offset(y: dragOffsetY)
-                        .allowsHitTesting(false)
-                }
-            }
-            .zIndex(isDragging ? 1 : 0)
-            .overlay(alignment: dropEdge ?? .top) {
-                if dropEdge != nil { RoundedRectangle(cornerRadius: 1.5).fill(pal.accent).frame(height: 2.5) }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                guard draggingQueueIndex == nil else { return }
-                if active {
-                    if player.isPlayingOrLoading {
-                        if cols == 1 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 0 } }
-                        else if cols == 2 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 2 } }
-                        else { player.togglePlayPause() }
-                    } else {
-                        player.togglePlayPause()
+        HStack(spacing: 2) {
+            queueActions
+            trackCard
+                .background(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear))
+                )
+                .opacity(isDragging ? 0.28 : 1.0)
+                .overlay {
+                    if isDragging {
+                        trackCard
+                            .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(pal.card))
+                            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                            .shadow(color: pal.shadowColor, radius: 12, y: 6)
+                            .scaleEffect(1.01)
+                            .opacity(0.94)
+                            .offset(y: dragOffsetY)
+                            .allowsHitTesting(false)
                     }
-                } else {
-                    player.playIndex(idx)
                 }
-            }
-            #if os(macOS)
-            .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
-            #endif
-            .muzikoContextMenu(pal: pal, menuItems)
+                .overlay(alignment: dropEdge ?? .top) {
+                    if dropEdge != nil { RoundedRectangle(cornerRadius: 1.5).fill(pal.accent).frame(height: 2.5) }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard draggingQueueIndex == nil else { return }
+                    if active {
+                        if player.isPlayingOrLoading {
+                            if cols == 1 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 0 } }
+                            else if cols == 2 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 2 } }
+                            else { player.togglePlayPause() }
+                        } else {
+                            player.togglePlayPause()
+                        }
+                    } else {
+                        player.playIndex(idx)
+                    }
+                }
+                .muzikoContextMenu(pal: pal, menuItems)
+        }
+        .zIndex(isDragging ? 1 : 0)
+        .contentShape(Rectangle())
+        #if os(macOS)
+        .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
+        #endif
     }
 }
 
