@@ -381,8 +381,7 @@ namespace Muziko {
             sync_cookie_input_ui ();
             refresh_active_status_bar ();
 
-            if (active_supports_qr && (found == null || !found.logged_in)) show_qr_view (false);
-            else if (active_supports_qr) show_qr_view (false);
+            if (active_supports_qr) show_qr_view (false);
             else show_manual_view ();
         }
 
