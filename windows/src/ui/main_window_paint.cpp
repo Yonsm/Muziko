@@ -1087,8 +1087,13 @@ void MainWindow::on_paint() {
     }
   }
 
-  int active_ov = (overlay_ == OverlayMode::Lyrics && !overlay_closing_) ? 1
-                  : ((overlay_ == OverlayMode::Queue && !overlay_closing_) ? 2 : 0);
+  int active_ov = 0;
+  if (overlay_ != OverlayMode::None && !overlay_closing_) {
+    if (np_is_three_col()) active_ov = 3;
+    else if (overlay_ == OverlayMode::Queue) active_ov = 2;
+    else if (w >= 720.0f || lyrics_in_cover_) active_ov = 1;
+    else active_ov = 4;
+  }
   dock_.render(dc, dw, img_cache_, theme_, active_tab_, player_, user_store_, dock_hover_action_, active_ov);
 
   // 搜索历史下拉浮层
@@ -1508,7 +1513,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         open_overlay_lyrics(false);
         return;
       case DockHitAction::ToggleLyrics:
-        if (overlay_ == OverlayMode::Lyrics && (w >= 720.0f || lyrics_in_cover_)) { close_overlay(); return; }
+        if ((overlay_ == OverlayMode::Lyrics && (w >= 720.0f || lyrics_in_cover_)) || np_is_three_col()) { close_overlay(); return; }
         if (const TrackItem* tr_cur = player_.current_track(); tr_cur && tr_cur->kind != "radio" && tr_cur->kind != "podcast") {
           open_overlay_lyrics(w < 720.0f);
         }
