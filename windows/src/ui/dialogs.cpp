@@ -120,7 +120,7 @@ struct FontBank {
 };
 
 enum class BtnStyle { Primary, Secondary, Danger, Pill, Proxy, Link, Subtle };
-enum class BtnIcon { None, Sliders, QrCode, User, Trash, Switch, Folder, Refresh, Copy };
+enum class BtnIcon { None, Sliders, QrCode, User, Trash, Switch, Folder, Refresh, Copy, Safari };
 constexpr int kBtnPadHDip = 8, kBtnIconDip = 12, kBtnIconGapDip = 5;
 
 inline D2D1_COLOR_F col_to_d2d(COLORREF c, float a = 1.0f) {
@@ -388,6 +388,15 @@ void draw_d2d_btn_icon(HDC hdc, const RECT& bound, float cx, float cy, float d, 
         rt->DrawRoundedRectangle(D2D1::RoundedRect({X(0.32f), Y(0.12f), X(0.88f), Y(0.68f)}, 2.0f, 2.0f), br, sw);
         seg(0.32f, 0.32f, 0.14f, 0.32f); seg(0.14f, 0.32f, 0.14f, 0.88f); seg(0.14f, 0.88f, 0.68f, 0.88f); seg(0.68f, 0.88f, 0.68f, 0.68f);
         break;
+      case BtnIcon::Safari: {
+        float r = d * 0.44f;
+        rt->DrawEllipse(D2D1::Ellipse({lx, ly}, r, r), br, sw);
+        seg(0.72f, 0.28f, 0.57f, 0.57f);
+        seg(0.57f, 0.57f, 0.28f, 0.72f);
+        seg(0.28f, 0.72f, 0.43f, 0.43f);
+        seg(0.43f, 0.43f, 0.72f, 0.28f);
+        break;
+      }
       default: break;
     }
   });
@@ -2587,8 +2596,8 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
                (st->edit_card_rc.bottom - st->edit_card_rc.top) - ep * 2, FALSE);
     EnableWindow(st->edit_cookie, !busy);
     if (!meta.login_url.empty()) {
-      SetWindowTextW(st->btn_open_url, tr(L"打开官网 ↗", L"Open Site ↗"));
-      MoveWindow(st->btn_open_url, pad, fby, S(110), fbh, FALSE);
+      SetWindowTextW(st->btn_open_url, tr(L"打开官网", L"Open Site"));
+      MoveWindow(st->btn_open_url, pad, fby, S(108), fbh, FALSE);
       EnableWindow(st->btn_open_url, !busy);
       ShowWindow(st->btn_open_url, SW_SHOW);
     }
@@ -2647,7 +2656,7 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
                                 pad, S(140), cw - pad * 2, S(240), st->f_mono ? st->f_mono : st->f_body, kIdVipEdit);
       attach_multiline_placeholder(st->edit_cookie, tr(L"粘贴整段 Cookie 或 Copy as cURL", L"Paste full Cookie or Copy as cURL"),
                                    mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);
-      st->btn_open_url = mk_btn(hwnd, tr(L"打开官网 ↗", L"Open Site ↗"), pad, 0, S(110), S(34), kIdVipOpenUrl, st->f_small);
+      st->btn_open_url = mk_btn(hwnd, tr(L"打开官网", L"Open Site"), pad, 0, S(108), S(34), kIdVipOpenUrl, st->f_small);
       st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), 0, 0, S(88), S(34), kIdVipSave, st->f_body);
       size_t init_idx = 0;
       for (size_t i = 0; i < st->sources.size(); ++i) {
@@ -2813,7 +2822,8 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
         }
         BtnStyle bs = (id == kIdVipSave) ? BtnStyle::Primary : ((id == kIdVipFlatLogout) ? BtnStyle::Danger : BtnStyle::Secondary);
         bool in_card = (id == kIdVipFlatLogout);
-        draw_themed_button(dis, st->tg, bs, st->dpi, false, in_card);
+        BtnIcon ico = (id == kIdVipOpenUrl) ? BtnIcon::Safari : BtnIcon::None;
+        draw_themed_button(dis, st->tg, bs, st->dpi, false, in_card, ico);
         return TRUE;
       }
       break;
@@ -3176,7 +3186,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       st->tab_seg_rc = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
       st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), seg_x + pad_x, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabQr, font);
       st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), seg_x + pad_x + tab_w + tab_gap, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabText, font);
-      int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(124) : S(168);
+      int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(128) : S(172);
       int stage_h = (std::max)(S(200), by - S(12) - content_top);
       int status_h = S(24), gap_s = S(12);
       int qr_sz = std::clamp(stage_h - status_h - gap_s - S(12), S(160), S(264));
@@ -3184,7 +3194,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       int qr_x = (cw - qr_sz) / 2;
       st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       st->hwnd_qr_status = mk_static(hwnd, *st, tr(L"正在准备…", L"Preparing…"), pad, qr_y + qr_sz + gap_s, cw - pad * 2, status_h, st->f_small, false, true, SS_CENTER);
-      st->btn_open_url = mk_btn(hwnd, tr(L"打开迁移页 ↗", L"Open Transfer Page ↗"), (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl, font);
+      st->btn_open_url = mk_btn(hwnd, tr(L"打开迁移页", L"Open Transfer Page"), (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl, font);
       const wchar_t* thint = (st->kind == "vip") ? tr(L"复制平台账号天书，或粘贴导入（含凭据，请勿泄露）", L"Copy account Tianshu, or paste to import (contains credentials)")
                            : (st->kind == "sources" ? tr(L"复制动态音源天书，或粘贴天书 / JSON / 链接导入", L"Copy sources Tianshu, or paste Tianshu / JSON / URL")
                                                     : tr(L"复制用户数据天书，或粘贴天书 / JSON 导入", L"Copy user data Tianshu, or paste Tianshu / JSON"));
@@ -3285,7 +3295,8 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       if (lp) {
         auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); int id = static_cast<int>(dis->CtlID);
         if (id == kIdTfTabQr || id == kIdTfTabText) draw_seg_item(dis, st->tg, st->dpi, st->tab == (id == kIdTfTabText ? 1 : 0), seg_track_bg(st->tg, false), true);
-        else draw_themed_button(dis, st->tg, id == kIdTfImport ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi, false, false, id == kIdTfCopy ? BtnIcon::Copy : BtnIcon::None);
+        else draw_themed_button(dis, st->tg, id == kIdTfImport ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi, false, false,
+                                id == kIdTfCopy ? BtnIcon::Copy : (id == kIdTfOpenUrl ? BtnIcon::Safari : BtnIcon::None));
         return TRUE;
       }
       break;
