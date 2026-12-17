@@ -1607,7 +1607,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
   if (lhit.index < 0 || lhit.index >= static_cast<int>(list_.items().size())) return;
   if (np_queue_visible()) {
-    if (lhit.action == ListHitAction::RowAction) { remove_queue_item_at(queue_real_index(lhit.index)); return; }
+    if (lhit.action == ListHitAction::RowAction) { on_rbutton_up(dip_x, dip_y, true); return; }
     if (lhit.action == ListHitAction::DragHandle || lhit.action == ListHitAction::PlayCover || lhit.action == ListHitAction::PlayRow) {
       queue_drag_pending_ = true; queue_drag_active_ = (lhit.action == ListHitAction::DragHandle);
       queue_drag_from_ = lhit.index; queue_drag_target_ = lhit.index; queue_drag_start_y_ = dip_y; queue_drag_hit_action_ = lhit.action;
