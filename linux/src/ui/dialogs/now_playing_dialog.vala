@@ -309,7 +309,7 @@ namespace Muziko {
                 np_left.visible = (active_pane == "cover");
                 lrc_overlay.visible = (active_pane == "lyric");
                 queue_pane.visible = (active_pane == "queue");
-                int cov_sz = int.min (240, int.max (140, int.min (cur_cw - 72, cur_ch - 360)));
+                int cov_sz = int.min (240, int.max (120, int.min (cur_cw - 72, cur_ch - 210)));
                 big_cover.set_box_size (cov_sz);
             }
             set_queue_more_visible (is_queue_visible () && controller.user_store.queue.length > 0);
@@ -1266,11 +1266,6 @@ namespace Muziko {
                     vip.add_css_class (unlocked ? "mz-vip-on" : "mz-vip-off");
                     row.append (vip);
                 }
-
-                var tag = new Gtk.Label (item.source_badge ());
-                tag.valign = Gtk.Align.CENTER;
-                tag.add_css_class ("mz-tag");
-                row.append (tag);
 
                 var q_item = item.copy ();
                 if (show_grip) {
