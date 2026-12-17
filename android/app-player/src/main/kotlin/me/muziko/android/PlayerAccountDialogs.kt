@@ -725,7 +725,11 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     var polling = false
     var qrLoading = false
     var selectedPf = vipMetas.firstOrNull { it.id == initialPlatform }?.id ?: vipMetas.first().id
-    var mode = if (vipMetas.first { it.id == selectedPf }.supportsQr) "qr" else "manual"
+    fun defaultMode(m: SourceMeta): String {
+        val v = vips.firstOrNull { it.platform == m.id }
+        return if (m.supportsQr && !(v?.loggedIn == true && v.tokenState == "valid")) "qr" else "manual"
+    }
+    var mode = defaultMode(vipMetas.first { it.id == selectedPf })
 
     fun stopQr() {
         gen++; sessionId = ""; polling = false; qrLoading = false
@@ -805,7 +809,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 setOnClickListener {
                     if (selectedPf != m.id) {
                         selectedPf = m.id
-                        mode = if (m.supportsQr) "qr" else "manual"
+                        mode = defaultMode(m)
                         renderAll()
                     }
                 }
@@ -1589,7 +1593,10 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
 
     card.addView(qrPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     card.addView(textPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-    if (!isPhoneSheet()) card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(500))
+    if (!isPhoneSheet()) {
+        val maxH = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(260))
+        card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), maxH))
+    }
     dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) {
         alive = false; stopSession()
     }
