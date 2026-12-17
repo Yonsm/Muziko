@@ -10,6 +10,8 @@ namespace Muziko {
     public class NowPlayingDialog : Gtk.Box {
         private PlaybackController controller;
         private Gtk.Box sheet;
+        private Gtk.CenterBox top_bar;
+        private Gtk.Box seg_box;
         private Gtk.Box np_grid;
         private Gtk.Box np_left;
         private Gtk.Box cover_slot;
@@ -18,6 +20,8 @@ namespace Muziko {
         private Gtk.Button btn_tab_np;
         private Gtk.Button btn_tab_queue;
         private bool is_narrow = false;
+        private bool is_embedded = false;
+        private int embedded_bottom = 0;
         private bool lyrics_in_cover = false;
         private int cur_cw = 900;
         private int cur_ch = 620;
@@ -75,6 +79,7 @@ namespace Muziko {
         public signal void save_queue_playlist_requested (GenericArray<TrackItem> tracks);
         public signal void delete_local_requested (TrackItem track);
         public signal void open_state_changed (bool open);
+        public signal void mode_changed (bool queue_mode);
 
         public NowPlayingDialog (PlaybackController ctrl) {
             Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
@@ -136,6 +141,22 @@ namespace Muziko {
 
         public bool is_open () { return visible; }
         public bool is_queue_open () { return visible && stack.visible_child_name == "queue"; }
+        public bool is_lyrics_in_cover () { return lyrics_in_cover; }
+        public Gtk.Widget segment_widget () { return seg_box; }
+
+        public void set_embedded (bool on, int bottom_pad = 108) {
+            is_embedded = on;
+            embedded_bottom = on ? bottom_pad : 0;
+            if (on) { add_css_class ("mz-embedded"); sheet.add_css_class ("mz-sheet-embedded"); }
+            else { remove_css_class ("mz-embedded"); sheet.remove_css_class ("mz-sheet-embedded"); }
+            top_bar.visible = !on;
+            if (!on && seg_box.get_parent () != top_bar) {
+                var p = seg_box.get_parent ();
+                if (p is Gtk.Box) ((Gtk.Box) p).remove (seg_box);
+                top_bar.center_widget = seg_box;
+            }
+            sheet.margin_bottom = embedded_bottom;
+        }
 
         public void open_sheet (bool queue_mode, bool show_lyrics = false) {
             lyrics_in_cover = show_lyrics;
@@ -158,8 +179,9 @@ namespace Muziko {
             bool next_narrow = w < 720;
             int cw = int.min (1080, int.max (300, w));
             int ch = h > 0 ? int.max (400, h) : 620;
+            int eff_ch = is_embedded ? int.max (360, ch - embedded_bottom - 52) : ch;
             cur_cw = cw;
-            cur_ch = ch;
+            cur_ch = eff_ch;
             is_narrow = next_narrow;
             toast_host.overlay.margin_start = 0;
             toast_host.overlay.margin_end = 0;
@@ -171,10 +193,10 @@ namespace Muziko {
                 queue_scroller.margin_start = outer_pad;
                 queue_scroller.margin_end = outer_pad;
                 queue_scroller.max_content_width = int.max (240, cw - 44);
-                queue_scroller.max_content_height = int.max (200, ch - 84);
+                queue_scroller.max_content_height = int.max (200, eff_ch - (is_embedded ? 36 : 84));
             }
             if (lrc_scroller != null) {
-                lrc_scroller.max_content_height = next_narrow ? int.max (140, ch - 360) : int.max (200, ch - 96);
+                lrc_scroller.max_content_height = next_narrow ? int.max (140, eff_ch - 360) : int.max (200, eff_ch - (is_embedded ? 48 : 96));
             }
             apply_responsive_np ();
             if (!next_narrow && np_grid != null && outer_pad > 0) {
@@ -210,7 +232,7 @@ namespace Muziko {
                 np_grid.margin_start = mx;
                 np_grid.margin_end = mx;
                 int col_w = (cur_cw - mx * 2 - sp) / 2;
-                int cov_sz = int.min (260, int.max (148, int.min (col_w - 36, cur_ch - 360)));
+                int cov_sz = int.min (260, int.max (120, int.min (col_w - 36, cur_ch - (is_embedded ? 320 : 360))));
                 big_cover.set_box_size (cov_sz);
                 if (lrc_overlay.get_parent () != np_grid) {
                     if (lrc_overlay.get_parent () != null) ((Gtk.Box) lrc_overlay.get_parent ()).remove (lrc_overlay);
@@ -222,13 +244,15 @@ namespace Muziko {
         }
 
         private Gtk.CenterBox build_top_bar () {
-            var bar = new Gtk.CenterBox ();
+            top_bar = new Gtk.CenterBox ();
+            var bar = top_bar;
             bar.margin_top = 12;
             bar.margin_bottom = 4;
             bar.margin_start = 20;
             bar.margin_end = 16;
 
-            var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2);
+            seg_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2);
+            var seg = seg_box;
             seg.add_css_class ("mz-modal-seg");
             seg.halign = Gtk.Align.CENTER;
             seg.valign = Gtk.Align.CENTER;
@@ -623,6 +647,7 @@ namespace Muziko {
                 btn_tab_queue.remove_css_class ("active");
                 sync_lyrics ();
             }
+            mode_changed (queue_mode);
         }
 
         private void update_queue_playing_in_place () {
@@ -883,8 +908,14 @@ namespace Muziko {
         }
 
         private void open_queue_menu (Gtk.Widget anchor) {
+            Gtk.Box box;
+            var pop = TrackRow.make_popover (anchor, out box);
+            if (populate_queue_menu (box, pop)) pop.popup ();
+        }
+
+        public bool populate_queue_menu (Gtk.Box box, Gtk.Popover pop) {
             var q = controller.user_store.queue;
-            if (q.length == 0) return;
+            if (stack.visible_child_name != "queue" || q.length == 0) return false;
             int cur_idx = controller.user_store.queue_index;
             var pod_feed = queue_podcast_feed ();
             bool has_dl = false, has_music = false, has_played = false, has_unheard = false;
@@ -896,8 +927,6 @@ namespace Muziko {
                     if (prog != null && prog.played) has_played = true; else has_unheard = true;
                 }
             }
-            Gtk.Box box;
-            var pop = TrackRow.make_popover (anchor, out box);
             bool has_top = false;
             if (pod_feed != null) {
                 if (podcast_unheard_only || (has_played && has_unheard)) {
@@ -952,7 +981,7 @@ namespace Muziko {
             var bc = TrackRow.make_menu_btn (tr ("清空队列", "Clear Queue"), true, "mz-trash-symbolic");
             bc.clicked.connect (() => { pop.popdown (); controller.clear_queue (); });
             box.append (bc);
-            pop.popup ();
+            return true;
         }
 
         private PodcastFeed? queue_podcast_feed () {
