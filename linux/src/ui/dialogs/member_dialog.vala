@@ -48,6 +48,7 @@ namespace Muziko {
         private int qr_gen = 0;
         private bool qr_polling = false;
         private bool is_saving = false;
+        private bool initial_selected = false;
 
         public signal void vips_updated (GenericArray<VIPStatus>? list);
 
@@ -169,15 +170,17 @@ namespace Muziko {
             qr_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { vexpand = true, hexpand = true, visible = false };
             qr_top_hint = new Gtk.Label ("") { halign = Gtk.Align.CENTER, justify = Gtk.Justification.CENTER, wrap = true };
             qr_top_hint.add_css_class ("mz-row-sub");
+            int card_sz = int.min (248, int.max (140, this.default_height - 256));
+            int pic_sz = card_sz - 24;
             qr_picture = new Gtk.Picture () { can_shrink = true };
-            qr_picture.set_size_request (224, 224);
+            qr_picture.set_size_request (pic_sz, pic_sz);
             qr_spinner = new Gtk.Spinner () { spinning = false, visible = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
             qr_spinner.set_size_request (28, 28); qr_spinner.add_css_class ("mz-accent-spinner");
             var qr_ov = new Gtk.Overlay ();
             qr_ov.child = qr_picture; qr_ov.add_overlay (qr_spinner);
             var qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, vexpand = true };
             qr_card.add_css_class ("mz-qr-card");
-            qr_card.set_size_request (248, 248);
+            qr_card.set_size_request (card_sz, card_sz);
             qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR code");
             qr_card.append (qr_ov);
             var qr_click = new Gtk.GestureClick ();
@@ -220,7 +223,6 @@ namespace Muziko {
             child = wrap_dialog_with_toast (this, outer, controller, 10, false);
 
             active_platform = vip_platforms[0].id;
-            select_platform (active_platform, true);
         }
 
         private string platform_display_name (string code) {
@@ -280,8 +282,12 @@ namespace Muziko {
                             var lbl = new Gtk.Label (err.length > 0 ? err : tr ("加载失败", "Failed to load"));
                             lbl.add_css_class ("mz-muted");
                             list_box.append (lbl);
-                        } else if (status_lbl != null) {
-                            status_lbl.label = err.length > 0 ? err : tr ("加载失败", "Failed to load");
+                        } else {
+                            if (!initial_selected && vip_platforms.length > 0) {
+                                initial_selected = true;
+                                select_platform (active_platform, true);
+                            }
+                            if (status_lbl != null) status_lbl.label = err.length > 0 ? err : tr ("加载失败", "Failed to load");
                         }
                         return Source.REMOVE;
                     });
@@ -300,6 +306,16 @@ namespace Muziko {
                 bool logged = v != null && v.logged_in;
                 string st_key = logged ? (v.token_state == "valid" ? "valid" : (v.token_state == "invalid" ? "invalid" : "untested")) : "none";
                 apply_dot_state (dot, st_key);
+            }
+            if (!initial_selected && vip_platforms.length > 0) {
+                initial_selected = true;
+                string target = vip_platforms[0].id;
+                for (int i = 0; i < vip_platforms.length; i++) {
+                    var v = find_vip (vip_platforms[i].id);
+                    if (v == null || !v.logged_in || v.token_state != "valid") { target = vip_platforms[i].id; break; }
+                }
+                select_platform (target, true);
+                return;
             }
             refresh_active_status_bar ();
             if (cookie_view != null && cookie_view.buffer.text.strip ().length == 0) {
@@ -381,7 +397,8 @@ namespace Muziko {
             sync_cookie_input_ui ();
             refresh_active_status_bar ();
 
-            if (active_supports_qr) show_qr_view (false);
+            bool valid_logged = found != null && found.logged_in && found.token_state == "valid";
+            if (active_supports_qr && !valid_logged) show_qr_view (false);
             else show_manual_view ();
         }
 
@@ -643,7 +660,9 @@ namespace Muziko {
 
             qr_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             qr_box.vexpand = true; qr_box.hexpand = true;
-            qr_picture = new Gtk.Picture (); qr_picture.set_size_request (240, 240); qr_picture.can_shrink = true;
+            int card_sz = int.min (264, int.max (140, this.default_height - 208));
+            int pic_sz = card_sz - 24;
+            qr_picture = new Gtk.Picture (); qr_picture.set_size_request (pic_sz, pic_sz); qr_picture.can_shrink = true;
             qr_spinner = new Gtk.Spinner () { spinning = false, visible = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
             qr_spinner.set_size_request (28, 28);
             qr_spinner.add_css_class ("mz-accent-spinner");
@@ -652,7 +671,7 @@ namespace Muziko {
             qr_ov.add_overlay (qr_spinner);
             qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             qr_card.add_css_class ("mz-qr-card"); qr_card.halign = Gtk.Align.CENTER; qr_card.valign = Gtk.Align.CENTER; qr_card.vexpand = true;
-            qr_card.set_size_request (264, 264); qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR code");
+            qr_card.set_size_request (card_sz, card_sz); qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR code");
             qr_card.append (qr_ov);
             var qr_click = new Gtk.GestureClick ();
             qr_click.released.connect (() => start_qr ());
