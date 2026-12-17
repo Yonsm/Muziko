@@ -429,9 +429,11 @@
     if (!queueVisible()) return;
     const podFeed = total ? queuePodcastFeed() : null;
     if (!podFeed) state.podcastUnheardOnly = false;
-    const body = $('queueBody');
+    const body = $('queueBody'), qBox = body.parentElement;
+    if (qBox) qBox.classList.toggle('is-empty', !total);
     if (!total) {
       clearQueueDrag();
+      if (qBox) qBox.classList.add('is-single');
       renderedQueueVersion = queueVersion;
       renderedQueueCurrent = -1;
       body.innerHTML = '<div class="empty">' + tr('播放队列为空，点击任意曲目即可加入', 'Queue is empty — pick any track to play') + '</div>';
@@ -439,10 +441,14 @@
     }
     const applyUnheardFilter = () => {
       const hidePlayed = !!(podFeed && state.podcastUnheardOnly);
+      let visCount = 0;
       for (let i = 0; i < body.children.length; i++) {
         const it = state.queue[i];
-        body.children[i].style.display = (hidePlayed && i !== state.current && it && it.kind === 'podcast' && podcastEpisodePlayed(it)) ? 'none' : '';
+        const hide = hidePlayed && i !== state.current && it && it.kind === 'podcast' && podcastEpisodePlayed(it);
+        body.children[i].style.display = hide ? 'none' : '';
+        if (!hide) visCount++;
       }
+      if (qBox) qBox.classList.toggle('is-single', visCount <= 1);
     };
     if (renderedQueueVersion === queueVersion && body.children.length === total) {
       if (renderedQueueCurrent !== state.current) {
@@ -476,16 +482,22 @@
         ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">'
         : coverFallbackSVG(item.kind);
       const badge = trackBadge(item);
+      const vipTag = item.vipTag || '';
+      const vipSt = vipTag && item.source ? (state.vips || []).find((a) => a.platform === item.source) : null;
+      const vipOn = vipTag ? (!!item.vipPlayable && (!vipSt || (!!vipSt.loggedIn && vipSt.tokenState !== 'invalid'))) : false;
+      const vipHTML = vipTag
+        ? '<span class="vip-pill ' + (vipOn ? 'on' : 'off') + '" title="' + (vipOn ? tr('会员已解锁，可播放', 'Unlocked & playable') : tr('需对应平台会员或数字专辑，当前可能无法播放', 'Requires membership/album')) + '"></span>'
+        : '';
       row.innerHTML =
-        '<button type="button" class="drag-handle" data-act="drag" title="' + tr('拖动排序', 'Drag to reorder') + '">' + SVG_GRIP + '</button>' +
         '<div class="row-art">' + artHTML + (isPlaying ? '<div class="eq-overlay"><span class="eq"><i></i><i></i><i></i></span></div>' : '') + '</div>' +
         '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
-        '<span class="tag"></span>' +
-        '<button class="icon-btn" type="button" data-act="rm" title="' + tr('移出队列', 'Remove') + '">' + ico('minus-circle', 16) + '</button>';
+        vipHTML + (badge ? '<span class="tag"></span>' : '') +
+        '<div class="row-actions"><button type="button" class="drag-handle" data-act="drag" title="' + tr('拖动排序', 'Drag to reorder') + '">' + SVG_GRIP + '</button><button class="icon-btn" type="button" data-act="m" title="' + tr('更多操作', 'More') + '">' + SVG_MORE + '</button></div>';
       if (picSrc) row.querySelector('.row-art img').src = picSrc;
       row.querySelector('.row-title').textContent = item.title;
       row.querySelector('.row-sub').textContent = item.kind === 'podcast' ? podcastEpisodeSub(item) : (item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library')));
-      row.querySelector('.tag').textContent = badge;
+      if (vipTag) row.querySelector('.vip-pill').textContent = vipTag;
+      if (badge) row.querySelector('.tag').textContent = badge;
       frag.appendChild(row);
     }
     body.appendChild(frag);
@@ -505,8 +517,13 @@
     if (!hit) return;
     const actEl = e.target.closest('[data-act]');
     const act = actEl && actEl.dataset.act;
-    if (act === 'rm') { removeFromQueue(hit.i, e); return; }
+    if (act === 'm') { e.stopPropagation(); openTrackContextMenu(actEl, hit.item, { inQueue: true, onPlay: () => playIndex(hit.i), onRemoveQueue: () => removeFromQueue(hit.i) }); return; }
     if (act === 'drag') { e.stopPropagation(); return; }
+    if (e.target.closest('.row-art')) {
+      e.stopPropagation();
+      if (hit.i === state.current) togglePlay(); else playIndex(hit.i);
+      return;
+    }
     if (hit.i === state.current) {
       if (!audio.paused || state.wantsPlayback) openSheet('np');
       else resumePlayback();
