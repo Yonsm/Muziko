@@ -783,7 +783,7 @@ public struct NowPlayingSheetView: View {
                                     queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
                                 }
                             }
-                            .padding(.leading, 6).padding(.trailing, 2)
+                            .padding(.leading, 6).padding(.trailing, 10)
                             .frame(minHeight: inColumn ? max(0, listGeo.size.height - 28) : nil, alignment: .center)
                             .padding(.vertical, 14)
                         }
@@ -899,19 +899,7 @@ public struct NowPlayingSheetView: View {
             }
 
         let btnSize: CGFloat = inColumn ? 28 : 30
-        let canReorder = visibleIndices.count > 1
         let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
-        let dragHandle = MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
-            .disabled(!canReorder)
-            .help(tr("拖拽排序", "Drag to reorder"))
-            .highPriorityGesture(dragGesture, including: canReorder ? .all : .none)
-            #if os(macOS)
-            .opacity(isDragging ? 0.28 : (isHovered ? 1 : 0))
-            .allowsHitTesting(isHovered || isDragging)
-            #else
-            .opacity(isDragging ? 0.28 : 0.72)
-            #endif
-
         let trackCard = MuzikoTrackRowCore(
             pal: pal, track: item, coverSide: coverSide,
             isActive: active, isHovered: isHovered, isPlaying: player.isPlayingOrLoading,
@@ -930,51 +918,60 @@ public struct NowPlayingSheetView: View {
                 .foregroundStyle(pal.text2)
                 .lineLimit(1)
         } trailing: {
-            MuzikoRowMoreButton(pal: pal, size: btnSize, rowHovered: isHovered, items: menuItems)
+            HStack(spacing: 0) {
+                if visibleIndices.count > 1 {
+                    MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
+                        .help(tr("拖拽排序", "Drag to reorder"))
+                        .highPriorityGesture(dragGesture)
+                        #if os(macOS)
+                        .opacity(isHovered || isDragging ? 1 : 0)
+                        .allowsHitTesting(isHovered || isDragging)
+                        #else
+                        .opacity(0.72)
+                        #endif
+                }
+                MuzikoRowMoreButton(pal: pal, size: btnSize, rowHovered: isHovered, items: menuItems)
+            }
         }
 
-        HStack(spacing: 2) {
-            trackCard
-                .background(cardShape.fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear)))
-                .opacity(isDragging ? 0.28 : 1.0)
-                .overlay {
-                    if isDragging {
-                        trackCard
-                            .background(cardShape.fill(pal.card))
-                            .overlay(cardShape.stroke(pal.lineStrong, lineWidth: 1))
-                            .shadow(color: pal.shadowColor, radius: 12, y: 6)
-                            .scaleEffect(1.01)
-                            .opacity(0.94)
-                            .offset(y: dragOffsetY)
-                            .allowsHitTesting(false)
-                    }
+        trackCard
+            .background(cardShape.fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear)))
+            .opacity(isDragging ? 0.28 : 1.0)
+            .overlay {
+                if isDragging {
+                    trackCard
+                        .background(cardShape.fill(pal.card))
+                        .overlay(cardShape.stroke(pal.lineStrong, lineWidth: 1))
+                        .shadow(color: pal.shadowColor, radius: 12, y: 6)
+                        .scaleEffect(1.01)
+                        .opacity(0.94)
+                        .offset(y: dragOffsetY)
+                        .allowsHitTesting(false)
                 }
-                .overlay(alignment: dropEdge ?? .top) {
-                    if dropEdge != nil { RoundedRectangle(cornerRadius: 1.5).fill(pal.accent).frame(height: 2.5) }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    guard draggingQueueIndex == nil else { return }
-                    if active {
-                        if player.isPlayingOrLoading {
-                            if cols == 1 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 0 } }
-                            else if cols == 2 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 2 } }
-                            else { player.togglePlayPause() }
-                        } else {
-                            player.togglePlayPause()
-                        }
+            }
+            .zIndex(isDragging ? 1 : 0)
+            .overlay(alignment: dropEdge ?? .top) {
+                if dropEdge != nil { RoundedRectangle(cornerRadius: 1.5).fill(pal.accent).frame(height: 2.5) }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard draggingQueueIndex == nil else { return }
+                if active {
+                    if player.isPlayingOrLoading {
+                        if cols == 1 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 0 } }
+                        else if cols == 2 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 2 } }
+                        else { player.togglePlayPause() }
                     } else {
-                        player.playIndex(idx)
+                        player.togglePlayPause()
                     }
+                } else {
+                    player.playIndex(idx)
                 }
-                .muzikoContextMenu(pal: pal, menuItems)
-            dragHandle
-        }
-        .zIndex(isDragging ? 1 : 0)
-        .contentShape(Rectangle())
-        #if os(macOS)
-        .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
-        #endif
+            }
+            #if os(macOS)
+            .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
+            #endif
+            .muzikoContextMenu(pal: pal, menuItems)
     }
 }
 
