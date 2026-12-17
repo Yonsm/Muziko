@@ -12,7 +12,7 @@ object MuzikoIcons {
     enum class Kind {
         DISCOVER, LIBRARY, PODCAST, RADIO, MINE,
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
-        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, ALERT, BACK,
+        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, MINUS_CIRCLE, CHECK, INFO, ALERT, BACK,
         CLOSE, EXIT, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
         PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, RETURN, COPY, EDIT, CHEVRON_RIGHT, EXT, QR, SLIDERS, SWITCH, SAFARI, REFRESH
     }
@@ -159,6 +159,9 @@ object MuzikoIcons {
                 line(4f, 6.2f, 20f, 6.2f); poly(9f, 6.2f, 9f, 4f, 15f, 4f, 15f, 6.2f)
                 poly(5.6f, 6.2f, 6.8f, 20.6f, 17.2f, 20.6f, 18.4f, 6.2f)
                 line(9.2f, 9.8f, 9.5f, 17.2f); line(12f, 9.8f, 12f, 17.2f); line(14.8f, 9.8f, 14.5f, 17.2f)
+            }
+            Kind.MINUS_CIRCLE -> stroke {
+                addCircle(12f, 12f, 9f, Path.Direction.CW); line(8.5f, 12f, 15.5f, 12f)
             }
             Kind.CHECK -> stroke { poly(5f, 12.5f, 9.8f, 17.2f, 19f, 7.2f) }
             Kind.INFO -> glyph({ addCircle(12f, 12f, 9f, Path.Direction.CW); line(12f, 11f, 12f, 16f) }, { addCircle(12f, 8f, 1f, Path.Direction.CW) })

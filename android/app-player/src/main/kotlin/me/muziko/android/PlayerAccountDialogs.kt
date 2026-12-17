@@ -254,7 +254,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
     }
 }
 
-private fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
+internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     val th = currentTheme
     var cur: MuzikoClient.SourcesResult? = null
     var editMode = initialEdit
