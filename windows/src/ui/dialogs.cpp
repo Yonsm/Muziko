@@ -3768,7 +3768,13 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       if (st->ed_notes) SetWindowTheme(st->ed_notes, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
       st->lbl_status = mk_static(hwnd, *st, L"", pad, sy, cw, sh, f3, false, true, SS_ENDELLIPSIS);
       st->prog_rc = {pad, py, pad + cw, py + ph};
-      int gap = S(8), w_ign = is_zh() ? S(92) : S(106), w_can = is_zh() ? S(76) : S(80), w_act = is_zh() ? S(96) : S(108), rx = pad + cw - w_act;
+      int gap = S(8), w_ign = is_zh() ? S(92) : S(106), w_can = is_zh() ? S(76) : S(80), w_act = is_zh() ? S(96) : S(108);
+      if (w_ign * 2 + w_can + w_act + gap * 3 > cw) {
+        gap = S(6);
+        int bw = (std::max)(S(56), (cw - gap * 3) / 4);
+        w_ign = w_can = w_act = bw;
+      }
+      int rx = pad + cw - w_act;
       st->btn_ignore = mk_btn(hwnd, tr(L"忽略此版本", L"Ignore"), pad, fy, w_ign, bh, kIdUpdIgnore, f2);
       HWND btn_rel = mk_btn(hwnd, tr(L"查看发布页", L"Release Page"), pad + w_ign + gap, fy, w_ign, bh, kIdUpdRelease, f2);
       if (st->info.release_url.empty()) EnableWindow(btn_rel, FALSE);
