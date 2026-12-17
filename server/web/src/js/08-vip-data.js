@@ -232,7 +232,9 @@
     if (loginBtn) {
       if (url) {
         loginBtn.href = url;
-        loginBtn.textContent = tr('打开官网 ↗', 'Open Site ↗');
+        const sp = loginBtn.querySelector('span');
+        if (sp) sp.textContent = tr('打开官网', 'Open Site');
+        else loginBtn.textContent = tr('打开官网', 'Open Site');
         loginBtn.style.display = '';
       } else {
         loginBtn.removeAttribute('href');
