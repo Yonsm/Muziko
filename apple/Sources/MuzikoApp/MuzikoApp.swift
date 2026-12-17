@@ -101,7 +101,7 @@ private struct MuzikoMainWindowHost: View {
             .environmentObject(state)
             .environmentObject(playerRef)
             .environmentObject(playerRef.timeState)
-            .frame(minWidth: 360, minHeight: 480)
+            .frame(minWidth: 360, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
             .background(state.palette(for: colorScheme).bg.ignoresSafeArea())
             .onAppear { [weak playerRef] in
                 appDelegate.isPlayingProvider = { [weak playerRef] in
@@ -116,7 +116,20 @@ private struct MuzikoMainWindowHost: View {
                 DispatchQueue.main.async {
                     appDelegate.pruneMainMenu()
                     if let w = NSApp.windows.first(where: { $0.styleMask.contains(.titled) && $0.sheetParent == nil }), w.frameAutosaveName.isEmpty {
+                        w.contentMinSize = NSSize(width: 360, height: 480)
                         _ = w.setFrameUsingName("MuzikoMainWindow")
+                        let vis = (w.screen ?? NSScreen.main)?.visibleFrame
+                        var f = w.frame
+                        let clampedW = min(max(360, f.width), vis?.width ?? 4096)
+                        let clampedH = min(max(480, f.height), vis?.height ?? 2160)
+                        if abs(clampedW - f.width) > 0.5 || abs(clampedH - f.height) > 0.5 {
+                            f.size = NSSize(width: clampedW, height: clampedH)
+                            if let vis {
+                                f.origin.x = min(max(vis.minX, f.origin.x), max(vis.minX, vis.maxX - f.width))
+                                f.origin.y = min(max(vis.minY, f.origin.y), max(vis.minY, vis.maxY - f.height))
+                            }
+                            w.setFrame(f, display: false)
+                        }
                         w.setFrameAutosaveName("MuzikoMainWindow")
                     }
                 }
