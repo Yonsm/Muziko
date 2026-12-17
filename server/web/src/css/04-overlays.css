@@ -516,10 +516,8 @@
   .toast.error { background: #dc2626; color: #fff; }
 
   /* 检查更新红点与统一更新弹窗（复用 7 套主题变量与 .btn 体系） */
-  .header-right .btn-more, .brand-mark { position: relative; }
-  #btnMore.has-update-dot::after, .brand-main.has-update-dot .brand-mark::after, .menu-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
-  #btnMore.has-update-dot::after, .brand-main.has-update-dot .brand-mark::after { content: ""; position: absolute; top: 5px; right: 5px; box-shadow: 0 0 0 2px var(--card); pointer-events: none; }
-  .menu-dot { flex-shrink: 0; margin-left: auto; }
+  .brand-mark { position: relative; }
+  .brand-main.has-update-dot .brand-mark::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--card); pointer-events: none; }
   .update-ver-pill.is-latest { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
   #updateModal .modal-box { max-width: 480px; }
   .update-ver-bar, .update-notes { border-radius: 14px; background: var(--bg); border: 1px solid var(--line); }
