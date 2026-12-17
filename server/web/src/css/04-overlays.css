@@ -13,10 +13,10 @@
   }
   .sheet-backdrop.open, .modal-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
   .sheet-backdrop {
-    top: calc(var(--safe-t) + 58px);
-    bottom: calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 12px);
+    top: 0;
+    bottom: 0;
     z-index: 25;
-    padding: 8px 16px 0;
+    padding: calc(var(--safe-t) + 66px) 16px calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 12px);
     background: var(--bg);
   }
   .sheet-backdrop::before { display: none; }
@@ -42,6 +42,7 @@
     transform: translateX(-50%);
     z-index: 2;
   }
+  body.sheet-embedded header { position: fixed; top: 0; left: 0; right: 0; }
   body.sheet-embedded header .header-inner .sheet-seg { display: inline-flex; }
   body.sheet-embedded .brand-sub { display: none; }
   body.sheet-embedded .tab-btn.active { color: var(--text-2); background: transparent; box-shadow: none; }

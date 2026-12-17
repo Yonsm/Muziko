@@ -393,8 +393,9 @@
   function syncOverlayLock() {
     const top = topOverlay();
     const locked = !!top;
+    const sheetOpen = !!$('sheetBackdrop')?.classList.contains('open');
     const embedded = top === $('sheetBackdrop');
-    document.body.classList.toggle('sheet-embedded', embedded);
+    document.body.classList.toggle('sheet-embedded', sheetOpen);
     if (locked !== overlayLocked) {
       overlayLocked = locked;
       if (locked) {
