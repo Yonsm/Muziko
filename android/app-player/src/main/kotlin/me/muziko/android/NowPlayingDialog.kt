@@ -668,7 +668,13 @@ class NowPlayingDialog(
             }
             if (!isShortLandscape) {
                 val coverWrap = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-                coverBox = FrameLayout(ctx).apply { clipToOutline = true }
+                coverBox = FrameLayout(ctx).apply {
+                    clipToOutline = true
+                    if (hasSplitLyrics && !isThreeColLayout) {
+                        isFocusable = true
+                        setOnClickListener { switchPanel(if (activePanel == 1) 2 else 1) }
+                    }
+                }
                 coverImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
                 coverBox.addView(coverImg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 val wideCover = minOf(dp(if (isThreeColLayout) 248 else 264), (dm.heightPixels - dp(390)).coerceAtLeast(dp(140)))
@@ -1099,9 +1105,9 @@ class NowPlayingDialog(
             intArrayOf(t.card, t.bg)
         )
         segWrap.background = roundRect(t.line, dp(20))
-        styleSegBtn(tabNowBtn, isThreeColLayout || (!hasSplitLyrics && activePanel == 0), t)
-        styleSegBtn(tabLyricBtn, isThreeColLayout || (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t)
-        styleSegBtn(tabQueueBtn, isThreeColLayout || activePanel == 1, t)
+        styleSegBtn(tabNowBtn, !hasSplitLyrics && activePanel == 0, t, locked = isThreeColLayout)
+        styleSegBtn(tabLyricBtn, (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t, locked = isThreeColLayout)
+        styleSegBtn(tabQueueBtn, activePanel == 1, t, locked = isThreeColLayout)
 
         closeBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BACK, t.text2, dp(18)))
         closeBtn.background = focusRingBg(t.subtleCircleColor(), dp(20), t.accent)
@@ -1109,7 +1115,7 @@ class NowPlayingDialog(
         queueMoreBtn.background = focusRingBg(t.subtleCircleColor(), dp(20), t.accent)
 
         coverBox.background = ctx.focusableBorderBg(t.cardHover, t.line, dp(22), t.accent)
-        coverBox.foreground = if (!hasSplitLyrics) focusRingBg(Color.TRANSPARENT, dp(22), t.accent) else null
+        coverBox.foreground = if (!isThreeColLayout) focusRingBg(Color.TRANSPARENT, dp(22), t.accent) else null
         lyricEmptyTitle.setTextColor(t.text2)
         lyricEmptySub.setTextColor(t.text3)
 
@@ -1212,9 +1218,9 @@ class NowPlayingDialog(
         }
     }
 
-    private fun styleSegBtn(btn: TextView, active: Boolean, t: MuzikoTheme) {
-        btn.background = focusRingBg(if (active) t.card else Color.TRANSPARENT, dp(16), t.accent)
-        btn.setTextColor(if (active) t.text else t.text2)
+    private fun styleSegBtn(btn: TextView, active: Boolean, t: MuzikoTheme, locked: Boolean = false) {
+        btn.background = focusRingBg(if (active && !locked) t.card else Color.TRANSPARENT, dp(16), t.accent)
+        btn.setTextColor(if (active || locked) t.text else t.text2)
     }
 
     fun refresh() {
@@ -1527,7 +1533,7 @@ class NowPlayingDialog(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_MENU -> { switchPanel(if (activePanel == 0) 1 else 0); return true }
+            KeyEvent.KEYCODE_MENU -> { switchPanel(if (activePanel == 1) 0 else 1); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { engine.togglePlayPause(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { engine.resume(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { engine.pause(); return true }
