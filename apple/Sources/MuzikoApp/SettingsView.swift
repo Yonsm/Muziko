@@ -40,10 +40,12 @@ public struct SettingsView: View {
 
     public init(
         onClose: (() -> Void)? = nil,
-        onPickMusicFolder: (() -> Void)? = nil
+        onPickMusicFolder: (() -> Void)? = nil,
+        initialAboutRows: [[String]] = []
     ) {
         self.onClose = onClose
         self.onPickMusicFolder = onPickMusicFolder
+        _aboutRows = State(initialValue: initialAboutRows)
     }
 
     private var pal: WebPalette { state.palette(for: colorScheme) }
@@ -70,7 +72,7 @@ public struct SettingsView: View {
                     .zIndex(10)
             }
 
-            ScrollView(.vertical, showsIndicators: false) {
+            MuzikoAutoScroll {
                 VStack(alignment: .leading, spacing: 16) {
                     appSettingsSection
                     if !aboutRows.isEmpty {
@@ -97,8 +99,10 @@ public struct SettingsView: View {
                     }
             }
         )
-        #endif
         .muzikoModalCard(pal: pal, state: state, fillHeight: true)
+        #else
+        .muzikoModalCard(pal: pal, state: state, fillHeight: false)
+        #endif
         .onAppear {
             state.activeTheme.applySystemAppearance()
             reloadAbout()
@@ -923,7 +927,12 @@ struct SourcesManageSheet: View {
                         }
                     }
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            #if os(macOS)
+            .frame(maxWidth: .infinity, minHeight: 430, maxHeight: 430, alignment: .top)
+            #else
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            #endif
             HStack(spacing: 8) {
                 MuzikoBtn(tr("天书", "Tianshu"), pal: pal, variant: .secondary, size: .sm) {
                     if editMode && jsonText != lastSyncedJSON { runOp(copyAfter: true) }
@@ -946,7 +955,11 @@ struct SourcesManageSheet: View {
             }
         }
         .padding(18)
+        #if os(macOS)
+        .muzikoModalCard(pal: pal, state: state, fillHeight: false)
+        #else
         .muzikoModalCard(pal: pal, state: state, fillHeight: true)
+        #endif
         .interactiveDismissDisabled(isSaving)
         .onValueChange(of: isSaving) { onBusyChange?($0) }
         .onAppear(perform: load)
@@ -1087,34 +1100,22 @@ struct DataTransferSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            #if os(macOS)
-            MuzikoSegmentBar(items: [
+        MuzikoTabbedDialog(
+            tabs: [
                 (tr("扫码", "Scan"), tab == .qr, { switchTab(.qr) }),
                 (tr("天书", "Tianshu"), tab == .text, { switchTab(.text) })
-            ], pal: pal)
-            .padding(.horizontal, 22)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
-            #else
-            MuzikoModalHeader(pal: pal, onClose: onClose) {
-                MuzikoSegmentBar(items: [
-                    (tr("扫码", "Scan"), tab == .qr, { switchTab(.qr) }),
-                    (tr("天书", "Tianshu"), tab == .text, { switchTab(.text) })
-                ], pal: pal)
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
-            #endif
-
+            ],
+            fallbackTitle: Self.windowTitle(for: kind),
+            pal: pal,
+            state: state,
+            onClose: onClose
+        ) {
             if tab == .text {
                 textBody
             } else {
                 qrBody
             }
         }
-        .muzikoModalCard(pal: pal, state: state, fillHeight: true)
         .onAppear {
             if tab == .qr { startQR() }
         }
@@ -1196,20 +1197,17 @@ struct DataTransferSheet: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 8) {
-                #if os(iOS)
                 if let url = URL(string: localUrl), !localUrl.isEmpty {
                     MuzikoBtn(tr("打开迁移页", "Open Transfer Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") {
+                        #if os(iOS)
                         safariItem = IdentifiableURL(url: url)
-                    }
-                }
-                #elseif os(macOS)
-                if let url = URL(string: localUrl), !localUrl.isEmpty {
-                    MuzikoBtn(tr("打开迁移页", "Open Transfer Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") {
+                        #elseif os(macOS)
                         NSWorkspace.shared.open(url)
+                        #endif
                     }
                 }
-                #endif
             }
+            .frame(minHeight: MuzikoBtnSize.md.height)
             .padding(.top, 2)
         }
         .padding(.horizontal, 22)
@@ -1234,19 +1232,19 @@ struct MuzikoQRStageView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(Color.white)
-                        .frame(width: 288, height: 288)
+                        .frame(width: 264, height: 264)
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
                     if let data = imageData, !data.isEmpty {
                         #if os(macOS)
                         if let img = NSImage(data: data) {
                             Image(nsImage: img).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: 264, height: 264)
+                                .frame(width: 240, height: 240)
                                 .opacity(refreshing ? 0.35 : 1)
                         }
                         #else
                         if let img = UIImage(data: data) {
                             Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: 264, height: 264)
+                                .frame(width: 240, height: 240)
                                 .opacity(refreshing ? 0.35 : 1)
                         }
                         #endif
@@ -1256,7 +1254,7 @@ struct MuzikoQRStageView: View {
                 }
                 .fixedSize()
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.top, 4)
                 .contentShape(Rectangle())
                 .onTapGesture { onRefresh() }
                 #if os(macOS)
@@ -1280,6 +1278,7 @@ struct MuzikoQRStageView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(pal.text2)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

@@ -162,9 +162,6 @@ struct AppleVIPAuthSheet: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
 
     let meta: SourceMeta
     var onBack: (() -> Void)? = nil
@@ -237,7 +234,7 @@ struct AppleVIPAuthSheet: View {
                 if Task.isCancelled || mode != .qr { return }
                 qrImageData = started.imageData; qrRefreshing = false
                 if isRefresh { state.showToast(tr("二维码已刷新", "QR refreshed")) }
-                qrStatusText = tr("等待扫码…", "Waiting for scan…")
+                qrStatusText = tr("使用 \(meta.name) App 扫码并确认登录", "Scan with the \(meta.name) app and confirm")
                 while !Task.isCancelled && mode == .qr {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     if Task.isCancelled || mode != .qr { return }
@@ -262,31 +259,30 @@ struct AppleVIPAuthSheet: View {
 
     var body: some View {
         let tabs = authTabs
-        let segBar = MuzikoSegmentBar(items: tabs.map { t in (t.title, mode == t.target, { switchMode(t.target) }) }, pal: pal)
-        VStack(spacing: 0) {
-            #if os(iOS)
-            MuzikoModalHeader(pal: pal, onBack: { stopQrPoll(); finishAction() }, onClose: { stopQrPoll(); onClose() }) {
-                if tabs.count > 1 { segBar } else {
-                    Text(meta.name).font(.system(size: 17, weight: .bold)).foregroundStyle(pal.text).lineLimit(1).frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, horizontalSizeClass == .compact ? 16 : 22)
-            .padding(.top, 18).padding(.bottom, 12)
-            #else
-            if tabs.count > 1 {
-                segBar.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 12)
-            }
-            #endif
-
+        let topPad: CGFloat = tabs.count > 1 ? 0 : 16
+        MuzikoTabbedDialog(
+            tabs: tabs.map { t in (t.title, mode == t.target, { switchMode(t.target) }) },
+            fallbackTitle: meta.name,
+            pal: pal,
+            state: state,
+            onBack: { stopQrPoll(); finishAction() },
+            onClose: { stopQrPoll(); onClose() }
+        ) {
             switch mode {
             case .qr:
                 VStack(spacing: 12) {
-                    Text(tr("请使用 \(meta.name) 相关 App 扫描下方二维码并确认登录", "Scan the QR code with the \(meta.name) app and confirm"))
-                        .font(.system(size: 13)).foregroundStyle(pal.text2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                     MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, pal: pal) { startQrLogin() }
                     Spacer(minLength: 4)
+                    HStack(spacing: 8) {
+                        MuzikoBtn(tr("刷新二维码", "Refresh QR"), pal: pal, variant: .secondary, size: .md, icon: "arrow.clockwise", loading: qrRefreshing) {
+                            startQrLogin()
+                        }
+                        .disabled(qrRefreshing)
+                    }
+                    .frame(minHeight: MuzikoBtnSize.md.height)
+                    .padding(.top, 2)
                 }
-                .padding(.horizontal, 22).padding(.top, tabs.count > 1 ? 0 : 16).padding(.bottom, 18)
+                .padding(.horizontal, 22).padding(.top, topPad).padding(.bottom, 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             #if os(iOS)
             case .web:
@@ -322,7 +318,7 @@ struct AppleVIPAuthSheet: View {
                     if !meta.manualHint.isEmpty {
                         Text(meta.manualHint).font(.system(size: 12.5)).foregroundStyle(pal.text2).fixedSize(horizontal: false, vertical: true)
                     }
-                    MuzikoTextEditorCard(text: $cookieInput, placeholder: tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"), pal: pal, focused: $isCookieFocused)
+                    MuzikoTextEditorCard(text: $cookieInput, placeholder: tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"), pal: pal, minHeight: 120, focused: $isCookieFocused)
                     HStack(alignment: .center, spacing: 8) {
                         if let url = URL(string: meta.loginUrl), !meta.loginUrl.isEmpty {
                             MuzikoBtn(tr("打开\(meta.name) ↗", "Open \(meta.name) ↗"), pal: pal, variant: .secondary, size: .md) { openURL(url) }
@@ -338,13 +334,12 @@ struct AppleVIPAuthSheet: View {
                                 if ok { finishAction() }
                             }
                         }.disabled(isSaving || cookieInput.isEmpty)
-                    }.padding(.top, 4)
+                    }.padding(.top, 2)
                 }
-                .padding(.horizontal, 22).padding(.top, tabs.count > 1 ? 0 : 16).padding(.bottom, 16)
+                .padding(.horizontal, 22).padding(.top, topPad).padding(.bottom, 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .muzikoModalCard(pal: pal, state: state, fillHeight: true)
         .onValueChange(of: isSaving) { onBusyChange?($0) }
         .onValueChange(of: state.vips) { updated in
             if mode == .manual, cookieInput.isEmpty,

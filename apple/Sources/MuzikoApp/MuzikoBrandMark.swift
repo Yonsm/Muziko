@@ -541,6 +541,7 @@ public extension MuzikoModalHeader where Center == EmptyView, Trailing == EmptyV
 public struct MuzikoSegmentBar: View {
     public let items: [(title: String, isActive: Bool, action: () -> Void)]
     public let pal: WebPalette
+    @Environment(\.isEnabled) private var isEnabled
     #if os(macOS)
     @State private var hoveredIdx: Int? = nil
     #endif
@@ -554,7 +555,7 @@ public struct MuzikoSegmentBar: View {
         HStack(spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
                 #if os(macOS)
-                let isHovered = (!item.isActive && hoveredIdx == idx)
+                let isHovered = (isEnabled && !item.isActive && hoveredIdx == idx)
                 let fg = (item.isActive || isHovered) ? pal.text : pal.text2
                 let bg = item.isActive ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear)
                 #else
@@ -581,6 +582,7 @@ public struct MuzikoSegmentBar: View {
         }
         .padding(3)
         .background(pal.line, in: Capsule())
+        .opacity(isEnabled ? 1.0 : 0.72)
         .transaction { $0.animation = nil }
     }
 }
@@ -1005,6 +1007,48 @@ extension View {
     }
 }
 
+/// 跨 Apple 端统一二级分段对话框外壳（macOS 居中分段胶囊 + 等高内容区，iOS 顶栏返回/关闭 + 全高内容区）
+struct MuzikoTabbedDialog<Content: View>: View {
+    let tabs: [(title: String, isActive: Bool, action: () -> Void)]
+    let fallbackTitle: String
+    let pal: WebPalette
+    let state: AppState
+    var tabHeight: CGFloat = 388
+    var onBack: (() -> Void)? = nil
+    let onClose: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            #if os(iOS)
+            MuzikoModalHeader(pal: pal, onBack: onBack, onClose: onClose) {
+                if tabs.count > 1 {
+                    MuzikoSegmentBar(items: tabs, pal: pal)
+                } else {
+                    Text(fallbackTitle).font(.system(size: 17, weight: .bold)).foregroundStyle(pal.text).lineLimit(1).frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
+            #else
+            if tabs.count > 1 {
+                MuzikoSegmentBar(items: tabs, pal: pal)
+                    .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 12)
+            }
+            #endif
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                #if os(macOS)
+                .frame(height: tabHeight)
+                #endif
+        }
+        #if os(macOS)
+        .muzikoModalCard(pal: pal, state: state, fillHeight: false)
+        #else
+        .muzikoModalCard(pal: pal, state: state, fillHeight: true)
+        #endif
+    }
+}
+
 private struct MuzikoToastPillView: View {
     let text: String
     let isError: Bool
@@ -1037,6 +1081,7 @@ private func clampWindowOrigin(centerOf rect: NSRect, size: NSSize, in screen: N
 
 private final class MacDialogWindow: NSWindow {
     var isBusy = false
+    override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { if isBusy { NSSound.beep() } else { close() } }
 }
 
@@ -1082,25 +1127,30 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         }
     }
 
-    func present<V: View>(id: String, title: String, width: CGFloat, height: CGFloat? = nil, @ViewBuilder content: (MacDialogHandle) -> V) {
+    func present<V: View>(id: String, title: String, width: CGFloat, @ViewBuilder content: (MacDialogHandle) -> V) {
         if let existing = windows[id], existing.isVisible {
             let target = stack.last ?? existing
             if target !== existing { NSSound.beep() }
             target.makeKeyAndOrderFront(nil)
             return
         }
-        let parent = stack.last ?? NSApp.keyWindow ?? NSApp.mainWindow
-        let mainH = (NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.sheetParent == nil })?.contentLayoutRect.height ?? 720
-        let maxH = max(160, mainH - 48)
-        let win = MacDialogWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: min(height ?? 360, maxH)), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let appMain = NSApp.windows.first { !($0 is MacDialogWindow) && $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil } ?? NSApp.mainWindow
+        let parent = stack.last ?? NSApp.keyWindow ?? appMain
+        let mainH = appMain?.contentLayoutRect.height ?? 720
+        let maxH = max(200, mainH - 28)
+        let win = MacDialogWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: min(360, maxH)), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         win.title = title; win.isReleasedWhenClosed = false; win.delegate = self
         win.standardWindowButton(.miniaturizeButton)?.isHidden = true
         win.standardWindowButton(.zoomButton)?.isHidden = true
-        win.appearance = parent?.appearance ?? NSApp.mainWindow?.appearance
-        if let bg = parent?.backgroundColor ?? NSApp.mainWindow?.backgroundColor { win.backgroundColor = bg }
+        win.appearance = parent?.appearance ?? appMain?.appearance
+        if let bg = parent?.backgroundColor ?? appMain?.backgroundColor { win.backgroundColor = bg }
         let bodyView = content(MacDialogHandle(window: win))
-        let targetH: CGFloat = height.map { min($0, maxH) } ?? min(maxH, max(120, ceil(NSHostingController(rootView: bodyView.frame(width: width)).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)))
-        let hc = NSHostingController(rootView: bodyView.frame(width: width, height: targetH))
+        let measured = ceil(NSHostingController(rootView: bodyView.frame(width: width)).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        let targetH = min(maxH, max(120, measured))
+        let root: AnyView = measured > maxH
+            ? AnyView(ScrollView(.vertical, showsIndicators: false) { bodyView }.frame(width: width, height: targetH))
+            : AnyView(bodyView.frame(width: width, height: targetH))
+        let hc = NSHostingController(rootView: root)
         if #available(macOS 13.0, *) { hc.sizingOptions = [] }
         win.contentViewController = hc
         win.setContentSize(NSSize(width: width, height: targetH))
@@ -1134,51 +1184,38 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
 
 @MainActor
 enum MacDialogRouter {
-    private static let qrDialogHeight: CGFloat = 524
+    private static func show<V: View>(_ id: String, _ title: String, w: CGFloat, state: AppState, @ViewBuilder _ body: (MacDialogHandle) -> V) {
+        MacDialogHost.shared.present(id: id, title: title, width: w) { body($0).environmentObject(state) }
+    }
     static func presentSettings(state: AppState, player: PlaybackManager, onPickMusicFolder: @escaping () -> Void) {
-        MacDialogHost.shared.present(id: "settings", title: tr("偏好设置", "Settings"), width: 600, height: 760) { _ in
-            SettingsView(onPickMusicFolder: onPickMusicFolder).environmentObject(state).environmentObject(player)
-        }
+        let initialAbout = state.features.isRemote ? [] : ((try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? [])
+        show("settings", tr("偏好设置", "Settings"), w: 600, state: state) { _ in SettingsView(onPickMusicFolder: onPickMusicFolder, initialAboutRows: initialAbout).environmentObject(player) }
     }
     static func presentVIP(state: AppState, player: PlaybackManager) {
-        MacDialogHost.shared.present(id: "vip", title: tr("平台账号", "Accounts"), width: 500) { h in
-            AppleVIPSheet(onClose: { h.close() }).environmentObject(state).environmentObject(player)
-        }
+        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(onClose: h.close).environmentObject(player) }
     }
     static func presentVIPAuth(meta: SourceMeta, initialMode: AppleVIPAuthSheet.Mode, state: AppState) {
-        MacDialogHost.shared.present(id: "vip_auth_\(meta.id)", title: meta.name, width: 500, height: qrDialogHeight) { h in
-            AppleVIPAuthSheet(meta: meta, initialMode: initialMode, onBusyChange: { h.setBusy($0) }, onClose: { h.close() }).environmentObject(state)
-        }
+        show("vip_auth_\(meta.id)", meta.name, w: 500, state: state) { h in AppleVIPAuthSheet(meta: meta, initialMode: initialMode, onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentAddToPlaylist(track: TrackItem?, pal: WebPalette, state: AppState, onCreated: ((PlaylistInfo) -> Void)? = nil) {
-        MacDialogHost.shared.present(id: track == nil ? "new_playlist" : "add_playlist", title: track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), width: 420) { h in
-            AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: { h.close() }).environmentObject(state)
-        }
+        show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: h.close) }
     }
     static func presentTrackInfo(track: TrackItem, pal: WebPalette, state: AppState, player: PlaybackManager) {
-        MacDialogHost.shared.present(id: "track_info", title: tr("曲目详情", "Track Info"), width: 500) { h in
-            TrackInfoSheet(pal: pal, track: track, playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "", isProxied: player.currentTrack?.key == track.key && player.isProxied, quality: player.currentTrack?.key == track.key ? player.audioQuality : nil, onCopy: { state.showToast(tr("已复制", "Copied")) }, onClose: { h.close() }).environmentObject(state)
+        show("track_info", tr("曲目详情", "Track Info"), w: 500, state: state) { h in
+            TrackInfoSheet(pal: pal, track: track, playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "", isProxied: player.currentTrack?.key == track.key && player.isProxied, quality: player.currentTrack?.key == track.key ? player.audioQuality : nil, onCopy: { state.showToast(tr("已复制", "Copied")) }, onClose: h.close)
         }
     }
     static func presentSwitchCore(state: AppState) {
-        MacDialogHost.shared.present(id: "switch_core", title: tr("切换核心服务", "Switch Core Service"), width: 460) { h in
-            SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onBusyChange: { h.setBusy($0) }, onSuccess: { h.close() }, onClose: { h.close() }).environmentObject(state)
-        }
+        show("switch_core", tr("切换核心服务", "Switch Core Service"), w: 460, state: state) { h in SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onBusyChange: h.setBusy, onSuccess: h.close, onClose: h.close) }
     }
     static func presentSources(state: AppState) {
-        MacDialogHost.shared.present(id: "sources", title: tr("动态音源", "Sources"), width: 580, height: 560) { h in
-            SourcesManageSheet(onBusyChange: { h.setBusy($0) }, onClose: { h.close() }).environmentObject(state)
-        }
+        show("sources", tr("动态音源", "Sources"), w: 580, state: state) { h in SourcesManageSheet(onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentTransfer(kind: String, state: AppState) {
-        MacDialogHost.shared.present(id: "transfer_" + kind, title: DataTransferSheet.windowTitle(for: kind), width: 500, height: qrDialogHeight) { h in
-            DataTransferSheet(kind: kind, initialTab: .qr, onClose: { h.close() }).environmentObject(state)
-        }
+        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, onClose: h.close) }
     }
     static func presentUpdate(result: UpdateCheckResult, state: AppState) {
-        MacDialogHost.shared.present(id: "update", title: tr("发现新版本", "Update Available"), width: 520) { h in
-            UpdateSheet(result: result, onClose: { h.close() }).environmentObject(state)
-        }
+        show("update", tr("发现新版本", "Update Available"), w: 520, state: state) { h in UpdateSheet(result: result, onClose: h.close) }
     }
 }
 
