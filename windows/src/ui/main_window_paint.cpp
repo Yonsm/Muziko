@@ -95,12 +95,12 @@ std::wstring fmt_count_label(const char* zh, const char* en, size_t n) {
 
 D2D1_RECT_F MainWindow::np_queue_card_rect(float w, float dock_top) const {
   if (w >= 1000.0f) {
-    float col_w = (w - 36.0f - 28.0f) / 3.0f;
-    return {18.0f + col_w * 2.0f + 28.0f, kTopBarH + 8.0f, w - 18.0f, dock_top - 10.0f};
+    float col_w = (w - 28.0f - 28.0f) / 3.0f;
+    return {14.0f + col_w * 2.0f + 28.0f, kTopBarH + 8.0f, w - 14.0f, dock_top - 10.0f};
   }
   if (w >= 720.0f) {
-    float left_w = std::clamp((w - 36.0f) * 0.44f, 300.0f, 380.0f);
-    return {18.0f + left_w + 14.0f, kTopBarH + 8.0f, w - 18.0f, dock_top - 10.0f};
+    float left_w = std::clamp((w - 28.0f) * 0.44f, 300.0f, 380.0f);
+    return {14.0f + left_w + 14.0f, kTopBarH + 8.0f, w - 14.0f, dock_top - 10.0f};
   }
   return {18.0f, kTopBarH + 6.0f, w - 18.0f, dock_top - 10.0f};
 }
@@ -128,8 +128,8 @@ bool MainWindow::ensure_paint_resources() {
       {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, false},
       {&search_hist_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
       {&search_bar_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, true},
-      {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 18.5f, false, true, false},
-      {&np_sub_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, false},
+      {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 18.5f, true, true, false},
+      {&np_sub_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, true, true, false},
       {&np_tag_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 11.0f, true, true, false},
       {&sub_brand_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
       {&menu_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
@@ -732,12 +732,13 @@ void MainWindow::on_paint() {
 
   // 主体内容：全窗沉浸播放页（3/2/1 列自适应）或虚拟化曲目列表（底部常驻 Dock）
   if (np_cover_visible()) {
-    D2D1_RECT_F rc{18.0f, kTopBarH + 8.0f, w - 18.0f, dock_.bounds().top - 10.0f};
+    bool three_col = np_is_three_col();
+    bool is_wide = (w >= 720.0f);
+    float outer_x = (three_col || is_wide) ? 14.0f : 18.0f;
+    D2D1_RECT_F rc{outer_x, kTopBarH + 8.0f, w - outer_x, dock_.bounds().top - 10.0f};
     float rc_w = rc.right - rc.left;
     const TrackItem* cur_tr = player_.current_track();
     bool is_live = cur_tr && cur_tr->kind == "radio";
-    bool three_col = np_is_three_col();
-    bool is_wide = (w >= 720.0f);
     DockOverflow ov = dock_.overflow();
 
     auto draw_rounded_cover = [&](D2D1_RECT_F cov_rc) {
@@ -775,7 +776,7 @@ void MainWindow::on_paint() {
     bool can_dl = cur_tr && summary_.can_write_library() && cur_tr->is_downloadable();
     bool can_del = !can_dl && cur_tr && summary_.can_write_library() && cur_tr->kind == "library" && !cur_tr->local_file().empty();
     std::vector<DeckBtnSpec> row1, overflow_btns;
-    if (ov.fav_hidden) {
+    {
       bool fav = cur_tr && (is_live ? user_store_.is_radio_subscribed(cur_tr->canonical_key(), cur_tr->url)
                                     : user_store_.is_favorite(cur_tr->canonical_key()));
       row1.push_back({NpActionKind::Fav, fav ? IconKind::HeartFill : IconKind::Heart, tr(L"收藏", L"Fav"), fav, !cur_tr, false});
@@ -861,10 +862,20 @@ void MainWindow::on_paint() {
       }
       float cur_y = top_y + 52.0f;
       if (!cached_tags_.empty()) {
-        float tx = col_l;
+        float avail_w = col_r - col_l, total_w = 0.0f;
+        size_t fit_n = 0;
         for (const auto& [tag, cached_tw] : cached_tags_) {
+          float gap = fit_n > 0 ? 6.0f : 0.0f;
           float tw = cached_tw;
-          if (tx + tw > col_r) { tw = col_r - tx; if (tw < 28.0f) break; }
+          if (total_w + gap + tw > avail_w) { tw = avail_w - total_w - gap; if (tw < 28.0f) break; }
+          total_w += gap + tw;
+          ++fit_n;
+        }
+        float tx = col_l + std::max(0.0f, (avail_w - total_w) * 0.5f);
+        for (size_t i = 0; i < fit_n; ++i) {
+          const auto& [tag, cached_tw] = cached_tags_[i];
+          float tw = std::min(cached_tw, col_r - tx);
+          if (tw < 28.0f) break;
           draw_pill(dc, brush, np_tag_fmt_.Get(), {tx, cur_y, tx + tw, cur_y + 21.0f}, 7.0f, tag, theme_.card, theme_.text_secondary, &theme_.border, 0.75f);
           tx += tw + 6.0f;
         }
@@ -938,12 +949,9 @@ void MainWindow::on_paint() {
         card_rr(dc, brush, box_rc, 18.0f, theme_.card, theme_.border, 1.0f);
         brush->SetColor(theme_.text_secondary);
         dock_.icons().draw(dc, brush, box_rc, ik, 22.0f, 1.75f);
-        auto draw_ctr = [&](IDWriteTextFormat* f, D2D1_RECT_F r, const std::wstring& s, D2D1_COLOR_F c) {
-          f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); draw_txt(dc, brush, f, r, s, c); f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-        };
-        draw_ctr(np_title_fmt_.Get(), {area.left + 16.0f, cy + 12.0f, area.right - 16.0f, cy + 38.0f}, etitle, theme_.text_secondary);
+        draw_txt(dc, brush, np_title_fmt_.Get(), {area.left + 16.0f, cy + 12.0f, area.right - 16.0f, cy + 38.0f}, etitle, theme_.text_secondary);
         D2D1_COLOR_F sub_c = theme_.text_secondary; sub_c.a *= 0.8f;
-        draw_ctr(np_sub_fmt_.Get(), {area.left + 20.0f, cy + 40.0f, area.right - 20.0f, cy + 64.0f}, esub, sub_c);
+        draw_txt(dc, brush, np_sub_fmt_.Get(), {area.left + 20.0f, cy + 40.0f, area.right - 20.0f, cy + 64.0f}, esub, sub_c);
       } else {
         auto align = centered ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_LEADING;
         lrc_fmt_->SetTextAlignment(align);
@@ -1332,6 +1340,11 @@ void MainWindow::on_lbutton_up() {
       if (real_to >= 0 && real_from != real_to && player_.move_queue_item(real_from, real_to)) {
         queue_sort_mode_.clear(); rebuild_queue_list(false);
       }
+    }
+    POINT pt{};
+    if (GetCursorPos(&pt) && ScreenToClient(hwnd_, &pt)) {
+      float scale = 96.0f / d2d_.dpi();
+      list_.on_mouse_move(static_cast<float>(pt.x) * scale, static_cast<float>(pt.y) * scale);
     }
     invalidate(false);
   } else if (int real_idx = queue_real_index(from_disp); real_idx >= 0) {

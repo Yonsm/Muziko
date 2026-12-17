@@ -119,23 +119,23 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
     rx -= (rw + (L.is_narrow ? 2.0f : 3.0f));
     return r;
   };
-  // 与 macOS ShellDockView 一致：fav? | mode? | prev | play | next | speed? | sleep? | lrc? | queue | mute? + vol?
+  // 统一 Dock 按钮顺序：lrc? | queue | prev | play | next | fav? | loop? | speed? | sleep? | mute? | vol?
   if (!L.ov.vol_slider_hidden) {
     L.vol_rc = {rx - 64.0f, cy - 10.0f, rx, cy + 10.0f};
     rx -= 68.0f;
   }
   if (!L.ov.vol_mute_hidden) L.mute_rc = take(28.0f);
-  L.queue_rc = take(bw);
-  if (!L.compact) L.lrc_rc = take(bw);
   if (!L.ov.sleep_hidden) L.sleep_rc = take(bw);
   if (!L.ov.speed_hidden) L.speed_rc = take(42.0f);
+  if (!L.ov.loop_hidden) L.mode_rc = take(bw);
+  if (!L.ov.fav_hidden) L.fav_rc = take(bw);
   L.next_rc = take(bw);
   L.pw = L.is_narrow ? 34.0f : 38.0f;
   L.play_rc = {rx - L.pw, cy - L.pw * 0.5f, rx, cy + L.pw * 0.5f};
   rx -= (L.pw + (L.is_narrow ? 2.0f : 3.0f));
   L.prev_rc = take(bw);
-  if (!L.ov.loop_hidden) L.mode_rc = take(bw);
-  if (!L.ov.fav_hidden) L.fav_rc = take(bw);
+  L.queue_rc = take(bw);
+  if (!L.compact) L.lrc_rc = take(bw);
   L.info_right = rx - 4.0f;
   return L;
 }

@@ -957,7 +957,7 @@ template <typename StateT, typename PreTranslateFn>
   requires std::invocable<PreTranslateFn, HWND, const MSG&>
 bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const std::wstring& title,
                       int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st,
-                      PreTranslateFn&& pre_translate, bool focus_owner_on_exit = false, DWORD ex_style = 0) {
+                      PreTranslateFn&& pre_translate, bool focus_owner_on_exit = false, DWORD ex_style = 0, bool fill_owner_h = false) {
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc);
   if (!GetClassInfoExW(hinst, cls_name, &wc)) {
@@ -974,6 +974,25 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
     RegisterClassExW(&wc);
   }
   st->dpi = owner ? GetDpiForWindow(owner) : 96;
+  if (st->dpi == 0) st->dpi = 96;
+  int lim_w = 0, lim_h = 0;
+  if (owner && IsWindow(owner)) {
+    RECT orc{};
+    if (GetClientRect(owner, &orc)) {
+      lim_w = MulDiv(orc.right - orc.left, 96, static_cast<int>(st->dpi)) - 24;
+      lim_h = MulDiv(orc.bottom - orc.top, 96, static_cast<int>(st->dpi)) - 48;
+    }
+  }
+  RECT work = monitor_work_rect(owner);
+  int wa_w = MulDiv(work.right - work.left, 96, static_cast<int>(st->dpi)) - 24;
+  int wa_h = MulDiv(work.bottom - work.top, 96, static_cast<int>(st->dpi)) - 80;
+  if (wa_w > 0) lim_w = (lim_w > 0) ? (std::min)(lim_w, wa_w) : wa_w;
+  if (wa_h > 0) lim_h = (lim_h > 0) ? (std::min)(lim_h, wa_h) : wa_h;
+  if (lim_w > 0) dip_w = (std::min)(dip_w, (std::max)(320, lim_w));
+  if (lim_h > 0) {
+    int max_h = (std::max)(240, lim_h);
+    dip_h = fill_owner_h ? max_h : (std::min)(dip_h, max_h);
+  }
   DWORD clean_style = (style & ~(WS_POPUP | WS_VSCROLL | WS_VISIBLE)) | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
   DWORD clean_ex = ex_style;
   RECT wr{0, 0, scale_px(dip_w, st->dpi), scale_px(dip_h, st->dpi)};
@@ -1004,8 +1023,8 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
 
 template <typename StateT>
 bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const std::wstring& title,
-                      int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st, DWORD ex_style = 0) {
-  return run_modal_dialog(owner, cls_name, proc, title, dip_w, dip_h, style, st, [](HWND, const MSG&) { return false; }, false, ex_style);
+                      int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st, DWORD ex_style = 0, bool fill_owner_h = false) {
+  return run_modal_dialog(owner, cls_name, proc, title, dip_w, dip_h, style, st, [](HWND, const MSG&) { return false; }, false, ex_style, fill_owner_h);
 }
 
 template <typename DialogT, typename ConfigureFn>
@@ -2412,7 +2431,7 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
     MoveWindow(st->lbl_qr_hint, pad, y, cw - pad * 2, S(22), FALSE);
     set_text_redraw(st->lbl_qr_hint, hint.c_str(), FALSE);
     int avail_h = ch - S(18) - (y + S(28)) - S(42);
-    int qr_sz = std::clamp(avail_h, S(180), S(252));
+    int qr_sz = std::clamp(avail_h, S(140), S(252));
     int qr_x = (cw - qr_sz) / 2, qr_y = y + S(28);
     st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
     MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + S(10), cw - pad * 2, S(34), FALSE);
@@ -2928,7 +2947,7 @@ struct TransferDialogState : DialogBase {
   TransferStartResult pending_start;
   TransferPollResult pending_poll;
   TransferImportResult pending_import;
-  bool qr_failed = false, text_failed = false, is_refresh = false, has_lan = true, copying = false, importing = false;
+  bool qr_failed = false, qr_loading = false, text_failed = false, is_refresh = false, has_lan = true, copying = false, importing = false;
   int tab = 0;
   RECT tab_seg_rc{};
   HWND btn_tab_qr = nullptr, btn_tab_text = nullptr, hwnd_qr_hint = nullptr, hwnd_qr_status = nullptr, btn_open_url = nullptr;
@@ -2940,15 +2959,15 @@ struct TransferDialogState : DialogBase {
   std::atomic<int> gen{0};
   std::mutex mu;
   bool is_danger_static(HWND c) const override { return (c == hwnd_qr_status && qr_failed) || (c == hwnd_text_status && text_failed); }
-  void on_destroy(HWND hwnd) override { ++gen; KillTimer(hwnd, kTimerTfPoll); polling.store(false); session_id.clear(); qr.release(); }
+  void on_destroy(HWND hwnd) override { ++gen; KillTimer(hwnd, kTimerTfPoll); polling.store(false); qr_loading = false; session_id.clear(); qr.release(); }
 };
 
 void stop_transfer_session(HWND hwnd, const std::shared_ptr<TransferDialogState>& st) {
-  ++st->gen; KillTimer(hwnd, kTimerTfPoll); st->polling.store(false); st->session_id.clear();
+  ++st->gen; KillTimer(hwnd, kTimerTfPoll); st->polling.store(false); st->qr_loading = false; st->session_id.clear();
 }
 
 void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st, bool refresh = false) {
-  stop_transfer_session(hwnd, st); st->qr_failed = false; st->is_refresh = refresh;
+  stop_transfer_session(hwnd, st); st->qr_failed = false; st->qr_loading = true; st->is_refresh = refresh;
   set_text_redraw(st->hwnd_qr_status, refresh ? tr(L"正在刷新二维码…", L"Refreshing QR code…") : tr(L"正在准备…", L"Preparing…"));
   int my_gen = ++st->gen;
   std::thread([hwnd, st, kind = st->kind, my_gen]() {
@@ -2987,11 +3006,12 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       st->tab_seg_rc = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
       st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), seg_x + pad_x, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabQr, font);
       st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), seg_x + pad_x + tab_w + tab_gap, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabText, font);
-      int qr_sz = S(276), qr_x = (cw - qr_sz) / 2, qr_y = content_top + S(30);
+      int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(120) : S(160);
+      int qr_y = content_top + S(30);
+      int qr_sz = std::clamp(by - S(42) - qr_y, S(140), S(276)), qr_x = (cw - qr_sz) / 2;
       st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       st->hwnd_qr_hint = mk_static(hwnd, *st, tr(L"其他设备扫码导出或导入数据（点击二维码刷新）", L"Scan from another device to transfer (click QR to refresh)"), pad, content_top, cw - pad * 2, S(22), font, false, true, SS_CENTER);
       st->hwnd_qr_status = mk_static(hwnd, *st, tr(L"正在准备…", L"Preparing…"), pad, qr_y + qr_sz + S(10), cw - pad * 2, S(22), font, false, true, SS_CENTER);
-      int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(120) : S(160);
       st->btn_open_url = mk_btn(hwnd, tr(L"打开迁移页 ↗", L"Open Transfer Page ↗"), (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl, font);
       const wchar_t* thint = (st->kind == "vip") ? tr(L"复制平台账号天书，或粘贴导入（含凭据，请勿泄露）", L"Copy account Tianshu, or paste to import (contains credentials)")
                            : (st->kind == "sources" ? tr(L"复制动态音源天书，或粘贴天书 / JSON / 链接导入", L"Copy sources Tianshu, or paste Tianshu / JSON / URL")
@@ -3013,10 +3033,11 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       if (st->tab == 0 && st->has_lan) st->qr.paint(bp.dc(), st->dpi, st->tg);
       return 0;
     }
-    case WM_SETCURSOR: if (st->tab == 0 && st->has_lan && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; } break;
-    case WM_LBUTTONUP: if (st->tab == 0 && st->has_lan && st->qr.hit_lp(lp)) { start_transfer_qr(hwnd, st, true); return 0; } break;
+    case WM_SETCURSOR: if (st->tab == 0 && st->has_lan && !st->qr_loading && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; } break;
+    case WM_LBUTTONUP: if (st->tab == 0 && st->has_lan && !st->qr_loading && st->qr.hit_lp(lp)) { start_transfer_qr(hwnd, st, true); return 0; } break;
     case kMsgTfQrLoaded: {
       if (static_cast<int>(wp) != st->gen.load()) return 0;
+      st->qr_loading = false;
       TransferStartResult sr; std::vector<uint8_t> png; std::string err;
       { std::lock_guard<std::mutex> lk(st->mu); sr = std::move(st->pending_start); png = std::move(st->pending_png); err = st->pending_err; }
       if (!lp || sr.id.empty()) { st->qr_failed = true; st->open_url.clear(); ShowWindow(st->btn_open_url, SW_HIDE); set_text_redraw(st->hwnd_qr_status, utf8_to_wide(err).c_str()); return 0; }
@@ -3730,7 +3751,7 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       int pad = S(20), cw = cli.right - pad * 2, bh = S(34), sh = S(18), ph = S(6), in = S(12);
       int fy = cli.bottom - pad - bh, py = fy - S(14) - ph, sy = py - S(6) - sh;
       st->ver_card_rc = {pad, S(14), pad + cw, S(76)};
-      st->notes_rc = {pad, st->ver_card_rc.bottom + S(12), pad + cw, std::max<int>(st->ver_card_rc.bottom + S(140), sy - S(10))};
+      st->notes_rc = {pad, st->ver_card_rc.bottom + S(12), pad + cw, std::max<int>(st->ver_card_rc.bottom + S(100), sy - S(10))};
       std::string notes_md = st->info.release_notes.empty() ? tr_u8("暂无更新说明。", "No release notes provided.") : normalize_release_notes(st->info.release_notes);
       static HMODULE msftedit = LoadLibraryW(L"Msftedit.dll");
       int nx = st->notes_rc.left + in, ny = st->notes_rc.top + in, nw = st->notes_rc.right - st->notes_rc.left - in * 2, nh = st->notes_rc.bottom - st->notes_rc.top - in * 2;
@@ -3747,7 +3768,13 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       if (st->ed_notes) SetWindowTheme(st->ed_notes, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
       st->lbl_status = mk_static(hwnd, *st, L"", pad, sy, cw, sh, f3, false, true, SS_ENDELLIPSIS);
       st->prog_rc = {pad, py, pad + cw, py + ph};
-      int gap = S(8), w_ign = is_zh() ? S(92) : S(106), w_can = is_zh() ? S(76) : S(80), w_act = is_zh() ? S(96) : S(108), rx = pad + cw - w_act;
+      int gap = S(8), w_ign = is_zh() ? S(92) : S(106), w_can = is_zh() ? S(76) : S(80), w_act = is_zh() ? S(96) : S(108);
+      if (w_ign * 2 + w_can + w_act + gap * 3 > cw) {
+        gap = S(6);
+        int bw = (std::max)(S(56), (cw - gap * 3) / 4);
+        w_ign = w_can = w_act = bw;
+      }
+      int rx = pad + cw - w_act;
       st->btn_ignore = mk_btn(hwnd, tr(L"忽略此版本", L"Ignore"), pad, fy, w_ign, bh, kIdUpdIgnore, f2);
       HWND btn_rel = mk_btn(hwnd, tr(L"查看发布页", L"Release Page"), pad + w_ign + gap, fy, w_ign, bh, kIdUpdRelease, f2);
       if (st->info.release_url.empty()) EnableWindow(btn_rel, FALSE);
@@ -3930,15 +3957,6 @@ void show_vip_dialog(HWND owner, const ServiceSummary& summary, const std::vecto
   st->summary = summary; st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
   int rows_n = std::max<int>(1, static_cast<int>(st->sources.size()));
   int dyn_h = 76 + rows_n * 64 + (rows_n - 1) * 10;
-  if (owner && IsWindow(owner)) {
-    RECT orc{};
-    if (GetClientRect(owner, &orc)) {
-      UINT dpi = GetDpiForWindow(owner);
-      if (dpi == 0) dpi = 96;
-      int max_h = MulDiv(orc.bottom - orc.top, 96, static_cast<int>(dpi)) - 48;
-      if (max_h >= 180) dyn_h = std::min<int>(dyn_h, max_h);
-    }
-  }
   run_modal_dialog(owner, L"MuzikoVipAccountsDlg", modal_wnd_proc<VipDialogState, vip_msg>, tr(L"平台账号", L"Accounts"), 500, dyn_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
 }
 
@@ -3974,7 +3992,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
   changed_out = false;
   auto st = std::make_shared<SourcesDialogState>();
   st->edit_mode = initial_edit; st->on_copy = std::move(on_copy); st->on_saved = std::move(on_saved);
-  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
+  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st, 0, true);
   changed_out = st->changed;
   return st->loaded;
 }
