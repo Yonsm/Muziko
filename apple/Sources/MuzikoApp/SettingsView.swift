@@ -1197,7 +1197,8 @@ struct MuzikoQRStageView: View {
 
     var body: some View {
         let hasImage = !(imageData?.isEmpty ?? true)
-        let needPrompt = !refreshing && (failed || expired)
+        let isLoading = refreshing || (!hasImage && !failed)
+        let needPrompt = !isLoading && (failed || expired)
         let imgSize = cardSize - 24
         Group {
             if showStage {
@@ -1221,7 +1222,7 @@ struct MuzikoQRStageView: View {
                         }
                         #endif
                     }
-                    if refreshing || (!hasImage && !failed) {
+                    if isLoading {
                         ProgressView()
                             .tint(Color(white: 0.25))
                     } else if needPrompt {
@@ -1250,7 +1251,7 @@ struct MuzikoQRStageView: View {
                 .fixedSize()
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
-                .onTapGesture { if !refreshing { onRefresh() } }
+                .onTapGesture { if !isLoading { onRefresh() } }
                 #if os(macOS)
                 .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovered = h } }
                 .help(tr("点击刷新二维码", "Click to refresh QR"))
