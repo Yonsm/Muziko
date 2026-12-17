@@ -113,7 +113,7 @@ private struct MuzikoMainWindowHost: View {
             .environmentObject(state)
             .environmentObject(playerRef)
             .environmentObject(playerRef.timeState)
-            .frame(minWidth: 420, minHeight: 560)
+            .frame(minWidth: 360, minHeight: 360)
             .background(state.palette(for: colorScheme).bg.ignoresSafeArea())
             .onAppear { [weak playerRef] in
                 appDelegate.isPlayingProvider = { [weak playerRef] in
