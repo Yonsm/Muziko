@@ -893,12 +893,19 @@ public struct NowPlayingSheetView: View {
                     dragTargetIndex = visibleIndices[targetVis]
                 }
             }
-            .onEnded { _ in
+            .onEnded { val in
                 let from = draggingQueueIndex, to = dragTargetIndex
+                let landed = to ?? from
+                let insideViewport = val.location.y >= 0 && val.location.y <= viewportH
                 resetQueueDrag()
                 if let from, let to, from != to, from < player.queue.count, to < player.queue.count {
                     withAnimation(.easeInOut(duration: 0.16)) { player.moveQueueItem(fromIndex: from, toIndex: to) }
                 }
+                #if os(macOS)
+                if insideViewport, let landed, landed < player.queue.count {
+                    hoveredQueueIndex = landed
+                }
+                #endif
             }
 
         let btnSize: CGFloat = inColumn ? 28 : 30
