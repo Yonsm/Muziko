@@ -1269,7 +1269,7 @@ namespace Muziko {
 
                 var q_item = item.copy ();
                 if (show_grip) {
-                    var grip = new Gtk.Image.from_icon_name ("mz-grip-symbolic");
+                    var grip = new Gtk.Image.from_icon_name ("mz-drag-symbolic");
                     grip.valign = Gtk.Align.CENTER;
                     grip.add_css_class ("mz-muted");
                     grip.add_css_class ("mz-queue-grip");
