@@ -926,7 +926,7 @@ void MainWindow::on_command(WORD id) {
   }
 
   switch (id) {
-    case kCmdTrayShow: ShowWindow(hwnd_, SW_SHOW); ShowWindow(hwnd_, SW_RESTORE); SetForegroundWindow(hwnd_); SetFocus(hwnd_); break;
+    case kCmdTrayShow: restore_and_activate(); break;
     case kCmdTrayPrev: player_.play_previous(); break;
     case kCmdTrayPlayPause: trigger_play_or_fallback(); break;
     case kCmdTrayNext: player_.play_next(false); break;

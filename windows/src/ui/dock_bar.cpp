@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace muziko {
@@ -436,7 +437,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     icons_.draw(dc, brush, r, k, sz, highlight ? 2.05f : 1.85f);
   };
 
-  draw_btn_icon(L.queue_rc, IconKind::Queue, active_overlay == 2, 18.0f, hover_action == DockHitAction::ToggleQueue);
+  draw_btn_icon(L.queue_rc, IconKind::Queue, (active_overlay & 2) != 0, 18.0f, hover_action == DockHitAction::ToggleQueue);
   if (!L.ov.vol_slider_hidden) {
     float cy = (L.ctrl_top + L.ctrl_bot) * 0.5f;
     brush->SetColor(theme.border);
@@ -458,7 +459,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   if (!L.ov.speed_hidden) {
     const bool is_live_ctrl = (cur && cur->kind == "radio");
     draw_pill(L.speed_rc, is_live_ctrl ? L"1.0x" : utf8_to_wide(format_speed_label(player.current_speed())),
-              !is_live_ctrl && player.current_speed() > 1.01, hover_action == DockHitAction::CycleSpeed, is_live_ctrl);
+              !is_live_ctrl && std::fabs(player.current_speed() - 1.0) > 0.01, hover_action == DockHitAction::CycleSpeed, is_live_ctrl);
   }
   if (!L.ov.loop_hidden) {
     IconKind mk = IconKind::Repeat;
@@ -469,7 +470,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   }
   if (!L.compact) {
     bool can_lrc = cur && cur->kind != "radio" && cur->kind != "podcast";
-    draw_btn_icon(L.lrc_rc, IconKind::Lyric, active_overlay == 1, 18.0f, hover_action == DockHitAction::ToggleLyrics, !can_lrc);
+    draw_btn_icon(L.lrc_rc, IconKind::Lyric, (active_overlay & 1) != 0, 18.0f, hover_action == DockHitAction::ToggleLyrics, !can_lrc);
   }
 
   if (!L.ov.fav_hidden) {

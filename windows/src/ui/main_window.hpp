@@ -108,6 +108,12 @@ class MainWindow {
   void on_paint();
   void on_resize(UINT w_px, UINT h_px);
   void save_window_placement(bool persist = true);
+  void restore_and_activate() {
+    if (!IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_SHOW);
+    if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+    SetForegroundWindow(hwnd_);
+    SetFocus(hwnd_);
+  }
   void on_dpi_changed(UINT new_dpi, const RECT* suggested);
   void on_lbutton_down(float dip_x, float dip_y);
   void on_lbutton_up();
