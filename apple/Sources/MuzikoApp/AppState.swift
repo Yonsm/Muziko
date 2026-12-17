@@ -737,6 +737,9 @@ public final class AppState: ObservableObject {
         guard !isCheckingUpdate else { return nil }; isCheckingUpdate = true; defer { isCheckingUpdate = false }
         do {
             let res = try await performUpdateCheck(force: true)
+            if res.hasUpdate && !res.latestVersion.isEmpty && Self.normalizedVersion(ignoredUpdateVersion).caseInsensitiveCompare(Self.normalizedVersion(res.latestVersion)) == .orderedSame {
+                ignoredUpdateVersion = ""; userStore.ignoredUpdateVersion = ""
+            }
             if !res.hasUpdate { showToast(tr("当前已是最新版本", "You're up to date")) }; return res
         } catch {
             let d = error.localizedDescription

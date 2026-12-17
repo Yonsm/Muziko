@@ -1149,9 +1149,9 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         let targetH = min(maxH, max(120, measured))
         let root: AnyView = measured > maxH
             ? AnyView(ScrollView(.vertical, showsIndicators: false) { bodyView }.frame(width: width, height: targetH))
-            : AnyView(bodyView.frame(width: width, height: targetH))
+            : AnyView(bodyView.frame(width: width))
         let hc = NSHostingController(rootView: root)
-        if #available(macOS 13.0, *) { hc.sizingOptions = [] }
+        if #available(macOS 13.0, *) { hc.sizingOptions = measured > maxH ? [] : [.preferredContentSize] }
         win.contentViewController = hc
         win.setContentSize(NSSize(width: width, height: targetH))
         if let p = parent {
@@ -1174,6 +1174,7 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         guard let win = notification.object as? MacDialogWindow else { return }
         let parent = win.parent
         parent?.removeChildWindow(win)
+        win.contentViewController = nil
         windows = windows.filter { $0.value !== win }
         stack.removeAll { $0 === win }
         syncBlockMonitor()

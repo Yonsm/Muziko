@@ -758,6 +758,13 @@ public struct NowPlayingSheetView: View {
     private func queueBody(cols: Int, inColumn: Bool = false) -> some View {
         let podFeed = Self.resolveQueuePodcastFeed(player: player)
         let playedKeys: Set<String> = podFeed != nil ? state.playedEpisodeKeys() : []
+        let hidePlayed = podFeed != nil && activeUnplayedOnly
+        let visibleIndices: [Int] = hidePlayed
+            ? player.queue.indices.filter { idx in
+                let item = player.queue[idx]
+                return idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key)
+            }
+            : Array(player.queue.indices)
         return ScrollViewReader { proxy in
             Group {
                 if player.queue.isEmpty {
@@ -771,11 +778,9 @@ public struct NowPlayingSheetView: View {
                     GeometryReader { listGeo in
                         ScrollView {
                             LazyVStack(spacing: 2) {
-                                let hidePlayed = podFeed != nil && activeUnplayedOnly
-                                ForEach(Array(player.queue.enumerated()), id: \.offset) { idx, item in
-                                    if !hidePlayed || idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key) {
-                                        queueRow(item: item, idx: idx, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
-                                    }
+                                ForEach(Array(visibleIndices.enumerated()), id: \.element) { visIdx, idx in
+                                    let item = player.queue[idx]
+                                    queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
                                 }
                             }
                             .padding(.horizontal, 6)
@@ -807,8 +812,8 @@ public struct NowPlayingSheetView: View {
                 }
             }
             .onValueChange(of: queueTopToken) { _ in
-                if !player.queue.isEmpty {
-                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(0, anchor: .top) }
+                if let first = visibleIndices.first {
+                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
                 }
             }
         }
@@ -826,7 +831,7 @@ public struct NowPlayingSheetView: View {
     }
 
     @ViewBuilder
-    private func queueRow(item: TrackItem, idx: Int, cols: Int, inColumn: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
+    private func queueRow(item: TrackItem, idx: Int, visIdx: Int, visibleIndices: [Int], cols: Int, inColumn: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
         let active = (idx == player.currentIndex)
         let isHovered = (hoveredQueueIndex == idx && draggingQueueIndex == nil)
         let isDragging = (draggingQueueIndex == idx)
@@ -848,7 +853,7 @@ public struct NowPlayingSheetView: View {
         let dragGesture = DragGesture(minimumDistance: 5, coordinateSpace: .named("queueViewport"))
             .onChanged { val in
                 if draggingQueueIndex == nil { draggingQueueIndex = idx }
-                let maxIdx = max(0, player.queue.count - 1)
+                let maxVis = max(0, visibleIndices.count - 1)
                 let delta = Int((val.translation.height / rowStep).rounded())
                 let edgeDir = val.location.y < 36 ? -1 : (val.location.y > viewportH - 36 ? 1 : 0)
                 dragOffsetY = val.translation.height + CGFloat(dragScrollDelta) * rowStep
@@ -857,16 +862,20 @@ public struct NowPlayingSheetView: View {
                     dragAutoScrollTask = nil
                     dragAutoScrollDir = edgeDir
                     if edgeDir != 0 {
-                        if dragTargetIndex == nil { dragTargetIndex = min(max(0, idx + delta + dragScrollDelta), maxIdx) }
+                        if dragTargetIndex == nil {
+                            let targetVis = min(max(0, visIdx + delta + dragScrollDelta), maxVis)
+                            dragTargetIndex = visibleIndices[targetVis]
+                        }
                         dragAutoScrollTask = Task { @MainActor in
                             while !Task.isCancelled && draggingQueueIndex != nil {
-                                let cur = dragTargetIndex ?? idx
-                                let next = min(max(0, cur + edgeDir), max(0, player.queue.count - 1))
-                                if next != cur {
-                                    dragScrollDelta += next - cur
-                                    dragTargetIndex = next
-                                    dragOffsetY += CGFloat(next - cur) * rowStep
-                                    withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(next, anchor: edgeDir < 0 ? .top : .bottom) }
+                                let curVis = dragTargetIndex.flatMap { visibleIndices.firstIndex(of: $0) } ?? visIdx
+                                let nextVis = min(max(0, curVis + edgeDir), maxVis)
+                                if nextVis != curVis {
+                                    let nextIdx = visibleIndices[nextVis]
+                                    dragScrollDelta += nextVis - curVis
+                                    dragTargetIndex = nextIdx
+                                    dragOffsetY += CGFloat(nextVis - curVis) * rowStep
+                                    withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(nextIdx, anchor: edgeDir < 0 ? .top : .bottom) }
                                 }
                                 try? await Task.sleep(nanoseconds: 140_000_000)
                             }
@@ -874,7 +883,8 @@ public struct NowPlayingSheetView: View {
                     }
                 }
                 if edgeDir == 0 {
-                    dragTargetIndex = min(max(0, idx + delta + dragScrollDelta), maxIdx)
+                    let targetVis = min(max(0, visIdx + delta + dragScrollDelta), maxVis)
+                    dragTargetIndex = visibleIndices[targetVis]
                 }
             }
             .onEnded { _ in

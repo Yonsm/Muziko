@@ -126,7 +126,7 @@ extension MainShellView {
 
     #if os(macOS)
     var currentNowPlayingCols: Int {
-        nowPlayingColumnCount(winW: NSApp.keyWindow?.contentLayoutRect.width ?? NSApp.mainWindow?.contentLayoutRect.width ?? 1000)
+        nowPlayingColumnCount(winW: NSApp.mainWindow?.contentLayoutRect.width ?? NSApp.keyWindow?.contentLayoutRect.width ?? 1000)
     }
     #endif
 
