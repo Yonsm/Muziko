@@ -13,6 +13,69 @@ func dismissMuzikoKeyboard() {
     #endif
 }
 
+/// 曲目列表与播放队列共用的轻量行内核（封面按钮与播放/悬停蒙层 + 标题/副标题排版 + VIP 标签 + 首尾插槽）。
+struct MuzikoTrackRowCore<Leading: View, CoverBackdrop: View, Subtitle: View, Trailing: View>: View {
+    let pal: WebPalette; let track: TrackItem
+    var coverSide: CGFloat = 50; var placeholderSymbol: String? = nil
+    let isActive: Bool; let isHovered: Bool; let isPlaying: Bool; var isLoading: Bool = false
+    let spacing: CGFloat; let hPad: CGFloat; var vPad: CGFloat = 10
+    let coverHelp: String; let onCoverTap: () -> Void
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let coverBackdrop: () -> CoverBackdrop
+    @ViewBuilder let subtitle: () -> Subtitle
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        let radius: CGFloat = coverSide < 50 ? 12 : 13
+        HStack(spacing: spacing) {
+            leading()
+            Button(action: onCoverTap) {
+                ZStack {
+                    pal.artBg
+                    if !track.pic.isEmpty, let url = URL(string: track.pic) {
+                        CoverImage(url: url) { if case .success(let img) = $0 { img.resizable().scaledToFill() } else { artFallback } }
+                    } else {
+                        artFallback
+                    }
+                    if isLoading {
+                        Color.black.opacity(0.44); ProgressView().controlSize(.small).tint(.white)
+                    } else if isActive || isHovered {
+                        let icon = isHovered ? (isActive && isPlaying ? "pause.fill" : "play.fill") : (isPlaying ? "waveform" : "pause.fill")
+                        Color.black.opacity(0.42)
+                        Image(systemName: icon).font(.system(size: coverSide < 50 ? 14 : 15, weight: .bold)).foregroundStyle(.white)
+                    }
+                }
+                .frame(width: coverSide, height: coverSide)
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75))
+                .background(alignment: .top, content: coverBackdrop)
+            }
+            .buttonStyle(.muzikoIcon)
+            .help(coverHelp)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title)
+                    .font(.system(size: 15, weight: isActive ? .medium : .regular))
+                    .foregroundStyle(isActive ? pal.accent : pal.text)
+                    .lineLimit(1)
+                subtitle()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !track.vipTag.isEmpty { MuzikoVIPBadge(track: track, pal: pal) }
+            trailing()
+        }
+        .padding(.horizontal, hPad).padding(.vertical, vPad)
+    }
+
+    private var artFallback: some View {
+        ZStack {
+            pal.artBg
+            MuzikoSymbolView(placeholderSymbol ?? track.placeholderSymbol, size: coverSide < 50 ? 16 : 17, weight: .medium).foregroundStyle(pal.text3)
+        }
+    }
+}
+
 // MARK: - Web-Style Track Row (matches Web .row inside .list.grid-2: ♡ + ▶/bars ⋯)
 
 struct WebStyleTrackRow: View {
@@ -45,106 +108,52 @@ struct WebStyleTrackRow: View {
     private var resumeSeconds: TimeInterval { isColl ? 0 : (state.progressMap[track.key] ?? 0) }
 
     var body: some View {
-        let actionSide: CGFloat = 36
-        HStack(spacing: isCompact ? 10 : 12) {
-            Button {
+        MuzikoTrackRowCore(
+            pal: pal, track: track, placeholderSymbol: isFeed ? "mic" : nil,
+            isActive: isActive, isHovered: isHovered, isPlaying: player.isPlayingOrLoading, isLoading: isLoadingColl,
+            spacing: isCompact ? 10 : 12, hPad: isCompact ? 8 : 12,
+            coverHelp: isActive && player.isPlayingOrLoading ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")),
+            onCoverTap: {
                 muzikoHaptic(.light)
                 if let onCoverPlay { onCoverPlay() } else if isActive { player.togglePlayPause() } else { state.playInsertNext(track) }
-            } label: {
-                ZStack {
-                    pal.artBg
-                    if !track.pic.isEmpty, let url = URL(string: track.pic) {
-                        CoverImage(url: url) { phase in
-                            if case .success(let img) = phase {
-                                img.resizable().scaledToFill()
-                            } else {
-                                artNumberFallback
-                            }
-                        }
-                    } else {
-                        artNumberFallback
-                    }
-
-                    if isLoadingColl {
-                        Color.black.opacity(0.44)
-                        ProgressView().controlSize(.small).tint(.white)
-                    } else if isActive || isHovered {
-                        let icon = isHovered
-                            ? (isActive && player.isPlayingOrLoading ? "pause.fill" : "play.fill")
-                            : (player.isPlayingOrLoading ? "waveform" : "pause.fill")
-                        Color.black.opacity(0.42)
-                        Image(systemName: icon)
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .frame(width: 50, height: 50)
-                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75)
-                )
-                .background(alignment: .top) {
-                    if isColl {
-                        ZStack(alignment: .top) {
-                            ZStack { rowBaseFill; pal.text2.opacity(0.20) }
-                                .frame(width: 34, height: 14)
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .offset(y: -7.5)
-                            rowBaseFill
-                                .frame(width: 34, height: 14)
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .offset(y: -5.5)
-                            ZStack { rowBaseFill; pal.text2.opacity(0.36) }
-                                .frame(width: 42, height: 16)
-                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                .offset(y: -4.2)
-                            rowBaseFill
-                                .frame(width: 42, height: 16)
-                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                .offset(y: -1.8)
-                        }
-                    }
+            }
+        ) {
+            EmptyView()
+        } coverBackdrop: {
+            if isColl {
+                ZStack(alignment: .top) {
+                    ZStack { rowBaseFill; pal.text2.opacity(0.20) }
+                        .frame(width: 34, height: 14)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .offset(y: -7.5)
+                    rowBaseFill
+                        .frame(width: 34, height: 14)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .offset(y: -5.5)
+                    ZStack { rowBaseFill; pal.text2.opacity(0.36) }
+                        .frame(width: 42, height: 16)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .offset(y: -4.2)
+                    rowBaseFill
+                        .frame(width: 42, height: 16)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .offset(y: -1.8)
                 }
             }
-            .buttonStyle(.muzikoIcon)
-            .help(isActive && player.isPlayingOrLoading ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(track.title)
-                    .font(.system(size: 15, weight: isActive ? .medium : .regular))
-                    .foregroundStyle(isActive ? pal.accent : pal.text)
+        } subtitle: {
+            HStack(spacing: 5) {
+                Text(track.subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(pal.text2)
                     .lineLimit(1)
-
-                HStack(spacing: 5) {
-                    Text(track.subtitle)
-                        .font(.system(size: 13))
-                        .foregroundStyle(pal.text2)
+                if resumeSeconds > 5 {
+                    Text(tr("· 续播 \(AppState.formatTime(resumeSeconds))", "· Resume \(AppState.formatTime(resumeSeconds))"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(pal.accent)
                         .lineLimit(1)
-                    if resumeSeconds > 5 {
-                        Text(tr("· 续播 \(AppState.formatTime(resumeSeconds))", "· Resume \(AppState.formatTime(resumeSeconds))"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(pal.accent)
-                            .lineLimit(1)
-                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !track.vipTag.isEmpty {
-                let playable = state.isVIPPlayable(for: track)
-                Text(track.vipTag)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        (playable ? Color.orange : pal.text3).opacity(playable ? 0.16 : 0.12),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    )
-                    .foregroundStyle(playable ? Color.orange : pal.text3)
-                    .help(playable ? tr("会员已解锁，可播放", "Unlocked & playable") : tr("需对应平台会员或数字专辑，当前可能无法播放", "Requires membership/album"))
-            }
-
+        } trailing: {
             if !badgeText.isEmpty {
                 Text(badgeText)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -154,10 +163,8 @@ struct WebStyleTrackRow: View {
                     .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            MuzikoRowMoreButton(pal: pal, size: actionSide, rowHovered: isHovered) { rowMenuItems() }
+            MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: isHovered) { rowMenuItems() }
         }
-        .padding(.horizontal, isCompact ? 8 : 12)
-        .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(isActive ? pal.accentSoft : (isHovered ? pal.cardHover : Color.clear))
@@ -187,6 +194,7 @@ struct WebStyleTrackRow: View {
             onShowAddToPlaylist: onAddToPlaylist,
             onShowTrackInfo: onShowTrackInfo,
             destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove It") : (onDeleteLocal != nil ? tr("从曲库删除", "Delete from Library") : nil),
+            destructiveSymbol: onRemoveFromPlaylist != nil ? "minus.circle" : "trash",
             onDestructive: onRemoveFromPlaylist ?? onDeleteLocal
         )
     }
@@ -206,13 +214,26 @@ struct WebStyleTrackRow: View {
             pal.card
         }
     }
+}
 
-    private var artNumberFallback: some View {
-        ZStack {
-            pal.artBg
-            MuzikoSymbolView(isFeed ? "mic" : track.placeholderSymbol, size: 17, weight: .medium)
-                .foregroundStyle(pal.text3)
-        }
+/// 曲目列表与播放队列共用的 VIP/数字专辑标签。
+struct MuzikoVIPBadge: View {
+    @EnvironmentObject private var state: AppState
+    let track: TrackItem
+    let pal: WebPalette
+
+    var body: some View {
+        let playable = state.isVIPPlayable(for: track)
+        Text(track.vipTag)
+            .font(.system(size: 10.5, weight: .bold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(
+                (playable ? Color.orange : pal.text3).opacity(playable ? 0.16 : 0.12),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .foregroundStyle(playable ? Color.orange : pal.text3)
+            .help(playable ? tr("会员已解锁，可播放", "Unlocked & playable") : tr("需对应平台会员或数字专辑，当前可能无法播放", "Requires membership/album"))
     }
 }
 
@@ -919,7 +940,7 @@ struct MuzikoContextItem: Identifiable {
     let title: String
     var symbol: String? = nil
     var isDivider: Bool = false
-    var isDestructive: Bool = false; var hasBadge: Bool = false
+    var isDestructive: Bool = false
     var action: () -> Void = {}
     static func divider() -> MuzikoContextItem { MuzikoContextItem(title: "", isDivider: true) }
 }
@@ -931,14 +952,14 @@ struct ShellDropdownItem: Identifiable {
     let isDivider: Bool
     var flagCode: String? = nil
     var symbol: String? = nil
-    var isDestructive: Bool = false; var hasBadge: Bool = false
+    var isDestructive: Bool = false
     let action: () -> Void
-    init(id: String? = nil, title: String, active: Bool = false, isDivider: Bool = false, flagCode: String? = nil, symbol: String? = nil, isDestructive: Bool = false, hasBadge: Bool = false, action: @escaping () -> Void = {}) {
+    init(id: String? = nil, title: String, active: Bool = false, isDivider: Bool = false, flagCode: String? = nil, symbol: String? = nil, isDestructive: Bool = false, action: @escaping () -> Void = {}) {
         self.id = id ?? UUID().uuidString; self.title = title; self.active = active; self.isDivider = isDivider
-        self.flagCode = flagCode; self.symbol = symbol; self.isDestructive = isDestructive; self.hasBadge = hasBadge; self.action = action
+        self.flagCode = flagCode; self.symbol = symbol; self.isDestructive = isDestructive; self.action = action
     }
     init(_ c: MuzikoContextItem) {
-        self.init(id: c.id.uuidString, title: c.title, isDivider: c.isDivider, symbol: c.symbol, isDestructive: c.isDestructive, hasBadge: c.hasBadge, action: c.action)
+        self.init(id: c.id.uuidString, title: c.title, isDivider: c.isDivider, symbol: c.symbol, isDestructive: c.isDestructive, action: c.action)
     }
 }
 
@@ -1215,7 +1236,6 @@ private struct ShellDropdownOverlayView: View {
                                             .font(.system(size: 14, weight: it.active ? .semibold : .medium))
                                             .foregroundStyle(fg)
                                             .lineLimit(1)
-                                        if it.hasBadge { Spacer(minLength: 4); Circle().fill(pal.accent).frame(width: 7, height: 7) }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 12)
@@ -1261,7 +1281,7 @@ private struct MuzikoContextMenuBody: View {
                 Divider()
             } else {
                 Button(role: it.isDestructive ? .destructive : nil, action: it.action) {
-                    let t = it.hasBadge ? "\(it.title) ●" : it.title; if let sym = it.symbol { Label(t, systemImage: sym) } else { Text(t) }
+                    if let sym = it.symbol { Label(it.title, systemImage: sym) } else { Text(it.title) }
                 }
             }
         }
@@ -1272,14 +1292,14 @@ private struct MuzikoContextMenuBody: View {
 /// 顶栏与队列通用的三横（☰）圆钮弹出菜单，与左上角返回按钮视觉完全一致
 struct MuzikoMenuButton: View {
     let pal: WebPalette
-    let help: String; var hasBadge: Bool = false
+    let help: String
     let items: @MainActor () -> [MuzikoContextItem]
     #if os(macOS)
     @State private var anchorRef = WeakAnchorRef()
     #endif
 
-    init(pal: WebPalette, help: String = tr("菜单", "Menu"), hasBadge: Bool = false, items: @escaping @MainActor () -> [MuzikoContextItem]) {
-        self.pal = pal; self.help = help; self.hasBadge = hasBadge; self.items = items
+    init(pal: WebPalette, help: String = tr("菜单", "Menu"), items: @escaping @MainActor () -> [MuzikoContextItem]) {
+        self.pal = pal; self.help = help; self.items = items
     }
 
     var body: some View {
@@ -1288,7 +1308,6 @@ struct MuzikoMenuButton: View {
             guard let anchor = anchorRef.view else { return }
             ShellDropdownPresenter.shared.show(anchor: anchor, items: items().map(ShellDropdownItem.init), pal: pal, rightAligned: true)
         }
-        .muzikoBadgeDot(hasBadge, pal: pal)
         .background(ShellDropdownAnchor(ref: anchorRef))
         .help(help)
         #else
@@ -1300,18 +1319,11 @@ struct MuzikoMenuButton: View {
                 .foregroundStyle(pal.text2)
                 .frame(width: muzikoNavSide, height: muzikoNavSide)
                 .background(pal.subtleCircle, in: Circle())
-                .muzikoBadgeDot(hasBadge, pal: pal)
                 .contentShape(Circle())
         }
         .tint(pal.text2)
         .fixedSize()
         #endif
-    }
-}
-
-extension View {
-    @MainActor func muzikoBadgeDot(_ show: Bool, pal: WebPalette, x: CGFloat = -1, y: CGFloat = 1) -> some View {
-        overlay(alignment: .topTrailing) { if show { Circle().fill(pal.accent).frame(width: 8, height: 8).overlay(Circle().stroke(pal.bg, lineWidth: 1.5)).offset(x: x, y: y).allowsHitTesting(false) } }
     }
 }
 
