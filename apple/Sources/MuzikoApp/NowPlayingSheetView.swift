@@ -37,6 +37,7 @@ public struct NowPlayingSheetView: View {
 
     private let initialPanel: Int
     private let embeddedInShell: Bool
+    private let windowWidth: CGFloat?
     private let dockPlayerWidth: CGFloat
     private let externalLocateToken: Int
     private let externalTopToken: Int
@@ -49,6 +50,7 @@ public struct NowPlayingSheetView: View {
     public init(
         initialPanel: Int = 0,
         embeddedInShell: Bool = false,
+        windowWidth: CGFloat? = nil,
         dockPlayerWidth: CGFloat = 800,
         externalLocateToken: Int = 0,
         externalTopToken: Int = 0,
@@ -58,6 +60,7 @@ public struct NowPlayingSheetView: View {
     ) {
         self.initialPanel = initialPanel
         self.embeddedInShell = embeddedInShell
+        self.windowWidth = windowWidth
         self.dockPlayerWidth = dockPlayerWidth
         self.externalLocateToken = externalLocateToken
         self.externalTopToken = externalTopToken
@@ -103,7 +106,7 @@ public struct NowPlayingSheetView: View {
 
     @ViewBuilder
     private func sheetContent(size: CGSize) -> some View {
-        let cols = Self.columnCount(for: size.width)
+        let cols = Self.columnCount(for: windowWidth ?? size.width)
         VStack(spacing: 0) {
             if !embeddedInShell {
                 sheetTopBar(cols: cols)
@@ -920,12 +923,11 @@ public struct NowPlayingSheetView: View {
         } trailing: {
             HStack(spacing: 0) {
                 if visibleIndices.count > 1 {
-                    MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
+                    MuzikoIconBtn("muziko.grip", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
                         .help(tr("拖拽排序", "Drag to reorder"))
                         .highPriorityGesture(dragGesture)
                         #if os(macOS)
                         .opacity(isHovered || isDragging ? 1 : 0)
-                        .allowsHitTesting(isHovered || isDragging)
                         #else
                         .opacity(0.72)
                         #endif

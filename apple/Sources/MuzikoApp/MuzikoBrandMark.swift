@@ -819,7 +819,7 @@ public struct MuzikoSymbolView: View {
 
     public var body: some View {
         switch symbol {
-        case "play.fill", "pause.fill", "backward.end.fill", "forward.end.fill":
+        case "play.fill", "pause.fill", "backward.end.fill", "forward.end.fill", "muziko.grip":
             MuzikoGlyphShape(kind: symbol)
                 .fill(.foreground)
                 .frame(width: size, height: size)
@@ -924,6 +924,8 @@ private struct MuzikoGlyphShape: Shape {
             p.move(to: pt(9.5, 17.5)); p.addLine(to: pt(9.5, 5.8)); p.addLine(to: pt(20, 3.8)); p.addLine(to: pt(20, 15.8))
             p.addEllipse(in: rc(4.1, 14.8, 5.4, 5.4))
             p.addEllipse(in: rc(14.6, 13.1, 5.4, 5.4))
+        case "muziko.grip":
+            for x: CGFloat in [9, 15] { for y: CGFloat in [6, 12, 18] { p.addEllipse(in: rc(x - 1.5, y - 1.5, 3, 3)) } }
         default: break
         }
         return p
@@ -1335,7 +1337,7 @@ enum MacDialogRouter {
         show("settings", tr("偏好设置", "Settings"), w: 600, state: state) { _ in SettingsView(onPickMusicFolder: onPickMusicFolder, initialAboutRows: initialAbout).environmentObject(player) }
     }
     static func presentVIP(state: AppState, player: PlaybackManager) {
-        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(isCompact: h.width < 420, onBusyChange: h.setBusy, onClose: h.close) }
+        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(isCompact: h.width < 420, tabHeight: max(220, h.maxContentHeight - 62), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentAddToPlaylist(track: TrackItem?, pal: WebPalette, state: AppState, onCreated: ((PlaylistInfo) -> Void)? = nil) {
         show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: h.close) }
@@ -1352,7 +1354,7 @@ enum MacDialogRouter {
         show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(tabHeight: max(220, h.maxContentHeight - 62), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentTransfer(kind: String, state: AppState) {
-        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, onClose: h.close) }
+        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: max(220, h.maxContentHeight - 62), onClose: h.close) }
     }
     static func presentUpdate(result: UpdateCheckResult, state: AppState) {
         show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 204), onClose: h.close) }

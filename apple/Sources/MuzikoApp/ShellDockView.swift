@@ -120,8 +120,7 @@ extension MainShellView {
     }
 
     func nowPlayingColumnCount(winW: CGFloat) -> Int {
-        let hPad: CGFloat = winW <= 430 ? 12 : 16
-        return NowPlayingSheetView.columnCount(for: winW - hPad * 2)
+        NowPlayingSheetView.columnCount(for: winW)
     }
 
     #if os(macOS)

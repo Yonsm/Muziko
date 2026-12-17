@@ -680,9 +680,23 @@ public final class UserStore: @unchecked Sendable {
     }
 }
 
-/// 设备本地配置（存放在数据目录 `muziko.cfg`，不同步）：本地曲库路径、菜单栏图标、目录标记与能力快照。
+/// 设备本地配置（存放在数据目录 `muziko.cfg`，不同步）：本地曲库路径、菜单栏图标、目录标记、窗口几何与能力快照。
 public final class DeviceConfig: @unchecked Sendable {
     public static let shared = DeviceConfig()
+
+    public struct WindowFrame: Sendable, Equatable {
+        public var x: Double?
+        public var y: Double?
+        public var width: Double
+        public var height: Double
+
+        public init(x: Double? = nil, y: Double? = nil, width: Double, height: Double) {
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+        }
+    }
 
     private struct Store: Codable {
         var musicDir: String?
@@ -690,6 +704,10 @@ public final class DeviceConfig: @unchecked Sendable {
         var hasLocalDirs: Bool?
         var cachedFeatures: ServerFeatures?
         var lastUpdateCheckAt: Double?
+        var windowX: Double?
+        var windowY: Double?
+        var windowW: Double?
+        var windowH: Double?
     }
 
     private let lock = NSLock()
@@ -730,6 +748,35 @@ public final class DeviceConfig: @unchecked Sendable {
     public var lastUpdateCheckAt: TimeInterval {
         get { read { $0.lastUpdateCheckAt ?? 0 } }
         set { update { $0.lastUpdateCheckAt = newValue > 0 ? newValue : nil } }
+    }
+
+    public var windowFrame: WindowFrame? {
+        get {
+            read { s in
+                guard let w = s.windowW, let h = s.windowH,
+                      w.isFinite, h.isFinite, w >= 360, w <= 8192, h >= 480, h <= 4320 else { return nil }
+                return WindowFrame(
+                    x: s.windowX?.isFinite == true ? s.windowX : nil,
+                    y: s.windowY?.isFinite == true ? s.windowY : nil,
+                    width: w,
+                    height: h
+                )
+            }
+        }
+        set {
+            update { s in
+                let half: (Double) -> Double = { ($0 * 2).rounded() / 2 }
+                if let f = newValue, f.width.isFinite, f.height.isFinite,
+                   f.width >= 360, f.width <= 8192, f.height >= 480, f.height <= 4320 {
+                    s.windowW = half(f.width)
+                    s.windowH = half(f.height)
+                    s.windowX = f.x.flatMap { $0.isFinite ? half($0) : nil }
+                    s.windowY = f.y.flatMap { $0.isFinite ? half($0) : nil }
+                } else {
+                    (s.windowX, s.windowY, s.windowW, s.windowH) = (nil, nil, nil, nil)
+                }
+            }
+        }
     }
 
     private func read<T>(_ body: (Store) -> T) -> T {
