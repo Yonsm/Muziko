@@ -28,9 +28,12 @@ window.muziko-window {
   padding: 2px 6px 2px 2px;
 }
 
-.mz-now-btn.active,
-.mz-now-btn.active:hover {
-  background-color: @mz_tab_lens;
+.mz-now-btn.active .mz-cover {
+  border-color: @mz_accent;
+}
+
+.mz-now-btn.active .mz-row-title {
+  color: @mz_accent;
 }
 
 .mz-brand-mark {
