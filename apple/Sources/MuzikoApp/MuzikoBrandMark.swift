@@ -1221,7 +1221,10 @@ private final class MacDialogWindow: NSWindow {
 final class MacDialogHandle {
     private weak var window: MacDialogWindow?
     let width: CGFloat
-    fileprivate init(window: MacDialogWindow, width: CGFloat) { self.window = window; self.width = width }
+    let maxContentHeight: CGFloat
+    fileprivate init(window: MacDialogWindow, width: CGFloat, maxContentHeight: CGFloat) {
+        self.window = window; self.width = width; self.maxContentHeight = maxContentHeight
+    }
     func close() { window?.close() }
     func setBusy(_ busy: Bool) { window?.isBusy = busy }
 }
@@ -1290,7 +1293,7 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         if let bg = parent?.backgroundColor ?? appMain?.backgroundColor { win.backgroundColor = bg }
         let titleBarH = max(28, ceil(win.frame.height - win.contentLayoutRect.height))
         let maxContentH = max(160, maxFrameH - titleBarH)
-        let bodyView = content(MacDialogHandle(window: win, width: targetW))
+        let bodyView = content(MacDialogHandle(window: win, width: targetW, maxContentHeight: maxContentH))
         let measured = ceil(NSHostingController(rootView: bodyView.frame(width: targetW)).sizeThatFits(in: CGSize(width: targetW, height: .greatestFiniteMagnitude)).height)
         let targetH = min(maxContentH, max(120, measured))
         let root: AnyView = measured > maxContentH
@@ -1355,13 +1358,13 @@ enum MacDialogRouter {
         show("switch_core", tr("切换核心服务", "Switch Core Service"), w: 460, state: state) { h in SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onBusyChange: h.setBusy, onSuccess: h.close, onClose: h.close) }
     }
     static func presentSources(state: AppState) {
-        show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(onBusyChange: h.setBusy, onClose: h.close) }
+        show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(tabHeight: max(220, h.maxContentHeight - 62), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentTransfer(kind: String, state: AppState) {
         show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, onClose: h.close) }
     }
     static func presentUpdate(result: UpdateCheckResult, state: AppState) {
-        show("update", tr("发现新版本", "Update Available"), w: 520, state: state) { h in UpdateSheet(result: result, onClose: h.close) }
+        show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 204), onClose: h.close) }
     }
 }
 
