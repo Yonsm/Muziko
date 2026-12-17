@@ -840,7 +840,7 @@ void MainWindow::on_paint() {
             if (!cur_tr->duration.empty()) tags.push_back(utf8_to_wide(cur_tr->duration));
             if (!cur_tr->feed_name.empty()) tags.push_back(utf8_to_wide(cur_tr->feed_name));
           } else if (cur_tr->kind == "library") {
-            tags.push_back(tr(L"本地曲库", L"Local"));
+            tags.push_back(tr(L"曲库", L"Library"));
             if (!cur_tr->dir.empty() && cur_tr->dir != ".") tags.push_back(utf8_to_wide(cur_tr->dir));
             if (!cur_tr->codec.empty()) {
               std::string up = cur_tr->codec;
@@ -923,7 +923,7 @@ void MainWindow::on_paint() {
       }
     };
 
-    auto draw_lyrics_block = [&](D2D1_RECT_F area, bool surface_bg, bool centered) {
+    auto draw_lyrics_block = [&](D2D1_RECT_F area, bool centered) {
       lyric_area_rc_ = area;
       const auto& lrc = player_.lyrics();
       if (lrc.empty()) {
@@ -959,7 +959,7 @@ void MainWindow::on_paint() {
         int visible_rows = 4, start = compute_lyric_start(area, lrc, nullptr, &visible_rows);
         int end = std::min(static_cast<int>(lrc.size()) - 1, start + visible_rows);
         float y = area.top + 16.0f;
-        int cur_lrc = player_.active_lyric_idx();
+        int cur_lrc = player_.active_lyric_idx(), last_drawn = start - 1;
         for (int i = start; i <= end && y + 34.0f <= area.bottom; ++i) {
           bool hl = (i == cur_lrc), hov = (i == lyric_hover_idx_);
           if (hov && !hl) fill_rr(dc, brush, {area.left + 12.0f, y - 2.0f, area.right - 12.0f, y + 36.0f}, 10.0f, theme_.surface_hover);
@@ -967,14 +967,12 @@ void MainWindow::on_paint() {
           if (!hl && !hov) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.7f : 0.4f;
           draw_txt(dc, brush, hl ? lrc_active_fmt_.Get() : lrc_fmt_.Get(), {area.left + 16.0f, y, area.right - 16.0f, y + 34.0f},
                    utf8_to_wide(lrc[static_cast<size_t>(i)].text), col);
+          last_drawn = i;
           y += 38.0f;
         }
-        D2D1_COLOR_F solid = surface_bg ? theme_.card : theme_.bg, clear = solid; clear.a = 0.0f;
-        float fade_h = std::min(36.0f, (area.bottom - area.top) * 0.16f);
-        if (fade_h > 4.0f) {
-          draw_linear_fade(dc, lrc_fade_top_, {area.left, area.top, area.right, area.top + fade_h}, {area.left, area.top}, {area.left, area.top + fade_h}, solid, clear);
-          draw_linear_fade(dc, lrc_fade_bot_, {area.left, area.bottom - fade_h, area.right, area.bottom}, {area.left, area.bottom - fade_h}, {area.left, area.bottom}, clear, solid);
-        }
+        brush->SetColor(theme_.border);
+        if (start > 0) dc->DrawLine({area.left, area.top + 0.5f}, {area.right, area.top + 0.5f}, brush, 1.0f);
+        if (last_drawn < static_cast<int>(lrc.size()) - 1) dc->DrawLine({area.left, area.bottom - 0.5f}, {area.right, area.bottom - 0.5f}, brush, 1.0f);
       }
     };
 
@@ -982,37 +980,40 @@ void MainWindow::on_paint() {
       float col_w = (rc_w - 28.0f) / 3.0f;
       float col_l = rc.left + 6.0f, col_r = rc.left + col_w - 6.0f;
       float cw = col_r - col_l, ah = rc.bottom - rc.top;
-      float side = std::clamp(std::min(cw - 4.0f, ah - deck_h - 18.0f), 110.0f, 300.0f);
-      float total_h = side + 14.0f + deck_h;
-      float start_y = rc.top + std::max(4.0f, (ah - total_h) * 0.5f), cov_x = col_l + (cw - side) * 0.5f;
+      float side = std::clamp(std::min(cw - 4.0f, ah - deck_h - 14.0f), 56.0f, 300.0f);
+      float gap = side < 96.0f ? 8.0f : 14.0f;
+      float total_h = side + gap + deck_h;
+      float start_y = rc.top + std::max(0.0f, (ah - total_h) * 0.5f), cov_x = col_l + (cw - side) * 0.5f;
       draw_rounded_cover({cov_x, start_y, cov_x + side, start_y + side});
-      draw_meta_and_controls(col_l, col_r, start_y + side + 14.0f);
-      draw_lyrics_block({rc.left + col_w + 14.0f, rc.top, rc.left + col_w * 2.0f + 14.0f, rc.bottom}, false, false);
+      draw_meta_and_controls(col_l, col_r, start_y + side + gap);
+      draw_lyrics_block({rc.left + col_w + 14.0f, rc.top, rc.left + col_w * 2.0f + 14.0f, rc.bottom}, false);
     } else if (is_wide) {
       float left_w = std::clamp(rc_w * 0.44f, 300.0f, 380.0f);
       float col_l = rc.left + 12.0f, col_r = rc.left + left_w - 8.0f;
       float col_w = col_r - col_l, ah = rc.bottom - rc.top;
-      float side = std::clamp(std::min(col_w - 8.0f, ah - deck_h - 20.0f), 110.0f, 320.0f);
-      float total_h = side + 16.0f + deck_h;
-      float start_y = rc.top + std::max(6.0f, (ah - total_h) * 0.5f), cov_x = col_l + (col_w - side) * 0.5f;
+      float side = std::clamp(std::min(col_w - 8.0f, ah - deck_h - 14.0f), 56.0f, 320.0f);
+      float gap = side < 96.0f ? 8.0f : 16.0f;
+      float total_h = side + gap + deck_h;
+      float start_y = rc.top + std::max(0.0f, (ah - total_h) * 0.5f), cov_x = col_l + (col_w - side) * 0.5f;
       draw_rounded_cover({cov_x, start_y, cov_x + side, start_y + side});
-      draw_meta_and_controls(col_l, col_r, start_y + side + 16.0f);
+      draw_meta_and_controls(col_l, col_r, start_y + side + gap);
       if (overlay_ == OverlayMode::Lyrics) {
-        draw_lyrics_block({rc.left + left_w + 18.0f, rc.top, rc.right - 8.0f, rc.bottom}, false, false);
+        draw_lyrics_block({rc.left + left_w + 18.0f, rc.top, rc.right - 8.0f, rc.bottom}, false);
       }
     } else if (lyrics_in_cover_) {
       np_stage_rc_ = rc;
-      draw_lyrics_block(rc, false, true);
+      draw_lyrics_block(rc, true);
     } else {
       float col_l = rc.left + 12.0f, col_r = rc.right - 12.0f;
       float cw = col_r - col_l, ah = rc.bottom - rc.top;
-      float side = std::clamp(std::min(cw - 16.0f, ah - deck_h - 18.0f), 96.0f, 300.0f);
-      float total_h = side + 14.0f + deck_h;
-      float start_y = rc.top + std::max(4.0f, (ah - total_h) * 0.5f), cov_x = col_l + (cw - side) * 0.5f;
+      float side = std::clamp(std::min(cw - 16.0f, ah - deck_h - 14.0f), 56.0f, 300.0f);
+      float gap = side < 96.0f ? 8.0f : 14.0f;
+      float total_h = side + gap + deck_h;
+      float start_y = rc.top + std::max(0.0f, (ah - total_h) * 0.5f), cov_x = col_l + (cw - side) * 0.5f;
       D2D1_RECT_F cov_rc{cov_x, start_y, cov_x + side, start_y + side};
       np_stage_rc_ = cov_rc;
       draw_rounded_cover(cov_rc);
-      draw_meta_and_controls(col_l, col_r, start_y + side + 14.0f);
+      draw_meta_and_controls(col_l, col_r, start_y + side + gap);
     }
   } else {
     np_cover_scale_ = (player_.is_playing() || player_.is_buffering()) ? 1.0f : 0.94f;
@@ -1024,8 +1025,9 @@ void MainWindow::on_paint() {
     if (auto cur = player_.current_track()) active_key = cur->canonical_key();
     uint64_t now_ms = GetTickCount64();
     bool is_queue = np_queue_visible();
-    bool show_badge = !is_queue && (active_tab_ == MainTab::Mine ||
-                      (active_tab_ == MainTab::Discover && !search_query_.empty() && active_online_source_.empty() && summary_.online_sources.size() > 1));
+    bool show_badge = !is_queue &&
+                      ((active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::LocalPlaylists && mine_sub_ != MineSubTab::CloudPlaylists) ||
+                       (active_tab_ == MainTab::Discover && !search_query_.empty() && active_online_source_.empty() && summary_.online_sources.size() > 1));
     list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering());
     if (overlay_ == OverlayMode::None) {
       bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 2000);

@@ -27,7 +27,7 @@ struct ListHitResult {
 class VirtualList {
  public:
   static constexpr float kRowHeight = 70.0f;
-  static constexpr float kQueueRowHeight = 62.0f;
+  static constexpr float kQueueRowHeight = kRowHeight;
   float row_height() const { return queue_mode_ ? kQueueRowHeight : kRowHeight; }
 
   void set_items(std::vector<TrackItem> items, bool reset_scroll = true);
@@ -101,6 +101,7 @@ class VirtualList {
     std::wstring sub;
     std::wstring badge;
     std::wstring vip;
+    float badge_w = 0.0f;
     bool ready = false;
   };
 

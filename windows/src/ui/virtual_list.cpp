@@ -260,7 +260,7 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
   if (idx < 0) return {};
   bool has_grip = queue_mode_ && items_.size() > 1;
   float cov_l = cell_l + 8.0f;
-  float cov_sz = queue_mode_ ? 44.0f : 50.0f;
+  float cov_sz = 50.0f;
   if (x >= cov_l && x <= cov_l + cov_sz) return {ListHitAction::PlayCover, idx};
   if (x >= cell_r - 36.0f && x <= cell_r - 2.0f) return {ListHitAction::RowAction, idx};
   if (has_grip && x >= cell_r - 58.0f && x < cell_r - 36.0f) return {ListHitAction::DragHandle, idx};
@@ -401,9 +401,9 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   int first = std::max(0, static_cast<int>(std::floor(scroll_y_ / rh))) * cols;
   int last = std::min(static_cast<int>(items_.size()) - 1,
                       (static_cast<int>(std::ceil((scroll_y_ + view_h) / rh)) + 1) * cols - 1);
-  float row_r = is_queue_mode ? 14.0f : 16.0f;
-  float cov_sz = is_queue_mode ? 44.0f : 50.0f;
-  float cov_r = is_queue_mode ? 11.0f : 13.0f;
+  float row_r = 16.0f;
+  float cov_sz = 50.0f;
+  float cov_r = 13.0f;
   bool has_grip = is_queue_mode && items_.size() > 1;
 
   for (int i = first; i <= last; ++i) {
@@ -494,9 +494,9 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       if (!is_hover && is_active && is_playing) {
         float cx = (cover_rc.left + cover_rc.right) * 0.5f;
         float cy = (cover_rc.top + cover_rc.bottom) * 0.5f;
-        float bw = is_queue_mode ? 2.6f : 3.0f;
-        float gap = is_queue_mode ? 2.4f : 2.8f;
-        float hs[3] = {is_queue_mode ? 8.0f : 9.0f, is_queue_mode ? 14.0f : 16.0f, is_queue_mode ? 10.5f : 12.0f};
+        float bw = 3.0f;
+        float gap = 2.8f;
+        float hs[3] = {9.0f, 16.0f, 12.0f};
         for (int b = -1; b <= 1; ++b) {
           float bx = cx + static_cast<float>(b) * (bw + gap) - bw * 0.5f;
           float bh = hs[b + 1];
@@ -504,7 +504,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
         }
       } else {
         IconKind cov_ico = (is_hover && is_active && is_playing) ? IconKind::Pause : IconKind::Play;
-        icons_.draw(dc, brush, cover_rc, cov_ico, is_queue_mode ? 15.0f : 17.0f);
+        icons_.draw(dc, brush, cover_rc, cov_ico, 17.0f);
       }
     }
     brush->SetColor(is_active ? theme.accent : theme.border);
@@ -522,15 +522,27 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     // 来源徽标与 VIP 标签从右向左紧贴操作区排布（队列模式右侧预留 ≡ 排序手柄槽位）
     float mid_y = y0 + rh * 0.5f;
     float right_x = has_grip ? (cell_r - 60.0f) : (cell_r - 38.0f);
-    if (show_badge) {
-      if (tc.badge.empty()) tc.badge = utf8_to_wide(t.source_badge());
+    if (show_badge && t.kind != "playlist") {
+      if (tc.badge.empty()) {
+        tc.badge = (t.kind == "podcast_feed") ? tr(L"订阅", L"Show") : utf8_to_wide(t.source_badge());
+        tc.badge_w = 0.0f;
+      }
       if (!tc.badge.empty()) {
-        D2D1_RECT_F badge_rc = D2D1::RectF(right_x - 52.0f, mid_y - 10.0f, right_x, mid_y + 10.0f);
+        if (tc.badge_w <= 0.0f) {
+          float bw = 52.0f;
+          Microsoft::WRL::ComPtr<IDWriteTextLayout> blay;
+          if (SUCCEEDED(dwrite->CreateTextLayout(tc.badge.c_str(), static_cast<UINT32>(tc.badge.size()), badge_fmt, 200.0f, 20.0f, &blay)) && blay) {
+            DWRITE_TEXT_METRICS bm{};
+            if (SUCCEEDED(blay->GetMetrics(&bm))) bw = (std::min)(96.0f, (std::max)(34.0f, bm.width + 14.0f));
+          }
+          tc.badge_w = bw;
+        }
+        D2D1_RECT_F badge_rc = D2D1::RectF(right_x - tc.badge_w, mid_y - 10.0f, right_x, mid_y + 10.0f);
         brush->SetColor(theme.surface_hover);
         dc->FillRoundedRectangle(D2D1::RoundedRect(badge_rc, 7.0f, 7.0f), brush);
         brush->SetColor(theme.text_secondary);
         dc->DrawText(tc.badge.c_str(), static_cast<UINT32>(tc.badge.size()), badge_fmt, badge_rc, brush);
-        right_x -= 58.0f;
+        right_x -= (tc.badge_w + 6.0f);
       }
     }
     if (!t.vip_tag.empty()) {
@@ -610,10 +622,10 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                    D2D1::RectF(text_left, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
     }
 
-    if (has_grip && (is_hover || is_dragged)) {
+    if (has_grip) {
       float gx = cell_r - 47.0f;
       D2D1_COLOR_F gc = is_dragged ? theme.accent : theme.text_secondary;
-      if (!is_dragged) gc.a *= 0.92f;
+      if (!is_dragged) gc.a *= is_hover ? 0.92f : 0.28f;
       brush->SetColor(gc);
       for (float dx : {-2.0f, 2.0f})
         for (float dy : {-4.0f, 0.0f, 4.0f})

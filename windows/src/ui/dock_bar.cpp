@@ -380,7 +380,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   }
 
   auto draw_tab = [&](D2D1_RECT_F tr, MainTab t) {
-    bool active = (active_tab == t);
+    bool active = (active_overlay == 0 && active_tab == t);
     bool hov = (!active && hover_action == tab_hit_action(t));
     if (active || hov) {
       D2D1_COLOR_F bg = active ? theme.accent_soft : theme.surface_hover;
