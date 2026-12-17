@@ -1090,6 +1090,7 @@ struct MainShellView: View {
                             NowPlayingSheetView(
                                 initialPanel: nowPlayingInitialPanel,
                                 embeddedInShell: true,
+                                windowWidth: winW,
                                 dockPlayerWidth: dockPlayerWidth(winW: winW, isUnified: isUnifiedDock),
                                 externalLocateToken: npQueueLocateToken,
                                 externalTopToken: npQueueTopToken,
