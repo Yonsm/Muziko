@@ -220,7 +220,7 @@ object MuzikoIcons {
                 addCircle(7.5f, 8.2f, 4.7f, Path.Direction.CW)
                 poly(6.75f, 5.6f, 8.25f, 5.6f, 8.25f, 7.45f, 10.1f, 7.45f, 10.1f, 8.95f, 8.25f, 8.95f, 8.25f, 10.8f, 6.75f, 10.8f, 6.75f, 8.95f, 4.9f, 8.95f, 4.9f, 7.45f, 6.75f, 7.45f, close = true)
             })
-            Kind.DRAG_HANDLE -> stroke { line(4f, 6.5f, 20f, 6.5f); line(4f, 12f, 20f, 12f); line(4f, 17.5f, 20f, 17.5f) }
+            Kind.DRAG_HANDLE -> fill { for (y in floatArrayOf(6f, 12f, 18f)) { addCircle(9f, y, 1.5f, Path.Direction.CW); addCircle(15f, y, 1.5f, Path.Direction.CW) } }
             Kind.CLOCK -> stroke {
                 addArc(RectF(4.3f, 3.8f, 20.7f, 20.2f), 135f, -315f)
                 poly(2f, 10f, 4.3f, 12.5f, 6.8f, 10f)
