@@ -647,11 +647,34 @@ namespace Muziko {
             return left;
         }
 
-        private Gtk.Overlay build_lyrics_column () {
-            lrc_overlay = new Gtk.Overlay ();
-            lrc_overlay.hexpand = true;
-            lrc_overlay.vexpand = true;
+        private static Gtk.Overlay wrap_scroll_edges (Gtk.ScrolledWindow sc) {
+            var ov = new Gtk.Overlay () { hexpand = true, vexpand = true, child = sc };
+            var top_line = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { valign = Gtk.Align.START, can_target = false };
+            var bot_line = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { valign = Gtk.Align.END, can_target = false };
+            top_line.add_css_class ("mz-scroll-edge");
+            bot_line.add_css_class ("mz-scroll-edge");
+            ov.add_overlay (top_line);
+            ov.add_overlay (bot_line);
 
+            var adj = sc.vadjustment;
+            uint8 last_mask = 0;
+            var sync = () => {
+                bool overflow = adj.upper - adj.page_size > 2.0;
+                uint8 mask = (overflow && adj.value > 2.0 ? (uint8) 1 : (uint8) 0)
+                           | (overflow && adj.value + adj.page_size < adj.upper - 2.0 ? (uint8) 2 : (uint8) 0);
+                if (mask == last_mask) return;
+                last_mask = mask;
+                if ((mask & 1) != 0) top_line.add_css_class ("visible"); else top_line.remove_css_class ("visible");
+                if ((mask & 2) != 0) bot_line.add_css_class ("visible"); else bot_line.remove_css_class ("visible");
+            };
+            adj.value_changed.connect (() => sync ());
+            adj.notify["upper"].connect (() => sync ());
+            adj.notify["page-size"].connect (() => sync ());
+            Idle.add (() => { sync (); return Source.REMOVE; });
+            return ov;
+        }
+
+        private Gtk.Overlay build_lyrics_column () {
             lrc_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
             lrc_box.margin_top = 80;
             lrc_box.margin_bottom = 100;
@@ -672,20 +695,7 @@ namespace Muziko {
             });
             lrc_scroller.add_controller (scroll_ctrl);
 
-            lrc_overlay.child = lrc_scroller;
-
-            var fade_top = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            fade_top.add_css_class ("mz-lrc-fade-top");
-            fade_top.valign = Gtk.Align.START;
-            fade_top.can_target = false;
-            lrc_overlay.add_overlay (fade_top);
-
-            var fade_bottom = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            fade_bottom.add_css_class ("mz-lrc-fade-bottom");
-            fade_bottom.valign = Gtk.Align.END;
-            fade_bottom.can_target = false;
-            lrc_overlay.add_overlay (fade_bottom);
-
+            lrc_overlay = wrap_scroll_edges (lrc_scroller);
             return lrc_overlay;
         }
 
@@ -704,7 +714,7 @@ namespace Muziko {
             queue_scroller.vexpand = true;
             queue_scroller.child = queue_box;
 
-            queue_pane.append (queue_scroller);
+            queue_pane.append (wrap_scroll_edges (queue_scroller));
             return queue_pane;
         }
 
