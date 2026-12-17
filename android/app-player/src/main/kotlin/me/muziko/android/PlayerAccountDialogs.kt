@@ -776,7 +776,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
     }
-    val segScroll = HorizontalScrollView(this).apply {
+    val segScroll = android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false; isFocusable = false
         addView(segBar)
     }

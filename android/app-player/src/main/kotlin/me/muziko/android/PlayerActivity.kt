@@ -1247,7 +1247,7 @@ class PlayerActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 24) {
             android.icu.text.Collator.getInstance(Locale.CHINA).apply {
                 strength = android.icu.text.Collator.PRIMARY
-                (this as? android.icu.text.RuleBasedCollator)?.isNumericCollation = true
+                (this as? android.icu.text.RuleBasedCollator)?.setNumericCollation(true)
             }
         } else {
             Collator.getInstance(Locale.CHINA).apply { strength = Collator.PRIMARY }
