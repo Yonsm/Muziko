@@ -95,12 +95,12 @@ std::wstring fmt_count_label(const char* zh, const char* en, size_t n) {
 
 D2D1_RECT_F MainWindow::np_queue_card_rect(float w, float dock_top) const {
   if (w >= 1000.0f) {
-    float col_w = (w - 36.0f - 28.0f) / 3.0f;
-    return {18.0f + col_w * 2.0f + 28.0f, kTopBarH + 8.0f, w - 18.0f, dock_top - 10.0f};
+    float col_w = (w - 28.0f - 28.0f) / 3.0f;
+    return {14.0f + col_w * 2.0f + 28.0f, kTopBarH + 8.0f, w - 14.0f, dock_top - 10.0f};
   }
   if (w >= 720.0f) {
-    float left_w = std::clamp((w - 36.0f) * 0.44f, 300.0f, 380.0f);
-    return {18.0f + left_w + 14.0f, kTopBarH + 8.0f, w - 18.0f, dock_top - 10.0f};
+    float left_w = std::clamp((w - 28.0f) * 0.44f, 300.0f, 380.0f);
+    return {14.0f + left_w + 14.0f, kTopBarH + 8.0f, w - 14.0f, dock_top - 10.0f};
   }
   return {18.0f, kTopBarH + 6.0f, w - 18.0f, dock_top - 10.0f};
 }
@@ -732,12 +732,13 @@ void MainWindow::on_paint() {
 
   // 主体内容：全窗沉浸播放页（3/2/1 列自适应）或虚拟化曲目列表（底部常驻 Dock）
   if (np_cover_visible()) {
-    D2D1_RECT_F rc{18.0f, kTopBarH + 8.0f, w - 18.0f, dock_.bounds().top - 10.0f};
+    bool three_col = np_is_three_col();
+    bool is_wide = (w >= 720.0f);
+    float outer_x = (three_col || is_wide) ? 14.0f : 18.0f;
+    D2D1_RECT_F rc{outer_x, kTopBarH + 8.0f, w - outer_x, dock_.bounds().top - 10.0f};
     float rc_w = rc.right - rc.left;
     const TrackItem* cur_tr = player_.current_track();
     bool is_live = cur_tr && cur_tr->kind == "radio";
-    bool three_col = np_is_three_col();
-    bool is_wide = (w >= 720.0f);
     DockOverflow ov = dock_.overflow();
 
     auto draw_rounded_cover = [&](D2D1_RECT_F cov_rc) {

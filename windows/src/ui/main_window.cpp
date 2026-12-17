@@ -527,7 +527,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       } else if (wp == kTimerUpdateCheck) {
         KillTimer(hwnd_, kTimerUpdateCheck);
         int64_t now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-        if (user_store_.auto_check_update && (config_.last_update_check_at <= 0 || now - config_.last_update_check_at >= 86400)) check_for_updates(false, false);
+        if (user_store_.auto_check_update && (config_.last_update_check_at <= 0 || now - config_.last_update_check_at >= 604800)) check_for_updates(false, false);
       }
       return 0;
     case WM_COMMAND:
