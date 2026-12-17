@@ -647,14 +647,14 @@ scrollbar slider:hover {
 
 .mz-queue-grip {
   min-width: 22px;
-  opacity: 0;
+  opacity: 0.28;
   transition: opacity 140ms ease;
 }
 
 .mz-row:hover .mz-queue-grip,
 .mz-row.dragging .mz-queue-grip,
 .mz-queue-grip:hover {
-  opacity: 0.72;
+  opacity: 0.92;
 }
 
 .mz-row:hover {

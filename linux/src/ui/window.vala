@@ -14,6 +14,7 @@ namespace Muziko {
         private Gtk.Box header_box;
         private Gtk.Overlay header_overlay;
         private Gtk.Box header_seg_slot;
+        private Gtk.Label lbl_brand_title;
         private Gtk.Label lbl_slogan;
         private Gtk.Box? update_dot_brand = null; private uint silent_update_timer_id = 0;
         private UpdateInfo? available_update = null; private AboutDialog? active_about_dialog = null;
@@ -63,7 +64,7 @@ namespace Muziko {
                 default_width: ctrl.config.window_w,
                 default_height: ctrl.config.window_h
             );
-            set_size_request (360, 360);
+            set_size_request (360, 480);
             if (ctrl.config.window_max) maximize ();
             this.controller = ctrl;
             this.client = new MuzikoClient ();
@@ -236,8 +237,8 @@ namespace Muziko {
             mark_wrap.valign = Gtk.Align.CENTER;
             mark_wrap.append (new BrandMark (26));
 
-            var title = new Gtk.Label (tr ("众乐乐", "Muziko"));
-            title.add_css_class ("mz-brand-title");
+            lbl_brand_title = new Gtk.Label (tr ("众乐乐", "Muziko"));
+            lbl_brand_title.add_css_class ("mz-brand-title");
 
             lbl_slogan = new Gtk.Label (tr ("独乐乐 · 不如众乐乐", "One World · One Rhythm"));
             lbl_slogan.add_css_class ("mz-brand-sub");
@@ -248,7 +249,7 @@ namespace Muziko {
             var mark_ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = mark_wrap };
             mark_ov.add_overlay (update_dot_brand);
             brand_box.append (mark_ov);
-            brand_box.append (title);
+            brand_box.append (lbl_brand_title);
             brand_btn.child = brand_box;
             brand_btn.clicked.connect (open_about_dialog);
             header.append (brand_btn);
@@ -469,7 +470,7 @@ namespace Muziko {
             if (w <= 0) w = default_width;
             int h = get_height ();
             if (h <= 0) h = default_height;
-            if (!maximized && !fullscreened && w >= 360 && h >= 360) { controller.config.window_w = w; controller.config.window_h = h; }
+            if (!maximized && !fullscreened && w >= 360 && h >= 480) { controller.config.window_w = w; controller.config.window_h = h; }
             now_playing_sheet.set_layout_width (w, h);
             if (w == last_layout_width) return;
             last_layout_width = w;
@@ -499,15 +500,12 @@ namespace Muziko {
 
         private void sync_np_embed () {
             bool open = now_playing_sheet.is_open ();
-            bool wide = last_layout_width >= 720;
-            bool embedded = open && wide;
-            header_overlay.visible = !open || wide;
-            dock.visible = !open || wide;
-            lbl_slogan.visible = !embedded && last_layout_width >= 800;
+            lbl_brand_title.visible = !open || last_layout_width >= 580;
+            lbl_slogan.visible = !open && last_layout_width >= 800;
             dock.set_overlay_mode (open, now_playing_sheet.active_pane, now_playing_sheet.layout_cols);
             dl_bar.margin_top = open ? 54 : 10;
             var seg = now_playing_sheet.segment_widget ();
-            if (embedded) {
+            if (open) {
                 if (seg.get_parent () != header_seg_slot) {
                     var p = seg.get_parent ();
                     if (p is Gtk.CenterBox) ((Gtk.CenterBox) p).center_widget = null;
@@ -515,15 +513,13 @@ namespace Muziko {
                     header_seg_slot.append (seg);
                 }
                 header_seg_slot.visible = true;
-                now_playing_sheet.set_embedded (true, 108);
-            } else {
-                header_seg_slot.visible = false;
-                now_playing_sheet.set_embedded (false, 0);
-            }
-            if (open) {
+                now_playing_sheet.set_embedded (true, last_layout_width < 720 ? 184 : 108);
                 int w = get_width (); if (w <= 0) w = default_width;
                 int h = get_height (); if (h <= 0) h = default_height;
                 now_playing_sheet.set_layout_width (w, h);
+            } else {
+                header_seg_slot.visible = false;
+                now_playing_sheet.set_embedded (false, 0);
             }
         }
 
