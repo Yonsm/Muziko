@@ -42,6 +42,15 @@ struct DockHitResult {
   double seek_ratio = 0.0;
 };
 
+struct DockOverflow {
+  bool fav_hidden = false;
+  bool loop_hidden = false;
+  bool speed_hidden = false;
+  bool sleep_hidden = false;
+  bool vol_mute_hidden = false;
+  bool vol_slider_hidden = false;
+};
+
 /// 宽屏单条合一 Dock（Tab 导航 + 播放控制 + 进度条 + 快捷开关）。
 class DockBar {
  public:
@@ -60,6 +69,7 @@ class DockBar {
   }
   const std::vector<MainTab>& tab_order() const { return tab_order_; }
 
+  DockOverflow overflow() const;
   DockHitResult hit_test(float x, float y) const;
   double seek_ratio_for_x(float x) const;
   double volume_ratio_for_x(float x) const;
