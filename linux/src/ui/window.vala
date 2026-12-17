@@ -104,7 +104,6 @@ namespace Muziko {
             boot_progress.valign = Gtk.Align.START;
             boot_progress.can_target = false;
             boot_progress.visible = false;
-            page_overlay.add_overlay (boot_progress);
             slow_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.CENTER, valign = Gtk.Align.START, margin_top = 8, visible = false };
             slow_bar.add_css_class ("mz-dl-bar");
             var slow_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
@@ -148,6 +147,7 @@ namespace Muziko {
             main_vbox.append (page_overlay);
 
             overlay.child = main_vbox;
+            overlay.add_overlay (boot_progress);
 
             controller.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
             controller.delete_local_requested.connect (confirm_delete_local_track);

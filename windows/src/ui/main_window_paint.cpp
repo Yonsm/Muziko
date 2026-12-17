@@ -987,13 +987,13 @@ void MainWindow::on_paint() {
           D2D1_GRADIENT_STOP stops[3] = {{0.0f, acc0}, {0.5f, theme_.accent}, {1.0f, acc0}};
           Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> sc;
           if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 3, sc.GetAddressOf())) && sc &&
-              SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, 52.0f}, {1.0f, 52.0f}), sc.Get(), sweep_brush_.brush.GetAddressOf()))) {
+              SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, 0.0f}, {1.0f, 0.0f}), sc.Get(), sweep_brush_.brush.GetAddressOf()))) {
             sweep_brush_.c0 = theme_.accent; sweep_brush_.valid = true;
           }
         }
         if (sweep_brush_.brush) {
-          sweep_brush_.brush->SetStartPoint({x0, 52.0f}); sweep_brush_.brush->SetEndPoint({x0 + bar_w, 52.0f});
-          dc->FillRectangle({x0, 52.0f, x0 + bar_w, 54.0f}, sweep_brush_.brush.Get());
+          sweep_brush_.brush->SetStartPoint({x0, 0.0f}); sweep_brush_.brush->SetEndPoint({x0 + bar_w, 0.0f});
+          dc->FillRectangle({x0, 0.0f, x0 + bar_w, 2.0f}, sweep_brush_.brush.Get());
         }
       }
       bool show_slow = !batch_dl_running_ && !dialogs::is_toast_visible() && tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_ && now_ms - tab_loading_since_ms_ >= 5000;
