@@ -1334,6 +1334,11 @@ void MainWindow::on_lbutton_up() {
         queue_sort_mode_.clear(); rebuild_queue_list(false);
       }
     }
+    POINT pt{};
+    if (GetCursorPos(&pt) && ScreenToClient(hwnd_, &pt)) {
+      float scale = 96.0f / d2d_.dpi();
+      list_.on_mouse_move(static_cast<float>(pt.x) * scale, static_cast<float>(pt.y) * scale);
+    }
     invalidate(false);
   } else if (int real_idx = queue_real_index(from_disp); real_idx >= 0) {
     if (hit_act == ListHitAction::PlayCover) {

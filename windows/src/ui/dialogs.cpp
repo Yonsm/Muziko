@@ -957,7 +957,7 @@ template <typename StateT, typename PreTranslateFn>
   requires std::invocable<PreTranslateFn, HWND, const MSG&>
 bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const std::wstring& title,
                       int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st,
-                      PreTranslateFn&& pre_translate, bool focus_owner_on_exit = false, DWORD ex_style = 0) {
+                      PreTranslateFn&& pre_translate, bool focus_owner_on_exit = false, DWORD ex_style = 0, bool fill_owner_h = false) {
   HINSTANCE hinst = GetModuleHandleW(nullptr);
   WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc);
   if (!GetClassInfoExW(hinst, cls_name, &wc)) {
@@ -974,6 +974,25 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
     RegisterClassExW(&wc);
   }
   st->dpi = owner ? GetDpiForWindow(owner) : 96;
+  if (st->dpi == 0) st->dpi = 96;
+  int lim_w = 0, lim_h = 0;
+  if (owner && IsWindow(owner)) {
+    RECT orc{};
+    if (GetClientRect(owner, &orc)) {
+      lim_w = MulDiv(orc.right - orc.left, 96, static_cast<int>(st->dpi)) - 24;
+      lim_h = MulDiv(orc.bottom - orc.top, 96, static_cast<int>(st->dpi)) - 48;
+    }
+  }
+  RECT work = monitor_work_rect(owner);
+  int wa_w = MulDiv(work.right - work.left, 96, static_cast<int>(st->dpi)) - 24;
+  int wa_h = MulDiv(work.bottom - work.top, 96, static_cast<int>(st->dpi)) - 80;
+  if (wa_w > 0) lim_w = (lim_w > 0) ? (std::min)(lim_w, wa_w) : wa_w;
+  if (wa_h > 0) lim_h = (lim_h > 0) ? (std::min)(lim_h, wa_h) : wa_h;
+  if (lim_w > 0) dip_w = (std::min)(dip_w, (std::max)(320, lim_w));
+  if (lim_h > 0) {
+    int max_h = (std::max)(240, lim_h);
+    dip_h = fill_owner_h ? max_h : (std::min)(dip_h, max_h);
+  }
   DWORD clean_style = (style & ~(WS_POPUP | WS_VSCROLL | WS_VISIBLE)) | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
   DWORD clean_ex = ex_style;
   RECT wr{0, 0, scale_px(dip_w, st->dpi), scale_px(dip_h, st->dpi)};
@@ -1004,8 +1023,8 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
 
 template <typename StateT>
 bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const std::wstring& title,
-                      int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st, DWORD ex_style = 0) {
-  return run_modal_dialog(owner, cls_name, proc, title, dip_w, dip_h, style, st, [](HWND, const MSG&) { return false; }, false, ex_style);
+                      int dip_w, int dip_h, DWORD style, const std::shared_ptr<StateT>& st, DWORD ex_style = 0, bool fill_owner_h = false) {
+  return run_modal_dialog(owner, cls_name, proc, title, dip_w, dip_h, style, st, [](HWND, const MSG&) { return false; }, false, ex_style, fill_owner_h);
 }
 
 template <typename DialogT, typename ConfigureFn>
@@ -3920,47 +3939,18 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary, const UserStor
   return st->action;
 }
 
-static int clamp_dialog_h(HWND owner, int desired_h, int min_h, bool fill_owner = false, int max_fill_h = 680) {
-  int limit = 0;
-  UINT dpi = (owner && IsWindow(owner)) ? GetDpiForWindow(owner) : 96;
-  if (dpi == 0) dpi = 96;
-  if (owner && IsWindow(owner)) {
-    RECT orc{};
-    if (GetClientRect(owner, &orc)) limit = MulDiv(orc.bottom - orc.top, 96, static_cast<int>(dpi)) - 48;
-  }
-  HMONITOR mon = owner ? MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
-  MONITORINFO mi{}; mi.cbSize = sizeof(mi);
-  if (mon && GetMonitorInfoW(mon, &mi)) {
-    int wa_h = MulDiv(mi.rcWork.bottom - mi.rcWork.top, 96, static_cast<int>(dpi)) - 80;
-    if (wa_h > 0) limit = (limit > 0) ? (std::min)(limit, wa_h) : wa_h;
-  }
-  int h = (fill_owner && limit > 0) ? (std::min)(max_fill_h, (std::max)(desired_h, limit)) : desired_h;
-  if (limit > 0) h = (std::min)(h, limit);
-  return (std::max)(min_h, h);
-}
-
 void show_vip_dialog(HWND owner, const ServiceSummary& summary, const std::vector<VIPStatus>& vip_list, VipUpdatedCallback on_updated) {
   auto vips = summary.vip_sources(); if (vips.empty()) return;
   if (!summary.read_only) {
     auto st = std::make_shared<VipFlatDialogState>();
     st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
-    int dlg_h = clamp_dialog_h(owner, 500, 380);
-    run_modal_dialog(owner, L"MuzikoVipFlatDlg", modal_wnd_proc<VipFlatDialogState, vip_flat_msg>, tr(L"平台账号", L"Accounts"), 500, dlg_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+    run_modal_dialog(owner, L"MuzikoVipFlatDlg", modal_wnd_proc<VipFlatDialogState, vip_flat_msg>, tr(L"平台账号", L"Accounts"), 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
     return;
   }
   auto st = std::make_shared<VipDialogState>();
   st->summary = summary; st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
   int rows_n = std::max<int>(1, static_cast<int>(st->sources.size()));
   int dyn_h = 76 + rows_n * 64 + (rows_n - 1) * 10;
-  if (owner && IsWindow(owner)) {
-    RECT orc{};
-    if (GetClientRect(owner, &orc)) {
-      UINT dpi = GetDpiForWindow(owner);
-      if (dpi == 0) dpi = 96;
-      int max_h = MulDiv(orc.bottom - orc.top, 96, static_cast<int>(dpi)) - 48;
-      if (max_h >= 180) dyn_h = std::min<int>(dyn_h, max_h);
-    }
-  }
   run_modal_dialog(owner, L"MuzikoVipAccountsDlg", modal_wnd_proc<VipDialogState, vip_msg>, tr(L"平台账号", L"Accounts"), 500, dyn_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
 }
 
@@ -3988,8 +3978,7 @@ bool show_transfer_dialog(HWND owner, const std::string& kind, std::function<voi
   auto st = std::make_shared<TransferDialogState>();
   st->kind = kind; st->on_imported = std::move(on_imported); st->on_copy = std::move(on_copy);
   std::wstring title = (kind == "vip") ? tr(L"平台账号迁移", L"Platform Accounts Transfer") : (kind == "sources" ? tr(L"动态音源迁移", L"Dynamic Sources Transfer") : tr(L"用户数据迁移", L"User Data Transfer"));
-  int dlg_h = clamp_dialog_h(owner, 500, 380);
-  run_modal_dialog(owner, L"MuzikoTransferDlg", modal_wnd_proc<TransferDialogState, transfer_dialog_msg>, title, 500, dlg_h, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
+  run_modal_dialog(owner, L"MuzikoTransferDlg", modal_wnd_proc<TransferDialogState, transfer_dialog_msg>, title, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
   return true;
 }
 
@@ -3997,8 +3986,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
   changed_out = false;
   auto st = std::make_shared<SourcesDialogState>();
   st->edit_mode = initial_edit; st->on_copy = std::move(on_copy); st->on_saved = std::move(on_saved);
-  int dlg_h = clamp_dialog_h(owner, 520, 380, true, 680);
-  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, dlg_h, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
+  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st, 0, true);
   changed_out = st->changed;
   return st->loaded;
 }
@@ -4053,8 +4041,7 @@ void show_track_info(HWND owner, const TrackItem& track, const TrackInfoOptions&
 
 UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info) {
   auto st = std::make_shared<UpdateDialogState>(); st->info = info;
-  int dlg_h = clamp_dialog_h(owner, 420, 340);
-  run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 500, dlg_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+  run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 500, 420, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
   return st->action;
 }
 
