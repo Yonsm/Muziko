@@ -57,23 +57,37 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
   int show = (config_.window_max && ncmdshow != SW_SHOWMINIMIZED && ncmdshow != SW_SHOWMINNOACTIVE) ? SW_SHOWMAXIMIZED : ncmdshow;
   bool placed = false;
   if (config_.window_x != INT_MIN) {
-    RECT rc{config_.window_x, config_.window_y, config_.window_x + config_.window_w, config_.window_y + config_.window_h};
-    if (HMONITOR mon = MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST)) {
+    LONG ws_off_x = 0, ws_off_y = 0;
+    if (HMONITOR pri = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY)) {
+      MONITORINFO pmi{}; pmi.cbSize = sizeof(pmi);
+      if (GetMonitorInfoW(pri, &pmi)) {
+        ws_off_x = pmi.rcWork.left - pmi.rcMonitor.left;
+        ws_off_y = pmi.rcWork.top - pmi.rcMonitor.top;
+      }
+    }
+    RECT screen_rc{
+        config_.window_x + ws_off_x,
+        config_.window_y + ws_off_y,
+        config_.window_x + config_.window_w + ws_off_x,
+        config_.window_y + config_.window_h + ws_off_y};
+    if (HMONITOR mon = MonitorFromRect(&screen_rc, MONITOR_DEFAULTTONEAREST)) {
       MONITORINFO mi{}; mi.cbSize = sizeof(mi);
       if (GetMonitorInfoW(mon, &mi)) {
         const RECT& work = mi.rcWork;
-        const RECT& mon_rc = mi.rcMonitor;
         LONG work_w = work.right - work.left;
         LONG work_h = work.bottom - work.top;
-        LONG w = std::min<LONG>(rc.right - rc.left, work_w);
-        LONG h = std::min<LONG>(rc.bottom - rc.top, work_h);
-        LONG off_x = work.left - mon_rc.left;
-        LONG off_y = work.top - mon_rc.top;
-        rc.left = std::clamp<LONG>(rc.left, off_x, std::max<LONG>(off_x, off_x + work_w - w));
-        rc.top = std::clamp<LONG>(rc.top, off_y, std::max<LONG>(off_y, off_y + work_h - h));
-        rc.right = rc.left + w;
-        rc.bottom = rc.top + h;
+        LONG w = std::clamp<LONG>(screen_rc.right - screen_rc.left, std::min<LONG>(360, work_w), work_w);
+        LONG h = std::clamp<LONG>(screen_rc.bottom - screen_rc.top, std::min<LONG>(480, work_h), work_h);
+        screen_rc.left = std::clamp<LONG>(screen_rc.left, work.left, std::max<LONG>(work.left, work.right - w));
+        screen_rc.top = std::clamp<LONG>(screen_rc.top, work.top, std::max<LONG>(work.top, work.bottom - h));
+        screen_rc.right = screen_rc.left + w;
+        screen_rc.bottom = screen_rc.top + h;
       }
+      RECT rc{
+          screen_rc.left - ws_off_x,
+          screen_rc.top - ws_off_y,
+          screen_rc.right - ws_off_x,
+          screen_rc.bottom - ws_off_y};
       WINDOWPLACEMENT wp{sizeof(wp), 0, static_cast<UINT>(show), {-1, -1}, {-1, -1}, rc};
       placed = SetWindowPlacement(hwnd_, &wp) != FALSE;
     }
@@ -642,10 +656,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_APP_TRAY_ICON:
       if (lp == WM_LBUTTONUP || lp == WM_LBUTTONDBLCLK) {
-        ShowWindow(hwnd_, SW_SHOW);
-        ShowWindow(hwnd_, SW_RESTORE);
-        SetForegroundWindow(hwnd_);
-        SetFocus(hwnd_);
+        restore_and_activate();
       } else if (lp == WM_RBUTTONUP) {
         show_tray_menu();
       }
@@ -660,10 +671,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       break;
     }
     case WM_APP_ACTIVATE_EXISTING:
-      ShowWindow(hwnd_, SW_SHOW);
-      ShowWindow(hwnd_, SW_RESTORE);
-      SetForegroundWindow(hwnd_);
-      SetFocus(hwnd_);
+      restore_and_activate();
       return 0;
     default:
       break;
