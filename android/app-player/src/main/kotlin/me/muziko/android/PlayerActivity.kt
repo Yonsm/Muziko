@@ -555,7 +555,7 @@ class PlayerActivity : Activity() {
                 KeyEvent.KEYCODE_F5 -> { refreshCurrentTab(); return true }
                 KeyEvent.KEYCODE_SPACE -> { triggerPlayOrFallback(); return true }
                 KeyEvent.KEYCODE_F -> { eng?.currentTrack?.let { toggleFavorite(it) }; return true }
-                KeyEvent.KEYCODE_L -> { openNowPlaying(2); return true }
+                KeyEvent.KEYCODE_L -> { if (eng?.currentTrack?.supportsLyrics == true) openNowPlaying(2); return true }
                 KeyEvent.KEYCODE_Q -> { openNowPlaying(1); return true }
                 KeyEvent.KEYCODE_SLASH -> { if (searchBarBox.visibility == View.VISIBLE) { searchEt.requestFocus(); searchEt.post { showSearchHistoryDropdown(allowNonTouch = true) }; return true } }
             }
