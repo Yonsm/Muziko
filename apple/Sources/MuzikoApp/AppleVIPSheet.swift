@@ -89,8 +89,9 @@ public struct AppleVIPSheet: View {
         guard force || selectedID != pf.id else { return }
         stopQrPoll()
         selectedID = pf.id
-        let loggedIn = vipMap[pf.id]?.loggedIn ?? false
-        applyMode((!loggedIn && pf.supportsQr) ? .qr : .manual, for: pf)
+        let v = vipMap[pf.id]
+        let needsLogin = !(v?.loggedIn ?? false) || v?.tokenState == .invalid
+        applyMode((needsLogin && pf.supportsQr) ? .qr : .manual, for: pf)
     }
 
     private func startQrLogin(for pf: SourceMeta) {
