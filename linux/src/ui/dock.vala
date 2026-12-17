@@ -44,6 +44,9 @@ namespace Muziko {
         private int visible_tab_count = 5;
         private bool updating_seek = false;
         private bool updating_vol = false;
+        private string active_tab_id = "";
+        private bool overlay_open = false;
+        private bool overlay_queue = false;
 
         public signal void tab_selected (string tab_id);
         public signal void open_now_playing (bool show_queue, bool show_lyrics = false);
@@ -337,10 +340,23 @@ namespace Muziko {
         }
 
         public void set_active_tab (string tab_id) {
+            active_tab_id = tab_id;
+            sync_overlay_tabs ();
+        }
+
+        public void set_overlay_mode (bool open, bool queue_mode) {
+            overlay_open = open;
+            overlay_queue = queue_mode;
+            sync_overlay_tabs ();
+        }
+
+        private void sync_overlay_tabs () {
             tab_buttons.foreach ((id, btn) => {
-                if (id == tab_id) btn.add_css_class ("active");
+                if (!overlay_open && id == active_tab_id) btn.add_css_class ("active");
                 else btn.remove_css_class ("active");
             });
+            if (overlay_open && overlay_queue) btn_queue.add_css_class ("active");
+            else btn_queue.remove_css_class ("active");
         }
 
         /**
