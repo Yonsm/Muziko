@@ -119,9 +119,21 @@ extension MainShellView {
         return winW - 32 - tabsW
     }
 
-    private func toggleNowPlayingPanel(_ panel: Int, fromMiniInfo: Bool = false, isSingleCol: Bool = false) {
+    func nowPlayingColumnCount(winW: CGFloat) -> Int {
+        let hPad: CGFloat = winW <= 430 ? 12 : 16
+        return NowPlayingSheetView.columnCount(for: winW - hPad * 2)
+    }
+
+    #if os(macOS)
+    var currentNowPlayingCols: Int {
+        nowPlayingColumnCount(winW: NSApp.keyWindow?.contentLayoutRect.width ?? NSApp.mainWindow?.contentLayoutRect.width ?? 1000)
+    }
+    #endif
+
+    func toggleNowPlayingPanel(_ panel: Int, fromMiniInfo: Bool = false, cols: Int = 1) {
         #if os(macOS)
-        if showNowPlaying && (nowPlayingInitialPanel == panel || (fromMiniInfo && !isSingleCol)) {
+        let curPanel = (cols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel
+        if showNowPlaying && (cols == 3 || curPanel == panel || (fromMiniInfo && cols > 1)) {
             showNowPlaying = false
             return
         }
@@ -138,9 +150,8 @@ extension MainShellView {
         let isCompactWide = winW < 1024
         let playerW = dockPlayerWidth(winW: winW, isUnified: isUnified)
         let dockShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        let npCols = NowPlayingSheetView.columnCount(for: winW)
-        let showPanelBtns = npCols < 3
-        let activePanel = showNowPlaying ? nowPlayingInitialPanel : -1
+        let npCols = nowPlayingColumnCount(winW: winW)
+        let activePanel = showNowPlaying ? (npCols == 3 ? 3 : ((npCols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel)) : -1
         if !isUnified {
             #if os(iOS)
             let stackGap: CGFloat = 6
@@ -162,9 +173,8 @@ extension MainShellView {
                     playerWidth: playerW,
                     isCompact: isCompactDock,
                     isNowPlayingOpen: showNowPlaying,
-                    showPanelButtons: showPanelBtns,
                     activeNowPlayingPanel: activePanel,
-                    onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, isSingleCol: npCols == 1) }
+                    onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: npCols) }
                 )
                 .padding(.horizontal, isCompactDock ? 10 : 14)
                 .frame(maxWidth: .infinity)
@@ -209,9 +219,8 @@ extension MainShellView {
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
                     isNowPlayingOpen: showNowPlaying,
-                    showPanelButtons: showPanelBtns,
                     activeNowPlayingPanel: activePanel,
-                    onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, isSingleCol: npCols == 1) }
+                    onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: npCols) }
                 )
                 .frame(maxWidth: .infinity)
             }
@@ -398,7 +407,6 @@ struct DockPlayerConsole: View {
     var showProgressRow: Bool = true
     var isInlineAccessory: Bool = false
     var isNowPlayingOpen: Bool = false
-    var showPanelButtons: Bool = true
     var activeNowPlayingPanel: Int = -1
     let onOpenNowPlaying: (Int, Bool) -> Void
     private static let optTransition: AnyTransition = .opacity.combined(with: .scale(scale: 0.88))
@@ -406,11 +414,10 @@ struct DockPlayerConsole: View {
     @State private var infoHovered: Bool = false
     @State private var playHovered: Bool = false
     @State private var speedHovered: Bool = false
-    @State private var deletingTrack: TrackItem? = nil
     #endif
 
     enum Tool: Int, CaseIterable {
-        case fav, loop, speed, sleep, playlist, download, info, volumeMute, volumeSlider
+        case fav, loop, speed, sleep, volumeMute, volumeSlider
     }
 
     static func speedText(rate: Float, isLive: Bool) -> String {
@@ -418,27 +425,15 @@ struct DockPlayerConsole: View {
         return rate.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.1fx", rate) : String(format: "%gx", rate)
     }
 
-    // 统一优先级预算（宽度不足时从右往左逐个隐藏最后一个；不随 isNowPlayingOpen 变化，保证播控区位置恒定不跳动）：
-    // 收藏 → 循环 → 倍速 → 休眠 → 歌单 → 下载/删除 → 信息 → 音量图标 → 音量条
-    static func visibleTools(
-        for playerWidth: CGFloat,
-        canWriteLibrary: Bool,
-        canFavorite: Bool,
-        track: TrackItem?,
-        hasPanelButtons: Bool = true
-    ) -> Set<Tool> {
-        var left = playerWidth - (hasPanelButtons ? 410 : 338)
+    // 播放器全局控制宽度预算（宽度不足时从右往左逐个隐藏，不随播放页开关跳动）：收藏 → 循环 → 倍速 → 休眠 → 音量
+    static func visibleTools(for playerWidth: CGFloat, canFavorite: Bool) -> Set<Tool> {
+        var left = playerWidth - 410
         var out = Set<Tool>()
-        let canDownload = canWriteLibrary && (track?.isDownloadable ?? false)
-        let canDeleteLocal = !canDownload && canWriteLibrary && track?.kind == "library" && !(track?.localFile.isEmpty ?? true)
         let candidates: [(Tool, CGFloat, Bool)] = [
             (.fav, 36, canFavorite),
             (.loop, 36, true),
             (.speed, 44, true),
             (.sleep, 36, true),
-            (.playlist, 36, track == nil || track?.kind != "radio"),
-            (.download, 36, canDownload || canDeleteLocal),
-            (.info, 36, true),
             (.volumeMute, 32, true),
             (.volumeSlider, 74, true),
         ]
@@ -455,13 +450,7 @@ struct DockPlayerConsole: View {
         let hasQueue = !player.queue.isEmpty
         let hasTrack = track != nil
         let canFav = track == nil || state.canFavorite(track!)
-        let tools: Set<Tool> = isInlineAccessory ? [] : Self.visibleTools(
-            for: playerWidth,
-            canWriteLibrary: state.features.canWriteLibrary,
-            canFavorite: canFav,
-            track: track,
-            hasPanelButtons: showPanelButtons
-        )
+        let tools: Set<Tool> = isInlineAccessory ? [] : Self.visibleTools(for: playerWidth, canFavorite: canFav)
         let dense = isCompact || !showProgressRow
         let coverSize: CGFloat = isInlineAccessory ? 28 : (!showProgressRow ? 32 : (isCompact ? 34 : 38))
         let coverRadius: CGFloat = isInlineAccessory ? 7 : (!showProgressRow ? 8 : (isCompact ? 9 : 10))
@@ -525,29 +514,27 @@ struct DockPlayerConsole: View {
                 .help(isNowPlayingOpen ? tr("收起正在播放", "Close Now Playing") : tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
 
                 HStack(spacing: dense ? 1 : 3) {
-                    if !isInlineAccessory, showPanelButtons {
+                    if !isInlineAccessory {
                         if !isCompact {
                             let canLyric = track?.supportsLyrics ?? false
                             dockIconButton(
                                 "muziko.lyrics",
-                                active: activeNowPlayingPanel == 2,
+                                active: activeNowPlayingPanel == 2 || activeNowPlayingPanel == 3,
                                 disabled: !canLyric,
                                 help: (!hasTrack || canLyric) ? tr("同步歌词", "Lyrics") : tr("播客与电台不支持歌词", "Lyrics unavailable for podcasts & radio")
                             ) {
                                 guard canLyric else { return }
                                 onOpenNowPlaying(2, false)
                             }
-                            .transition(Self.optTransition)
                         }
 
                         dockIconButton(
                             "muziko.queue",
-                            active: activeNowPlayingPanel == 1,
+                            active: activeNowPlayingPanel == 1 || activeNowPlayingPanel == 3,
                             help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")
                         ) {
                             onOpenNowPlaying(1, false)
                         }
-                        .transition(Self.optTransition)
                     }
 
                     dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (←)", "Previous (←)")) {
@@ -661,38 +648,6 @@ struct DockPlayerConsole: View {
                     }
 
                     #if os(macOS)
-                    if tools.contains(.playlist) {
-                        let canAddPl = track.map { $0.kind != "radio" } ?? false
-                        dockIconButton("text.badge.plus", disabled: !canAddPl, help: tr("添加到自定义歌单", "Add to playlist")) {
-                            if let track { MacDialogRouter.presentAddToPlaylist(track: track, pal: pal, state: state) }
-                        }
-                        .transition(Self.optTransition)
-                    }
-
-                    if tools.contains(.download) {
-                        let canDownload = state.features.canWriteLibrary && (track?.isDownloadable ?? false)
-                        if let track, canDownload {
-                            dockIconButton("arrow.down.to.line", help: tr("下载当前曲目到曲库", "Download current track to library")) {
-                                state.enqueueDownloads([track])
-                            }
-                            .transition(Self.optTransition)
-                        } else if let track {
-                            dockIconButton("trash", help: tr("从曲库删除", "Delete from library")) {
-                                deletingTrack = track
-                            }
-                            .transition(Self.optTransition)
-                        }
-                    }
-
-                    if tools.contains(.info) {
-                        dockIconButton("info.circle", disabled: !hasTrack, help: tr("曲目详情与链接", "Track Info & Links")) {
-                            if let track { MacDialogRouter.presentTrackInfo(track: track, pal: pal, state: state, player: player) }
-                        }
-                        .transition(Self.optTransition)
-                    }
-                    #endif
-
-                    #if os(macOS)
                     if tools.contains(.volumeMute) {
                         MuzikoIconBtn(player.volume <= 0.01 ? "speaker.slash" : "speaker.wave.2", pal: pal, size: 28, iconSize: 13, active: player.volume <= 0.01, tint: pal.text3) {
                             player.toggleMute()
@@ -714,14 +669,6 @@ struct DockPlayerConsole: View {
             }
             .frame(height: 44)
         }
-        #if os(macOS)
-        .alert(tr("删除曲目", "Delete Track"), isPresented: Binding(get: { deletingTrack != nil }, set: { if !$0 { deletingTrack = nil } }), presenting: deletingTrack) { track in
-            Button(tr("删除", "Delete"), role: .destructive) { Task { await state.deleteLocalTrack(track) } }
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-        } message: { track in
-            Text(tr("确定从本机曲库删除「\(track.title)」吗？此操作不可撤销。", "Delete \"\(track.title)\" from your library? This cannot be undone."))
-        }
-        #endif
     }
 
     private var dockCoverPlaceholder: some View {
@@ -802,22 +749,21 @@ struct DockGlassSurfaceModifier: ViewModifier {
     let shape: RoundedRectangle
     var wide: Bool = false
 
+    @ViewBuilder
     func body(content: Content) -> some View {
         #if os(iOS)
         let shadowR: CGFloat = wide ? 18 : 14, shadowY: CGFloat = wide ? 8 : 6, cardAlpha = 0.62, lineW: CGFloat = 0.75
         #else
         let shadowR: CGFloat = wide ? 22 : 18, shadowY: CGFloat = wide ? 10 : 8, cardAlpha = 0.72, lineW: CGFloat = 1
         #endif
-        Group {
-            if #available(iOS 26.0, macOS 26.0, *) {
-                content.glassEffect(.regular.tint(pal.card.opacity(0.35)), in: shape)
-            } else {
-                content
-                    .background(.ultraThinMaterial, in: shape)
-                    .background(pal.card.opacity(cardAlpha), in: shape)
-                    .overlay(shape.stroke(pal.lineStrong, lineWidth: lineW))
-            }
+        if #available(iOS 26.0, macOS 26.0, *) {
+            content.glassEffect(.regular.tint(pal.card.opacity(0.35)), in: shape)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .background(pal.card.opacity(cardAlpha), in: shape)
+                .overlay(shape.stroke(pal.lineStrong, lineWidth: lineW))
+                .shadow(color: pal.dockShadow, radius: shadowR, y: shadowY)
         }
-        .shadow(color: pal.dockShadow, radius: shadowR, y: shadowY)
     }
 }

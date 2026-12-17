@@ -25,8 +25,12 @@ struct MainShellView: View {
 
     #if os(iOS)
     @State private var showAboutSheet: Bool = false
-    #endif
+    @State private var showSourcesSheet: Bool = false
     @State private var showVIPSheet: Bool = false
+    @State var showNewPlaylistAlert: Bool = false
+    @State var addToPlaylistTrack: TrackItem? = nil
+    @State var trackInfoTarget: TrackItem? = nil
+    #endif
     @State var onlineQuery: String = ""
     @State var localQueryInput: String = ""
     @State var podcastQuery: String = ""
@@ -35,14 +39,11 @@ struct MainShellView: View {
     @State var mineQuery: String = ""
     @State var mineMode: MineTabMode = .favorites
 
-    @State var showNewPlaylistAlert: Bool = false
     @State var renamePlaylistTarget: PlaylistInfo? = nil
     @State var renamePlaylistName: String = ""
     @State var deletePlaylistTarget: PlaylistInfo? = nil
     @State var deletingLocalTrack: TrackItem? = nil
     @State var confirmClearHistory: Bool = false
-    @State var addToPlaylistTrack: TrackItem? = nil
-    @State var trackInfoTarget: TrackItem? = nil
     @State private var refreshSeq: Int = 0
     @State var podcastPresetCat: String = ""
     #if os(macOS)
@@ -209,7 +210,7 @@ struct MainShellView: View {
         .onValueChange(of: state.radioSubs.isEmpty) { if $0 && mineMode == .radio { mineMode = .history; state.setMineTab("hist") } }
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .muzikoShowAbout)) { _ in
-            presentSettingsDialog()
+            openSettings()
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoPickMusicFolder)) { _ in
             guard !state.features.isRemote else { return }
@@ -232,7 +233,7 @@ struct MainShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoShowTrackInfo)) { _ in
             guard !hasBlockingModal, let cur = player.currentTrack else { return }
-            trackInfoTarget = cur
+            openTrackInfo(cur)
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleFavorite)) { _ in
             guard !hasBlockingModal, let cur = player.currentTrack else { return }
@@ -240,11 +241,11 @@ struct MainShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleLyrics)) { _ in
             guard !hasBlockingModal else { return }
-            if showNowPlaying && nowPlayingInitialPanel == 2 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }
+            toggleNowPlayingPanel(2, cols: currentNowPlayingCols)
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleQueue)) { _ in
             guard !hasBlockingModal else { return }
-            if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }
+            toggleNowPlayingPanel(1, cols: currentNowPlayingCols)
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoDownloadCurrent)) { _ in
             guard !hasBlockingModal, state.features.canWriteLibrary, let cur = player.currentTrack, cur.isDownloadable else { return }
@@ -288,32 +289,18 @@ struct MainShellView: View {
         }
         #endif
         #if os(iOS)
+        .fullScreenCover(isPresented: $showSourcesSheet) {
+            SourcesManageSheet { showSourcesSheet = false }.environmentObject(state)
+        }
         .fullScreenCover(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false }).environmentObject(state)
         }
-        #else
-        .onValueChange(of: showVIPSheet) { on in
-            guard on else { return }
-            showVIPSheet = false
-            presentVIPDialog()
-        }
-        #endif
-        #if os(iOS)
         .fullScreenCover(isPresented: $showNewPlaylistAlert) {
             AddToPlaylistModal(pal: pal, track: nil, onCreated: { _ in
                 mineMode = .localPlaylists
                 state.setMineTab("localpls")
             }, onClose: { showNewPlaylistAlert = false })
                 .environmentObject(state)
-        }
-        #else
-        .onValueChange(of: showNewPlaylistAlert) { on in
-            guard on else { return }
-            showNewPlaylistAlert = false
-            MacDialogRouter.presentAddToPlaylist(track: nil, pal: pal, state: state) { _ in
-                mineMode = .localPlaylists
-                state.setMineTab("localpls")
-            }
         }
         #endif
         .alert(tr("重命名歌单", "Rename Playlist"), isPresented: Binding(get: { renamePlaylistTarget != nil }, set: { if !$0 { renamePlaylistTarget = nil } }), presenting: renamePlaylistTarget) { pl in
@@ -379,17 +366,6 @@ struct MainShellView: View {
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)
         }
-        #else
-        .onValueChange(of: addToPlaylistTrack?.id) { _ in
-            guard let track = addToPlaylistTrack else { return }
-            addToPlaylistTrack = nil
-            presentAddToPlaylistDialog(track)
-        }
-        .onValueChange(of: trackInfoTarget?.id) { _ in
-            guard let track = trackInfoTarget else { return }
-            trackInfoTarget = nil
-            presentTrackInfoDialog(track)
-        }
         #endif
 
         #if os(iOS)
@@ -433,64 +409,80 @@ struct MainShellView: View {
     // MARK: - Top Brand & Contextual Action Header
 
     private func topHeader(winW: CGFloat) -> some View {
+        #if os(macOS)
+        let npCols = showNowPlaying ? nowPlayingColumnCount(winW: winW) : 3
+        let showNpSeg = showNowPlaying
+        let showBrandTitle = !showNpSeg || winW >= 580
+        let showTagline = winW >= 800 && !showNpSeg
+        #else
+        let showBrandTitle = true
         let showTagline = winW >= 800
-        return HStack(spacing: 12) {
-            let isBrandHover: Bool = {
-                #if os(macOS)
-                return brandHovered
-                #else
-                return false
-                #endif
-            }()
-            Button {
-                #if os(macOS)
-                presentSettingsDialog()
-                #else
-                showAboutSheet = true
-                #endif
-            } label: {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(isBrandHover ? pal.cardHover : pal.card)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(isBrandHover ? pal.lineStrong : pal.line, lineWidth: 1)
-                            )
-                            .shadow(color: pal.shadowColor, radius: 6, y: 2)
-                        MuzikoBrandGlyph(color: pal.accent, size: muzikoNavSide == 40 ? 26 : 24)
+        #endif
+        return ZStack {
+            HStack(spacing: 12) {
+                let isBrandHover: Bool = {
+                    #if os(macOS)
+                    return brandHovered
+                    #else
+                    return false
+                    #endif
+                }()
+                Button {
+                    openSettings()
+                } label: {
+                    HStack(spacing: 11) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(isBrandHover ? pal.cardHover : pal.card)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .stroke(isBrandHover ? pal.lineStrong : pal.line, lineWidth: 1)
+                                )
+                                .shadow(color: pal.shadowColor, radius: 6, y: 2)
+                            MuzikoBrandGlyph(color: pal.accent, size: muzikoNavSide == 40 ? 26 : 24)
+                        }
+                        .frame(width: muzikoNavSide, height: muzikoNavSide)
+                        .muzikoBadgeDot(state.hasAvailableUpdate, pal: pal, x: 2, y: -2)
+
+                        if showBrandTitle {
+                            Text(tr("众乐乐", "Muziko"))
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(isBrandHover ? pal.accent : pal.text)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
-                    .frame(width: muzikoNavSide, height: muzikoNavSide)
-                    .muzikoBadgeDot(state.hasAvailableUpdate, pal: pal, x: 2, y: -2)
-
-                    Text(tr("众乐乐", "Muziko"))
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(isBrandHover ? pal.accent : pal.text)
-                        .fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, showBrandTitle ? 6 : 0)
+                    .background(isBrandHover ? pal.cardHover.opacity(0.65) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .padding(.trailing, 6)
-                .background(isBrandHover ? pal.cardHover.opacity(0.65) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .buttonStyle(.muzikoPlain)
+                #if os(macOS)
+                .onHover { brandHovered = $0 }
+                #endif
+                .help(tr("偏好设置", "Settings"))
+
+                if showTagline {
+                    Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(pal.text3)
+                        .lineLimit(1)
+                        .layoutPriority(-1)
+                        .allowsHitTesting(false)
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
+                }
+
+                Spacer(minLength: winW <= 430 ? 6 : 12)
+
+                MuzikoMenuButton(pal: pal, hasBadge: state.hasAvailableUpdate) { headerMenuItems(winW: winW) }
             }
-            .buttonStyle(.muzikoPlain)
+
             #if os(macOS)
-            .onHover { brandHovered = $0 }
-            #endif
-            .help(tr("偏好设置", "Settings"))
-
-            if showTagline {
-                Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(pal.text3)
-                    .lineLimit(1)
-                    .layoutPriority(-1)
-                    .allowsHitTesting(false)
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
+            if showNpSeg {
+                NowPlayingSheetView.segmentBar(cols: npCols, selectedPanel: nowPlayingInitialPanel, player: player, pal: pal) {
+                    nowPlayingInitialPanel = $0
+                }
             }
-
-            Spacer(minLength: winW <= 430 ? 6 : 12)
-
-            MuzikoMenuButton(pal: pal, hasBadge: state.hasAvailableUpdate) { headerMenuItems(winW: winW) }
+            #endif
         }
         .animation(.easeInOut(duration: 0.18), value: showTagline)
         .frame(maxWidth: .infinity, minHeight: muzikoNavSide, maxHeight: muzikoNavSide)
@@ -578,7 +570,7 @@ struct MainShellView: View {
     private func headerMenuItems(winW: CGFloat) -> [MuzikoContextItem] {
         #if os(macOS)
         if showNowPlaying {
-            let queueVisible = (NowPlayingSheetView.columnCount(for: winW) == 3) || (nowPlayingInitialPanel == 1)
+            let queueVisible = (nowPlayingColumnCount(winW: winW) == 3) || (nowPlayingInitialPanel == 1)
             var items: [MuzikoContextItem] = queueVisible ? NowPlayingSheetView.makeQueueMenuItems(
                 state: state,
                 player: player,
@@ -589,12 +581,7 @@ struct MainShellView: View {
                 onScrollTop: { npQueueTopToken += 1 }
             ) : []
             if !items.isEmpty { items.append(.divider()) }
-            if !state.features.vipSourceMetas.isEmpty {
-                items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { showVIPSheet = true })
-            }
-            items.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape", hasBadge: state.hasAvailableUpdate) {
-                presentSettingsDialog()
-            })
+            items.append(contentsOf: globalHeaderMenuItems())
             return items
         }
         #endif
@@ -676,7 +663,7 @@ struct MainShellView: View {
         #endif
         if selectedTab == .mine, mineMode == .localPlaylists {
             items.append(MuzikoContextItem(title: tr("新建歌单", "Create"), symbol: "text.badge.plus") {
-                showNewPlaylistAlert = true
+                openNewPlaylist()
             })
         }
 
@@ -706,37 +693,72 @@ struct MainShellView: View {
             items.append(contentsOf: pushItems)
         }
 
-        items.append(.divider())
-        if !state.features.vipSourceMetas.isEmpty {
-            items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { showVIPSheet = true })
-        }
-        items.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape", hasBadge: state.hasAvailableUpdate) {
-            #if os(macOS)
-            presentSettingsDialog()
-            #else
-            showAboutSheet = true
-            #endif
-        })
+        if !items.isEmpty { items.append(.divider()) }
+        items.append(contentsOf: globalHeaderMenuItems())
         return items
     }
 
-    #if os(macOS)
-    private func presentSettingsDialog() {
+    private func globalHeaderMenuItems() -> [MuzikoContextItem] {
+        var out: [MuzikoContextItem] = []
+        if !state.features.readOnly {
+            out.append(MuzikoContextItem(title: tr("动态音源", "Sources"), symbol: "slider.horizontal.3") { openSources() })
+        }
+        if !state.features.vipSourceMetas.isEmpty {
+            out.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { openVIP() })
+        }
+        out.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape", hasBadge: state.hasAvailableUpdate) {
+            openSettings()
+        })
+        return out
+    }
+
+    private func openSettings() {
+        #if os(macOS)
         MacDialogRouter.presentSettings(state: state, player: player, onPickMusicFolder: { pickMusicFolder() })
+        #else
+        showAboutSheet = true
+        #endif
     }
-
-    private func presentVIPDialog() {
+    private func openSources() {
+        #if os(macOS)
+        MacDialogRouter.presentSources(state: state)
+        #else
+        showSourcesSheet = true
+        #endif
+    }
+    private func openVIP() {
+        #if os(macOS)
         MacDialogRouter.presentVIP(state: state, player: player)
+        #else
+        showVIPSheet = true
+        #endif
     }
-
-    private func presentAddToPlaylistDialog(_ track: TrackItem) {
+    private func openNewPlaylist() {
+        #if os(macOS)
+        MacDialogRouter.presentAddToPlaylist(track: nil, pal: pal, state: state) { _ in
+            mineMode = .localPlaylists
+            state.setMineTab("localpls")
+        }
+        #else
+        showNewPlaylistAlert = true
+        #endif
+    }
+    private func openAddToPlaylist(_ track: TrackItem) {
+        #if os(macOS)
         MacDialogRouter.presentAddToPlaylist(track: track, pal: pal, state: state)
+        #else
+        addToPlaylistTrack = track
+        #endif
     }
-
-    private func presentTrackInfoDialog(_ track: TrackItem) {
+    private func openTrackInfo(_ track: TrackItem) {
+        #if os(macOS)
         MacDialogRouter.presentTrackInfo(track: track, pal: pal, state: state, player: player)
+        #else
+        trackInfoTarget = track
+        #endif
     }
 
+    #if os(macOS)
     /// 统一 8 组快捷键（输入框聚焦或弹窗打开时不拦截），并在点击输入框外部区域时自动失焦。
     private func syncMacWindowBackground() {
         let bg = NSColor(pal.bg)
@@ -746,18 +768,23 @@ struct MainShellView: View {
     }
 
     private var hasBlockingModal: Bool {
-        MacDialogHost.shared.hasOpenDialog || NSApp.keyWindow?.sheetParent != nil || showVIPSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
+        MacDialogHost.shared.hasOpenDialog || NSApp.keyWindow?.sheetParent != nil || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || showSaveQueueAlert
     }
 
     private func installKeyMonitor() {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard event.window?.sheetParent == nil, !hasBlockingModal else { return event }
+                guard event.window?.sheetParent == nil else { return event }
                 let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
                 if mods == .command && !event.isARepeat && event.charactersIgnoringModifiers?.lowercased() == "w" {
-                    event.window?.performClose(nil)
+                    if MacDialogHost.shared.hasOpenDialog {
+                        MacDialogHost.shared.closeTopDialog()
+                    } else if !hasBlockingModal {
+                        event.window?.performClose(nil)
+                    }
                     return nil
                 }
+                guard !hasBlockingModal else { return event }
                 let canSearch = !showNowPlaying
                 if mods == .shift && !(NSApp.keyWindow?.firstResponder is NSTextView) && (event.keyCode == 123 || event.keyCode == 124) {
                     if let cur = player.currentTrack, !cur.isLive, player.timeState.duration > 0 {
@@ -794,8 +821,8 @@ struct MainShellView: View {
                 switch event.charactersIgnoringModifiers?.lowercased() {
                 case "m": player.toggleMute(); return nil
                 case "f": if let cur = player.currentTrack { Task { await state.toggleFavorite(cur) } }; return nil
-                case "l": if showNowPlaying && nowPlayingInitialPanel == 2 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }; return nil
-                case "q": if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }; return nil
+                case "l": toggleNowPlayingPanel(2, cols: currentNowPlayingCols); return nil
+                case "q": toggleNowPlayingPanel(1, cols: currentNowPlayingCols); return nil
                 case "/": if canSearch { searchFocusSeq += 1; return nil }; return event
                 default: return event
                 }
@@ -1052,7 +1079,6 @@ struct MainShellView: View {
                                 initialPanel: nowPlayingInitialPanel,
                                 embeddedInShell: true,
                                 dockPlayerWidth: dockPlayerWidth(winW: winW, isUnified: isUnifiedDock),
-                                dockHasPanelButtons: NowPlayingSheetView.columnCount(for: winW) < 3,
                                 externalLocateToken: npQueueLocateToken,
                                 externalTopToken: npQueueTopToken,
                                 externalPodcastUnplayedOnly: $npPodcastUnplayedOnly,
@@ -1261,8 +1287,8 @@ struct MainShellView: View {
                             onPlay: { onPlay(idx) },
                             onRemoveFromPlaylist: onRemoveFromPlaylist.map { fn in { fn(item) } },
                             onDeleteLocal: (state.features.canWriteLibrary && item.kind == "library" && !item.localFile.isEmpty) ? { deletingLocalTrack = item } : nil,
-                            onAddToPlaylist: { addToPlaylistTrack = item },
-                            onShowTrackInfo: { trackInfoTarget = item },
+                            onAddToPlaylist: { openAddToPlaylist(item) },
+                            onShowTrackInfo: { openTrackInfo(item) },
                             isCompact: isCompact
                         )
                     }
