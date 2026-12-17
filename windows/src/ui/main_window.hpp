@@ -416,8 +416,8 @@ class MainWindow {
     bool valid = false;
     void reset() { brush.Reset(); valid = false; }
   };
-  GradientBrushCache sweep_brush_, chip_fade_l_, chip_fade_r_, lrc_fade_top_, lrc_fade_bot_, dock_fade_;
-  void reset_gradient_brushes() { sweep_brush_.reset(); chip_fade_l_.reset(); chip_fade_r_.reset(); lrc_fade_top_.reset(); lrc_fade_bot_.reset(); dock_fade_.reset(); }
+  GradientBrushCache sweep_brush_, chip_fade_l_, chip_fade_r_, dock_fade_;
+  void reset_gradient_brushes() { sweep_brush_.reset(); chip_fade_l_.reset(); chip_fade_r_.reset(); dock_fade_.reset(); }
   std::string cached_tag_key_;
   float cached_tag_dpi_ = 0.0f;
   std::vector<std::pair<std::wstring, float>> cached_tags_;

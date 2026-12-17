@@ -522,15 +522,27 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     // 来源徽标与 VIP 标签从右向左紧贴操作区排布（队列模式右侧预留 ≡ 排序手柄槽位）
     float mid_y = y0 + rh * 0.5f;
     float right_x = has_grip ? (cell_r - 60.0f) : (cell_r - 38.0f);
-    if (show_badge) {
-      if (tc.badge.empty()) tc.badge = utf8_to_wide(t.source_badge());
+    if (show_badge && t.kind != "playlist") {
+      if (tc.badge.empty()) {
+        tc.badge = (t.kind == "podcast_feed") ? tr(L"订阅", L"Show") : utf8_to_wide(t.source_badge());
+        tc.badge_w = 0.0f;
+      }
       if (!tc.badge.empty()) {
-        D2D1_RECT_F badge_rc = D2D1::RectF(right_x - 52.0f, mid_y - 10.0f, right_x, mid_y + 10.0f);
+        if (tc.badge_w <= 0.0f) {
+          float bw = 52.0f;
+          Microsoft::WRL::ComPtr<IDWriteTextLayout> blay;
+          if (SUCCEEDED(dwrite->CreateTextLayout(tc.badge.c_str(), static_cast<UINT32>(tc.badge.size()), badge_fmt, 200.0f, 20.0f, &blay)) && blay) {
+            DWRITE_TEXT_METRICS bm{};
+            if (SUCCEEDED(blay->GetMetrics(&bm))) bw = (std::min)(96.0f, (std::max)(34.0f, bm.width + 14.0f));
+          }
+          tc.badge_w = bw;
+        }
+        D2D1_RECT_F badge_rc = D2D1::RectF(right_x - tc.badge_w, mid_y - 10.0f, right_x, mid_y + 10.0f);
         brush->SetColor(theme.surface_hover);
         dc->FillRoundedRectangle(D2D1::RoundedRect(badge_rc, 7.0f, 7.0f), brush);
         brush->SetColor(theme.text_secondary);
         dc->DrawText(tc.badge.c_str(), static_cast<UINT32>(tc.badge.size()), badge_fmt, badge_rc, brush);
-        right_x -= 58.0f;
+        right_x -= (tc.badge_w + 6.0f);
       }
     }
     if (!t.vip_tag.empty()) {

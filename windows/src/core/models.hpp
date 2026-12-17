@@ -250,7 +250,7 @@ struct TrackItem {
   std::string source_badge() const {
     if (kind == "radio") return source.empty() ? tr_u8("电台", "Radio") : lookup_source_name(source, "radio");
     if (kind == "podcast") return source.empty() ? tr_u8("播客", "Podcast") : lookup_source_name(source, "podcast");
-    if (kind == "library") return tr_u8("曲库", "Library");
+    if (kind == "library") return tr_u8("曲库", "Lib");
     return provider_short_name(source);
   }
 

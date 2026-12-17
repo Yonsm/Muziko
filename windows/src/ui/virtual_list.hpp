@@ -101,6 +101,7 @@ class VirtualList {
     std::wstring sub;
     std::wstring badge;
     std::wstring vip;
+    float badge_w = 0.0f;
     bool ready = false;
   };
 
