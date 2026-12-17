@@ -54,6 +54,7 @@ inline constexpr WORD kCmdNewPlaylist = 5208;
 inline constexpr WORD kCmdClearPersonal = 5213;
 inline constexpr WORD kCmdToggleProxy = 5215;
 inline constexpr WORD kCmdVipDialog = 5230;
+inline constexpr WORD kCmdSourcesDialog = 5231;
 
 inline constexpr WORD kCmdPodCountryBase = 5500;
 inline constexpr WORD kCmdPodBoardBase = 5550;

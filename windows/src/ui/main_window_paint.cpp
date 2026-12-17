@@ -1729,7 +1729,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   }
   if (np_queue_visible()) {
     menu_sep(items);
-    add(tr(L"移出队列", L"Remove from Queue"), [this, hit_idx]() { remove_queue_item_at(queue_real_index(hit_idx)); }, IconKind::Trash, true);
+    add(tr(L"移出队列", L"Remove from Queue"), [this, hit_idx]() { remove_queue_item_at(queue_real_index(hit_idx)); }, IconKind::MinusCircle, true);
   } else if (summary_.can_write_library() && t.kind == "library" && !t.local_file().empty()) {
     menu_sep(items);
     add(tr(L"删除曲目", L"Delete Track"), [this, t]() { confirm_delete_local_track(t); }, IconKind::Trash, true);

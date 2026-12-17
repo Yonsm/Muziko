@@ -200,9 +200,22 @@ void MainWindow::open_header_menu(POINT pt) {
     }
   }
   menu_sep(items);
+  if (!summary_.read_only) add(tr(L"动态音源", L"Sources"), [this]() { on_command(kCmdSourcesDialog); }, IconKind::Sliders);
   if (!summary_.vip_sources().empty()) add(tr(L"平台账号", L"Accounts"), [this]() { on_command(kCmdVipDialog); }, IconKind::User);
   add(tr(L"偏好设置", L"Settings"), [this]() { on_command(kCmdAbout); }, IconKind::Gear);
   open_popup_menu(pt, true, std::move(items));
+}
+
+void MainWindow::open_sources_dialog(HWND host, bool initial_edit) {
+  bool changed = false;
+  dialogs::show_sources_dialog(host, initial_edit, changed,
+      [this](const std::string& s) { copy_to_clipboard(s); },
+      [this](const MuzikoClient::SourcesResult& res) {
+        clear_remote_caches();
+        if (res.has_health) apply_loaded_summary(res.health, res.has_health_vips ? res.health_vips : vips_, res.health_focus, true);
+        else bootstrap_health(res.health_focus);
+        show_toast(res.health_message.empty() ? tr_u8("音源配置已更新", "Source configuration updated") : res.health_message, false);
+      });
 }
 
 LRESULT CALLBACK MainWindow::search_edit_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -985,18 +998,7 @@ void MainWindow::on_command(WORD id) {
           available_update_.reset(); invalidate(false); return true;
         }
         if (lcmd == L"copy_core") { copy_to_clipboard(summary_.remote_url); return true; }
-        if (lcmd == L"src_sw" || lcmd == L"src_ed") {
-          bool changed = false;
-          dialogs::show_sources_dialog(host, lcmd == L"src_ed", changed,
-              [this](const std::string& s) { copy_to_clipboard(s); },
-              [this](const MuzikoClient::SourcesResult& res) {
-                clear_remote_caches();
-                if (res.has_health) apply_loaded_summary(res.health, res.has_health_vips ? res.health_vips : vips_, res.health_focus, true);
-                else bootstrap_health(res.health_focus);
-                show_toast(res.health_message.empty() ? tr_u8("音源配置已更新", "Source configuration updated") : res.health_message, false);
-              });
-          return true;
-        }
+        if (lcmd == L"src_sw" || lcmd == L"src_ed") { open_sources_dialog(host, lcmd == L"src_ed"); return true; }
         if (lcmd.rfind(L"tf:", 0) == 0) {
           std::string kind = wide_to_utf8(lcmd.substr(3));
           if (!summary_.read_only || kind == "user")
@@ -1103,6 +1105,9 @@ void MainWindow::on_command(WORD id) {
       }
       break;
     }
+    case kCmdSourcesDialog:
+      if (!summary_.read_only) open_sources_dialog(hwnd_, false);
+      break;
     case kCmdVipDialog: {
       if (summary_.vip_sources().empty()) break;
       dialogs::show_vip_dialog(hwnd_, summary_, vips_,
