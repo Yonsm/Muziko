@@ -82,7 +82,12 @@ internal fun PlayerActivity.checkForUpdatesManual() {
         val res = runCatching { client.checkUpdate(true) }
         main.post {
             updateChecking = false; if (!isUiAlive()) return@post
-            res.onSuccess { info -> applyUpdateResult(info); if (info.hasUpdate && normalizeUpdateVersion(info.latestVersion).isNotEmpty()) showUpdateDialog(info) else displayUpdateVersion(info.currentVersion.ifEmpty { BuildConfig.VERSION_NAME }).let { toast(tr("当前已是最新版本（$it）", "You're up to date ($it)")) } }
+            res.onSuccess { info ->
+                val latest = normalizeUpdateVersion(info.latestVersion)
+                if (info.hasUpdate && latest.isNotEmpty() && normalizeUpdateVersion(userStore.getIgnoredUpdateVersion()).equals(latest, true)) userStore.setIgnoredUpdateVersion("")
+                applyUpdateResult(info)
+                if (info.hasUpdate && latest.isNotEmpty()) showUpdateDialog(info) else displayUpdateVersion(info.currentVersion.ifEmpty { BuildConfig.VERSION_NAME }).let { toast(tr("当前已是最新版本（$it）", "You're up to date ($it)")) }
+            }
                 .onFailure { err -> refreshAboutIfOpen(); toast(err.message?.takeIf { it.isNotBlank() } ?: tr("检查更新失败", "Update check failed"), isError = true) }
         }
     }
