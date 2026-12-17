@@ -24,6 +24,15 @@ window.muziko-window {
   background-color: @mz_card_hover;
 }
 
+.mz-now-btn {
+  padding: 2px 6px 2px 2px;
+}
+
+.mz-now-btn.active,
+.mz-now-btn.active:hover {
+  background-color: @mz_tab_lens;
+}
+
 .mz-brand-mark {
   background-color: @mz_card;
   border: 1px solid @mz_line;
@@ -154,6 +163,13 @@ window.mz-modal-window .mz-card {
   background-image: none;
   color: @mz_text;
   box-shadow: 0 1px 4px @mz_shadow;
+}
+
+.mz-modal-seg.mz-seg-locked .mz-chip.active {
+  background-color: transparent;
+  box-shadow: none;
+  color: @mz_accent;
+  font-weight: 600;
 }
 
 .mz-vip-row {
