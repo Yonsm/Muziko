@@ -330,7 +330,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 11px 12px;
+    padding: 11px 6px 11px 12px;
     border-radius: 16px;
     cursor: pointer;
     position: relative;
@@ -342,7 +342,7 @@
     content: "";
     position: absolute;
     left: 72px;
-    right: 12px;
+    right: 8px;
     bottom: 0;
     height: 1px;
     background: var(--divider);
