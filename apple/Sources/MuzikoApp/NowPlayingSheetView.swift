@@ -924,8 +924,7 @@ public struct NowPlayingSheetView: View {
                         .help(tr("拖拽排序", "Drag to reorder"))
                         .highPriorityGesture(dragGesture)
                         #if os(macOS)
-                        .opacity(isHovered || isDragging ? 1 : 0)
-                        .allowsHitTesting(isHovered || isDragging)
+                        .opacity(isHovered || isDragging ? 1 : 0.28)
                         #else
                         .opacity(0.72)
                         #endif
