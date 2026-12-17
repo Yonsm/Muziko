@@ -302,7 +302,7 @@ public struct NowPlayingSheetView: View {
         } else {
             let locked = (cols >= 3)
             MuzikoSegmentBar(items: [
-                (tr("播放", "Play"), !locked && selectedPanel == 0, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(0) } }),
+                (tr("封面", "Cover"), !locked && selectedPanel == 0, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(0) } }),
                 (tr("歌词", "Lyrics"), !locked && selectedPanel == 2, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(2) } }),
                 (qLabel, !locked && selectedPanel == 1, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(1) } })
             ], pal: pal)
@@ -345,7 +345,7 @@ public struct NowPlayingSheetView: View {
         let reserve = infoHeightReserve(size: size)
         if cols >= 2 {
             let rightIsQueue = (selectedPanel == 1)
-            let colW = max(240, (size.width - 44 - CGFloat(cols - 1) * 24) / CGFloat(cols))
+            let colW = max(240, (size.width - 28 - CGFloat(cols - 1) * 24) / CGFloat(cols))
             let coverSide = min(colW - (cols == 3 ? 16 : 24), 300, max(140, size.height - reserve))
             let coverTap: (() -> Void)? = cols == 2 ? { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = rightIsQueue ? 2 : 1 } } : nil
             HStack(alignment: .center, spacing: 24) {
@@ -360,7 +360,7 @@ public struct NowPlayingSheetView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if selectedPanel == 1 {
@@ -758,6 +758,13 @@ public struct NowPlayingSheetView: View {
     private func queueBody(cols: Int, inColumn: Bool = false) -> some View {
         let podFeed = Self.resolveQueuePodcastFeed(player: player)
         let playedKeys: Set<String> = podFeed != nil ? state.playedEpisodeKeys() : []
+        let hidePlayed = podFeed != nil && activeUnplayedOnly
+        let visibleIndices: [Int] = hidePlayed
+            ? player.queue.indices.filter { idx in
+                let item = player.queue[idx]
+                return idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key)
+            }
+            : Array(player.queue.indices)
         return ScrollViewReader { proxy in
             Group {
                 if player.queue.isEmpty {
@@ -771,14 +778,12 @@ public struct NowPlayingSheetView: View {
                     GeometryReader { listGeo in
                         ScrollView {
                             LazyVStack(spacing: 2) {
-                                let hidePlayed = podFeed != nil && activeUnplayedOnly
-                                ForEach(Array(player.queue.enumerated()), id: \.offset) { idx, item in
-                                    if !hidePlayed || idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key) {
-                                        queueRow(item: item, idx: idx, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
-                                    }
+                                ForEach(Array(visibleIndices.enumerated()), id: \.element) { visIdx, idx in
+                                    let item = player.queue[idx]
+                                    queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
                                 }
                             }
-                            .padding(.horizontal, 6)
+                            .padding(.leading, 4).padding(.trailing, 8)
                             .frame(minHeight: inColumn ? max(0, listGeo.size.height - 28) : nil, alignment: .center)
                             .padding(.vertical, 14)
                         }
@@ -786,7 +791,10 @@ public struct NowPlayingSheetView: View {
                         .verticalEdgeFade(top: 20, bottom: 20)
                     }
                     .onDisappear { resetQueueDrag() }
-                    .onValueChange(of: player.queue.count) { _ in if draggingQueueIndex != nil { resetQueueDrag() } }
+                    .onValueChange(of: visibleIndices.count) { _ in
+                        if draggingQueueIndex != nil { resetQueueDrag() }
+                        else if let h = hoveredQueueIndex, h >= player.queue.count { hoveredQueueIndex = nil }
+                    }
                 }
             }
             #if os(macOS)
@@ -807,8 +815,8 @@ public struct NowPlayingSheetView: View {
                 }
             }
             .onValueChange(of: queueTopToken) { _ in
-                if !player.queue.isEmpty {
-                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(0, anchor: .top) }
+                if let first = visibleIndices.first {
+                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
                 }
             }
         }
@@ -826,7 +834,7 @@ public struct NowPlayingSheetView: View {
     }
 
     @ViewBuilder
-    private func queueRow(item: TrackItem, idx: Int, cols: Int, inColumn: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
+    private func queueRow(item: TrackItem, idx: Int, visIdx: Int, visibleIndices: [Int], cols: Int, inColumn: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
         let active = (idx == player.currentIndex)
         let isHovered = (hoveredQueueIndex == idx && draggingQueueIndex == nil)
         let isDragging = (draggingQueueIndex == idx)
@@ -848,7 +856,7 @@ public struct NowPlayingSheetView: View {
         let dragGesture = DragGesture(minimumDistance: 5, coordinateSpace: .named("queueViewport"))
             .onChanged { val in
                 if draggingQueueIndex == nil { draggingQueueIndex = idx }
-                let maxIdx = max(0, player.queue.count - 1)
+                let maxVis = max(0, visibleIndices.count - 1)
                 let delta = Int((val.translation.height / rowStep).rounded())
                 let edgeDir = val.location.y < 36 ? -1 : (val.location.y > viewportH - 36 ? 1 : 0)
                 dragOffsetY = val.translation.height + CGFloat(dragScrollDelta) * rowStep
@@ -857,16 +865,20 @@ public struct NowPlayingSheetView: View {
                     dragAutoScrollTask = nil
                     dragAutoScrollDir = edgeDir
                     if edgeDir != 0 {
-                        if dragTargetIndex == nil { dragTargetIndex = min(max(0, idx + delta + dragScrollDelta), maxIdx) }
+                        if dragTargetIndex == nil {
+                            let targetVis = min(max(0, visIdx + delta + dragScrollDelta), maxVis)
+                            dragTargetIndex = visibleIndices[targetVis]
+                        }
                         dragAutoScrollTask = Task { @MainActor in
                             while !Task.isCancelled && draggingQueueIndex != nil {
-                                let cur = dragTargetIndex ?? idx
-                                let next = min(max(0, cur + edgeDir), max(0, player.queue.count - 1))
-                                if next != cur {
-                                    dragScrollDelta += next - cur
-                                    dragTargetIndex = next
-                                    dragOffsetY += CGFloat(next - cur) * rowStep
-                                    withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(next, anchor: edgeDir < 0 ? .top : .bottom) }
+                                let curVis = dragTargetIndex.flatMap { visibleIndices.firstIndex(of: $0) } ?? visIdx
+                                let nextVis = min(max(0, curVis + edgeDir), maxVis)
+                                if nextVis != curVis {
+                                    let nextIdx = visibleIndices[nextVis]
+                                    dragScrollDelta += nextVis - curVis
+                                    dragTargetIndex = nextIdx
+                                    dragOffsetY += CGFloat(nextVis - curVis) * rowStep
+                                    withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(nextIdx, anchor: edgeDir < 0 ? .top : .bottom) }
                                 }
                                 try? await Task.sleep(nanoseconds: 140_000_000)
                             }
@@ -874,7 +886,8 @@ public struct NowPlayingSheetView: View {
                     }
                 }
                 if edgeDir == 0 {
-                    dragTargetIndex = min(max(0, idx + delta + dragScrollDelta), maxIdx)
+                    let targetVis = min(max(0, visIdx + delta + dragScrollDelta), maxVis)
+                    dragTargetIndex = visibleIndices[targetVis]
                 }
             }
             .onEnded { _ in
@@ -885,7 +898,9 @@ public struct NowPlayingSheetView: View {
                 }
             }
 
-        let rowContent = MuzikoTrackRowCore(
+        let btnSize: CGFloat = inColumn ? 28 : 30
+        let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let trackCard = MuzikoTrackRowCore(
             pal: pal, track: item, coverSide: coverSide,
             isActive: active, isHovered: isHovered, isPlaying: player.isPlayingOrLoading,
             spacing: inColumn ? 8 : 11, hPad: inColumn ? 8 : 12, vPad: 9,
@@ -896,13 +911,6 @@ public struct NowPlayingSheetView: View {
                 if active { player.togglePlayPause() } else { player.playIndex(idx) }
             }
         ) {
-            MuzikoSymbolView("line.3.horizontal", size: 15)
-                .foregroundStyle(isHovered ? pal.text2 : pal.text3)
-                .frame(width: 20, height: 34)
-                .contentShape(Rectangle())
-                .help(tr("拖拽排序", "Drag to reorder"))
-                .highPriorityGesture(dragGesture)
-        } coverBackdrop: {
             EmptyView()
         } subtitle: {
             Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
@@ -910,42 +918,30 @@ public struct NowPlayingSheetView: View {
                 .foregroundStyle(pal.text2)
                 .lineLimit(1)
         } trailing: {
-            HStack(spacing: 2) {
-                #if os(macOS)
-                if isHovered {
-                    MuzikoIconBtn("minus.circle", pal: pal, size: 36, iconSize: 18, tint: pal.text3) {
-                        state.removeTrackFromQueue(at: idx)
-                    }
-                    .help(tr("移出队列", "Remove from queue"))
+            HStack(spacing: 0) {
+                if visibleIndices.count > 1 {
+                    MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
+                        .help(tr("拖拽排序", "Drag to reorder"))
+                        .highPriorityGesture(dragGesture)
+                        #if os(macOS)
+                        .opacity(isHovered || isDragging ? 1 : 0)
+                        .allowsHitTesting(isHovered || isDragging)
+                        #else
+                        .opacity(0.72)
+                        #endif
                 }
-                #else
-                MuzikoIconBtn("minus.circle", pal: pal, size: 36, iconSize: 18, tint: pal.text3) {
-                    muzikoHaptic(.light)
-                    state.removeTrackFromQueue(at: idx)
-                }
-                .opacity(0.72)
-                #endif
-                MuzikoRowMoreButton(pal: pal, rowHovered: isHovered, items: menuItems)
+                MuzikoRowMoreButton(pal: pal, size: btnSize, rowHovered: isHovered, items: menuItems)
             }
         }
 
-        rowContent
-            .background(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear))
-            )
+        trackCard
+            .background(cardShape.fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear)))
             .opacity(isDragging ? 0.28 : 1.0)
             .overlay {
                 if isDragging {
-                    rowContent
-                        .background(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(pal.card)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .stroke(pal.lineStrong, lineWidth: 1)
-                        )
+                    trackCard
+                        .background(cardShape.fill(pal.card))
+                        .overlay(cardShape.stroke(pal.lineStrong, lineWidth: 1))
                         .shadow(color: pal.shadowColor, radius: 12, y: 6)
                         .scaleEffect(1.01)
                         .opacity(0.94)

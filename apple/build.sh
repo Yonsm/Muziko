@@ -144,12 +144,20 @@ verify_bundle_l10n() {
     echo "ERROR: ${label} LSHasLocalizedDisplayName 必须为 true（实际: ${has_loc_name:-<empty>}）" >&2
     return 1
   fi
+  local key val
+  for key in CFBundleDisplayName CFBundleName; do
+    val="$(/usr/libexec/PlistBuddy -c "Print :$key" "$plist_path" 2>/dev/null || true)"
+    if [ -z "${val//[[:space:]]/}" ]; then
+      echo "ERROR: ${label} Info.plist 缺少非空 $key" >&2
+      return 1
+    fi
+  done
   local is_ios=0
   if [ "$(/usr/libexec/PlistBuddy -c 'Print :LSRequiresIPhoneOS' "$plist_path" 2>/dev/null || true)" = "true" ]; then
     is_ios=1
     local local_net_desc
     local_net_desc="$(/usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$plist_path" 2>/dev/null || true)"
-    if [ -z "$local_net_desc" ]; then
+    if [ -z "${local_net_desc//[[:space:]]/}" ]; then
       echo "ERROR: ${label} 缺少 NSLocalNetworkUsageDescription" >&2
       return 1
     fi
@@ -163,12 +171,17 @@ verify_bundle_l10n() {
     return 1
   fi
 
-  local lproj_dir f key val
+  local lproj_dir loc f
   for lproj_dir in "$res_dir"/*.lproj; do
     [ -d "$lproj_dir" ] || continue
+    loc="$(basename "$lproj_dir" .lproj)"
     f="$lproj_dir/InfoPlist.strings"
     [ -f "$f" ] || { echo "ERROR: ${label} 缺少 $f" >&2; return 1; }
     plutil -lint -s "$f"
+    # 开发默认语言（en）直接复用 Info.plist 默认值，不重复写英文键
+    if [ "$loc" = "$dev_region" ]; then
+      continue
+    fi
     for key in CFBundleDisplayName CFBundleName; do
       val="$(/usr/libexec/PlistBuddy -c "Print :$key" "$f" 2>/dev/null || true)"
       if [ -z "${val//[[:space:]]/}" ]; then
@@ -559,7 +572,7 @@ PY
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key>
-  <array><string>zh-Hans</string><string>en</string></array>
+  <array><string>en</string><string>zh-Hans</string></array>
   <key>CFBundleDisplayName</key><string>Muziko</string>
   <key>LSHasLocalizedDisplayName</key><true/>
   <key>CFBundleExecutable</key><string>Muziko</string>
@@ -730,7 +743,7 @@ build_ios() {
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key>
-  <array><string>zh-Hans</string><string>en</string></array>
+  <array><string>en</string><string>zh-Hans</string></array>
   <key>CFBundleDisplayName</key><string>Muziko</string>
   <key>LSHasLocalizedDisplayName</key><true/>
   <key>CFBundleExecutable</key><string>Muziko</string>

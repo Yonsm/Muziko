@@ -537,53 +537,106 @@ public extension MuzikoModalHeader where Center == EmptyView, Trailing == EmptyV
     }
 }
 
-/// 跨对话框统一顶栏分段胶囊（桌面 30+6=36pt / iOS 34+6=40pt，与顶栏返回按钮严格等高）
+/// 跨对话框与设置页统一分段胶囊（`.bar` 顶栏主分段，`.chip` 紧凑内嵌切换条；支持状态圆点与超宽横向滚动）
 public struct MuzikoSegmentBar: View {
-    public let items: [(title: String, isActive: Bool, action: () -> Void)]
+    public enum Style { case bar, chip }
+    public struct Item {
+        public let title: String
+        public let isActive: Bool
+        public var dot: Color? = nil
+        public var help: String? = nil
+        public let action: () -> Void
+        public init(title: String, isActive: Bool, dot: Color? = nil, help: String? = nil, action: @escaping () -> Void) {
+            self.title = title; self.isActive = isActive; self.dot = dot; self.help = help; self.action = action
+        }
+    }
+
+    public let items: [Item]
     public let pal: WebPalette
+    public var style: Style
+    public var scrollPadding: CGFloat?
     @Environment(\.isEnabled) private var isEnabled
     #if os(macOS)
     @State private var hoveredIdx: Int? = nil
     #endif
 
-    public init(items: [(title: String, isActive: Bool, action: () -> Void)], pal: WebPalette) {
-        self.items = items
-        self.pal = pal
+    public init(items: [Item], pal: WebPalette, style: Style = .bar, scrollPadding: CGFloat? = nil) {
+        self.items = items; self.pal = pal; self.style = style; self.scrollPadding = scrollPadding
+    }
+
+    public init(items: [(title: String, isActive: Bool, action: () -> Void)], pal: WebPalette, style: Style = .bar, scrollPadding: CGFloat? = nil) {
+        self.init(items: items.map { Item(title: $0.title, isActive: $0.isActive, action: $0.action) }, pal: pal, style: style, scrollPadding: scrollPadding)
+    }
+
+    @ViewBuilder
+    private func segmentButton(idx: Int, item: Item, isChip: Bool) -> some View {
+        #if os(macOS)
+        let isHovered = (isEnabled && !item.isActive && hoveredIdx == idx)
+        #else
+        let isHovered = false
+        #endif
+        let fg: Color = isChip
+            ? (item.isActive ? pal.chipActiveFg : (isHovered ? pal.text : pal.text2))
+            : ((item.isActive || isHovered) ? pal.text : pal.text2)
+        let bg: Color = isChip
+            ? (item.isActive ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear))
+            : (item.isActive ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear))
+        let fontSize: CGFloat = isChip ? MuzikoBtnSize.sm.fontSize : 13.5
+        let hPad: CGFloat = isChip ? 10 : ((item.dot != nil || items.count >= 3) ? 12 : 16)
+        let itemH: CGFloat = (isChip ? MuzikoBtnSize.sm.height : muzikoNavSide) - 6
+        let btn = Button(action: item.action) {
+            HStack(spacing: 5) {
+                if let dot = item.dot {
+                    Circle().fill(dot).frame(width: 6, height: 6)
+                }
+                Text(item.title)
+                    .font(.system(size: fontSize, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(fg)
+            .padding(.horizontal, hPad)
+            .frame(height: itemH)
+            .background(bg, in: Capsule())
+            .shadow(color: (!isChip && item.isActive) ? pal.shadowColor : .clear, radius: 4, y: 1)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.muzikoPlain)
+        #if os(macOS)
+        .focusEffectDisabled()
+        .onHover { hoveredIdx = $0 ? idx : (hoveredIdx == idx ? nil : hoveredIdx) }
+        #endif
+        #if os(macOS)
+        if let help = item.help { btn.help(help) } else { btn }
+        #else
+        btn
+        #endif
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
+        let isChip = (style == .chip)
+        let track = HStack(spacing: isChip ? 2 : 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-                #if os(macOS)
-                let isHovered = (isEnabled && !item.isActive && hoveredIdx == idx)
-                let fg = (item.isActive || isHovered) ? pal.text : pal.text2
-                let bg = item.isActive ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear)
-                #else
-                let fg = item.isActive ? pal.text : pal.text2
-                let bg = item.isActive ? pal.card : Color.clear
-                #endif
-                Button(action: item.action) {
-                    Text(item.title)
-                        .font(.system(size: 14, weight: .medium))
-                        .lineLimit(1)
-                        .foregroundStyle(fg)
-                        .padding(.horizontal, items.count >= 3 ? 12 : 16)
-                        .frame(height: muzikoNavSide - 6)
-                        .background(bg, in: Capsule())
-                        .shadow(color: item.isActive ? pal.shadowColor : .clear, radius: 4, y: 1)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.muzikoPlain)
-                #if os(macOS)
-                .focusEffectDisabled()
-                .onHover { hoveredIdx = $0 ? idx : (hoveredIdx == idx ? nil : hoveredIdx) }
-                #endif
+                segmentButton(idx: idx, item: item, isChip: isChip)
             }
         }
         .padding(3)
-        .background(pal.line, in: Capsule())
+        .frame(height: isChip ? MuzikoBtnSize.sm.height : nil)
+        .background(isChip ? pal.card : pal.line, in: Capsule())
+        .overlay(Capsule().stroke(isChip ? pal.line : Color.clear, lineWidth: isChip ? 1 : 0))
         .opacity(isEnabled ? 1.0 : 0.72)
         .transaction { $0.animation = nil }
+
+        if let pad = scrollPadding {
+            ViewThatFits(in: .horizontal) {
+                track.padding(.horizontal, pad).frame(maxWidth: .infinity)
+                ScrollView(.horizontal, showsIndicators: true) { track.padding(.horizontal, pad) }
+            }
+            .frame(height: isChip ? MuzikoBtnSize.sm.height : muzikoNavSide)
+        } else if isChip {
+            track.fixedSize(horizontal: true, vertical: false)
+        } else {
+            track
+        }
     }
 }
 
@@ -893,6 +946,7 @@ public struct MuzikoAutoScroll<Content: View>: View {
         ViewThatFits(in: .vertical) {
             content()
             ScrollView(.vertical, showsIndicators: false) { content() }
+                .muzikoVerticalEdgeFade()
         }
     }
 }
@@ -931,7 +985,16 @@ struct MuzikoTextEditorCard: View {
             #endif
         }
         .frame(minHeight: minHeight, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [pal.bg, pal.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 12).opacity(text.isEmpty ? 0 : 1).allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [pal.bg.opacity(0), pal.bg], startPoint: .top, endPoint: .bottom)
+                .frame(height: 12).opacity(text.isEmpty ? 0 : 1).allowsHitTesting(false)
+        }
         .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
     }
     @ViewBuilder private var swiftUIEditor: some View {
@@ -940,7 +1003,7 @@ struct MuzikoTextEditorCard: View {
             .foregroundStyle(pal.text)
             .scrollContentBackground(.hidden)
             .disabled(disabled)
-            .padding(.horizontal, 7).padding(.vertical, 6)
+            .padding(.horizontal, 7).padding(.vertical, 8)
         if let focused { editor.focused(focused) } else { editor }
     }
 }
@@ -973,7 +1036,7 @@ private struct MuzikoNoWrapTextView: NSViewRepresentable {
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.textContainer?.widthTracksTextView = false
         tv.textContainer?.containerSize = tv.maxSize
-        tv.textContainerInset = NSSize(width: 4, height: 6)
+        tv.textContainerInset = NSSize(width: 4, height: 8)
         tv.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
         tv.textColor = textColor; tv.insertionPointColor = accentColor
         tv.isEditable = isEditable; tv.string = text; tv.delegate = context.coordinator
@@ -990,7 +1053,43 @@ private struct MuzikoNoWrapTextView: NSViewRepresentable {
 }
 #endif
 
+private struct MuzikoVerticalEdgeFadeModifier: ViewModifier {
+    let height: CGFloat
+    @State private var edges: UInt8 = 0
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: UInt8.self) { geo in
+                    let maxY = geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom - geo.containerSize.height
+                    let y = geo.contentOffset.y + geo.contentInsets.top
+                    return (maxY > 2 && y > 2 ? 1 : 0) | (maxY > 2 && y < maxY - 2 ? 2 : 0)
+                } action: { _, v in
+                    if edges != v { edges = v }
+                }
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: (edges & 1) != 0 ? height : 0)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: (edges & 2) != 0 ? height : 0)
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
 extension View {
+    func muzikoVerticalEdgeFade(height: CGFloat = 16) -> some View {
+        modifier(MuzikoVerticalEdgeFadeModifier(height: height))
+    }
+
+    func muzikoInsetCard(pal: WebPalette, radius: CGFloat = 14) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return self.background(pal.bg, in: shape).overlay(shape.stroke(pal.line, lineWidth: 1))
+    }
+
     @ViewBuilder
     func muzikoModalCard(pal: WebPalette, state: AppState, fillHeight: Bool = false) -> some View {
         #if os(macOS)
@@ -1007,38 +1106,62 @@ extension View {
     }
 }
 
-/// 跨 Apple 端统一二级分段对话框外壳（macOS 居中分段胶囊 + 等高内容区，iOS 顶栏返回/关闭 + 全高内容区）
+/// 跨 Apple 端统一分段对话框外壳（macOS 居中分段胶囊 + 等高内容区，iOS 顶栏返回/关闭 + 全高内容区）
 struct MuzikoTabbedDialog<Content: View>: View {
-    let tabs: [(title: String, isActive: Bool, action: () -> Void)]
+    let tabs: [MuzikoSegmentBar.Item]
     let fallbackTitle: String
     let pal: WebPalette
     let state: AppState
     var tabHeight: CGFloat = 388
+    var scrollPadding: CGFloat? = nil
+    var tabsDisabled: Bool = false
+    var closeDisabled: Bool = false
     var onBack: (() -> Void)? = nil
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
+    init(tabs: [MuzikoSegmentBar.Item], fallbackTitle: String, pal: WebPalette, state: AppState, tabHeight: CGFloat = 388, scrollPadding: CGFloat? = nil, tabsDisabled: Bool = false, closeDisabled: Bool = false, onBack: (() -> Void)? = nil, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
+        self.tabs = tabs; self.fallbackTitle = fallbackTitle; self.pal = pal; self.state = state
+        self.tabHeight = tabHeight; self.scrollPadding = scrollPadding; self.tabsDisabled = tabsDisabled
+        self.closeDisabled = closeDisabled; self.onBack = onBack; self.onClose = onClose; self.content = content
+    }
+
+    init(tabs: [(title: String, isActive: Bool, action: () -> Void)], fallbackTitle: String, pal: WebPalette, state: AppState, tabHeight: CGFloat = 388, scrollPadding: CGFloat? = nil, tabsDisabled: Bool = false, closeDisabled: Bool = false, onBack: (() -> Void)? = nil, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
+        self.init(tabs: tabs.map { MuzikoSegmentBar.Item(title: $0.title, isActive: $0.isActive, action: $0.action) }, fallbackTitle: fallbackTitle, pal: pal, state: state, tabHeight: tabHeight, scrollPadding: scrollPadding, tabsDisabled: tabsDisabled, closeDisabled: closeDisabled, onBack: onBack, onClose: onClose, content: content)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             #if os(iOS)
-            MuzikoModalHeader(pal: pal, onBack: onBack, onClose: onClose) {
+            if let pad = scrollPadding {
+                MuzikoModalHeader(title: fallbackTitle, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose)
+                    .padding(.horizontal, pad).padding(.top, 18).padding(.bottom, 12)
                 if tabs.count > 1 {
-                    MuzikoSegmentBar(items: tabs, pal: pal)
-                } else {
-                    Text(fallbackTitle).font(.system(size: 17, weight: .bold)).foregroundStyle(pal.text).lineLimit(1).frame(maxWidth: .infinity)
+                    MuzikoSegmentBar(items: tabs, pal: pal, style: .bar, scrollPadding: pad)
+                        .disabled(tabsDisabled)
+                        .padding(.bottom, 12)
                 }
+            } else {
+                MuzikoModalHeader(pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) {
+                    if tabs.count > 1 {
+                        MuzikoSegmentBar(items: tabs, pal: pal).disabled(tabsDisabled)
+                    } else {
+                        Text(fallbackTitle).font(.system(size: 17, weight: .bold)).foregroundStyle(pal.text).lineLimit(1).frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
             }
-            .padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
             #else
             if tabs.count > 1 {
-                MuzikoSegmentBar(items: tabs, pal: pal)
-                    .padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 12)
+                MuzikoSegmentBar(items: tabs, pal: pal, style: .bar, scrollPadding: scrollPadding)
+                    .disabled(tabsDisabled)
+                    .padding(.horizontal, scrollPadding == nil ? 22 : 0).padding(.top, 14).padding(.bottom, 12)
             }
             #endif
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 #if os(macOS)
-                .frame(height: tabHeight)
+                .frame(height: tabHeight, alignment: .top)
                 #endif
         }
         #if os(macOS)
@@ -1088,7 +1211,11 @@ private final class MacDialogWindow: NSWindow {
 @MainActor
 final class MacDialogHandle {
     private weak var window: MacDialogWindow?
-    fileprivate init(window: MacDialogWindow) { self.window = window }
+    let width: CGFloat
+    let maxContentHeight: CGFloat
+    fileprivate init(window: MacDialogWindow, width: CGFloat, maxContentHeight: CGFloat) {
+        self.window = window; self.width = width; self.maxContentHeight = maxContentHeight
+    }
     func close() { window?.close() }
     func setBusy(_ busy: Bool) { window?.isBusy = busy }
 }
@@ -1127,6 +1254,14 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         }
     }
 
+    private func centerDialog(_ win: NSWindow, on parent: NSWindow?) {
+        if let p = parent {
+            win.setFrameOrigin(clampWindowOrigin(centerOf: p.frame, size: win.frame.size, in: p.screen, margin: 12))
+        } else {
+            win.center()
+        }
+    }
+
     func present<V: View>(id: String, title: String, width: CGFloat, @ViewBuilder content: (MacDialogHandle) -> V) {
         if let existing = windows[id], existing.isVisible {
             let target = stack.last ?? existing
@@ -1135,34 +1270,41 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
             return
         }
         let appMain = NSApp.windows.first { !($0 is MacDialogWindow) && $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil } ?? NSApp.mainWindow
-        let parent = stack.last ?? NSApp.keyWindow ?? appMain
-        let mainH = appMain?.contentLayoutRect.height ?? 720
-        let maxH = max(200, mainH - 28)
-        let win = MacDialogWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: min(360, maxH)), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let parent = stack.last ?? appMain
+        let vis = (appMain?.screen ?? NSScreen.main)?.visibleFrame
+        let boundW = min(appMain?.frame.width ?? width, vis?.width ?? .greatestFiniteMagnitude)
+        let boundH = min(appMain?.frame.height ?? 720, vis?.height ?? .greatestFiniteMagnitude)
+        let targetW = min(width, max(320, floor(boundW - 24)))
+        let maxFrameH = max(240, floor(boundH - 24))
+        let win = MacDialogWindow(contentRect: NSRect(x: 0, y: 0, width: targetW, height: min(360, maxFrameH)), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         win.title = title; win.isReleasedWhenClosed = false; win.delegate = self
         win.standardWindowButton(.miniaturizeButton)?.isHidden = true
         win.standardWindowButton(.zoomButton)?.isHidden = true
         win.appearance = parent?.appearance ?? appMain?.appearance
         if let bg = parent?.backgroundColor ?? appMain?.backgroundColor { win.backgroundColor = bg }
-        let bodyView = content(MacDialogHandle(window: win))
-        let measured = ceil(NSHostingController(rootView: bodyView.frame(width: width)).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        let targetH = min(maxH, max(120, measured))
-        let root: AnyView = measured > maxH
-            ? AnyView(ScrollView(.vertical, showsIndicators: false) { bodyView }.frame(width: width, height: targetH))
-            : AnyView(bodyView.frame(width: width, height: targetH))
+        let titleBarH = max(28, ceil(win.frame.height - win.contentLayoutRect.height))
+        let maxContentH = max(160, maxFrameH - titleBarH)
+        let bodyView = content(MacDialogHandle(window: win, width: targetW, maxContentHeight: maxContentH))
+        let measured = ceil(NSHostingController(rootView: bodyView.frame(width: targetW)).sizeThatFits(in: CGSize(width: targetW, height: .greatestFiniteMagnitude)).height)
+        let targetH = min(maxContentH, max(120, measured))
+        let root: AnyView = measured > maxContentH
+            ? AnyView(ScrollView(.vertical, showsIndicators: true) { bodyView }.muzikoVerticalEdgeFade().frame(width: targetW, height: targetH))
+            : AnyView(bodyView.frame(width: targetW))
         let hc = NSHostingController(rootView: root)
-        if #available(macOS 13.0, *) { hc.sizingOptions = [] }
+        if #available(macOS 13.0, *) { hc.sizingOptions = measured > maxContentH ? [] : [.preferredContentSize] }
         win.contentViewController = hc
-        win.setContentSize(NSSize(width: width, height: targetH))
-        if let p = parent {
-            win.setFrameOrigin(clampWindowOrigin(centerOf: p.frame, size: win.frame.size, in: p.screen, margin: 12))
-            p.addChildWindow(win, ordered: .above)
-        } else {
-            win.center()
-        }
+        win.maxSize = NSSize(width: targetW, height: maxFrameH)
+        win.setContentSize(NSSize(width: targetW, height: targetH))
+        centerDialog(win, on: parent)
+        parent?.addChildWindow(win, ordered: .above)
         windows[id] = win; stack.append(win); syncBlockMonitor()
         win.makeKeyAndOrderFront(nil)
         MacToastHost.shared.reposition()
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let win = notification.object as? MacDialogWindow, win.isVisible else { return }
+        centerDialog(win, on: win.parent)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -1174,6 +1316,7 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         guard let win = notification.object as? MacDialogWindow else { return }
         let parent = win.parent
         parent?.removeChildWindow(win)
+        win.contentViewController = nil
         windows = windows.filter { $0.value !== win }
         stack.removeAll { $0 === win }
         syncBlockMonitor()
@@ -1192,10 +1335,7 @@ enum MacDialogRouter {
         show("settings", tr("偏好设置", "Settings"), w: 600, state: state) { _ in SettingsView(onPickMusicFolder: onPickMusicFolder, initialAboutRows: initialAbout).environmentObject(player) }
     }
     static func presentVIP(state: AppState, player: PlaybackManager) {
-        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(onClose: h.close).environmentObject(player) }
-    }
-    static func presentVIPAuth(meta: SourceMeta, initialMode: AppleVIPAuthSheet.Mode, state: AppState) {
-        show("vip_auth_\(meta.id)", meta.name, w: 500, state: state) { h in AppleVIPAuthSheet(meta: meta, initialMode: initialMode, onBusyChange: h.setBusy, onClose: h.close) }
+        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(isCompact: h.width < 420, onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentAddToPlaylist(track: TrackItem?, pal: WebPalette, state: AppState, onCreated: ((PlaylistInfo) -> Void)? = nil) {
         show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: h.close) }
@@ -1209,13 +1349,13 @@ enum MacDialogRouter {
         show("switch_core", tr("切换核心服务", "Switch Core Service"), w: 460, state: state) { h in SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onBusyChange: h.setBusy, onSuccess: h.close, onClose: h.close) }
     }
     static func presentSources(state: AppState) {
-        show("sources", tr("动态音源", "Sources"), w: 580, state: state) { h in SourcesManageSheet(onBusyChange: h.setBusy, onClose: h.close) }
+        show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(tabHeight: max(220, h.maxContentHeight - 62), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentTransfer(kind: String, state: AppState) {
         show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, onClose: h.close) }
     }
     static func presentUpdate(result: UpdateCheckResult, state: AppState) {
-        show("update", tr("发现新版本", "Update Available"), w: 520, state: state) { h in UpdateSheet(result: result, onClose: h.close) }
+        show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 204), onClose: h.close) }
     }
 }
 

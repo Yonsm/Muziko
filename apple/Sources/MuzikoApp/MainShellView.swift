@@ -241,7 +241,7 @@ struct MainShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleLyrics)) { _ in
             guard !hasBlockingModal else { return }
-            toggleNowPlayingPanel(2, cols: currentNowPlayingCols)
+            toggleLyricsPanel()
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleQueue)) { _ in
             guard !hasBlockingModal else { return }
@@ -258,8 +258,8 @@ struct MainShellView: View {
                 list = player.queue
             } else if selectedTab == .online {
                 list = activeOnlineTracks
-            } else if selectedTab == .mine && mineMode != .podcast && mineMode != .radio {
-                list = activeMineTracks
+            } else if selectedTab == .mine && mineMode != .radio {
+                list = mineMode == .podcast ? state.podcastFavEpisodes : activeMineTracks
             } else {
                 list = []
             }
@@ -775,6 +775,14 @@ struct MainShellView: View {
         MacDialogHost.shared.hasOpenDialog || NSApp.keyWindow?.sheetParent != nil || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || showSaveQueueAlert
     }
 
+    private func toggleLyricsPanel() {
+        let cols = currentNowPlayingCols
+        let curPanel = (cols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel
+        if showNowPlaying && (cols == 3 || curPanel == 2) { showNowPlaying = false; return }
+        guard player.currentTrack?.supportsLyrics == true else { return }
+        toggleNowPlayingPanel(2, cols: cols)
+    }
+
     private func installKeyMonitor() {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -825,7 +833,7 @@ struct MainShellView: View {
                 switch event.charactersIgnoringModifiers?.lowercased() {
                 case "m": player.toggleMute(); return nil
                 case "f": if let cur = player.currentTrack { Task { await state.toggleFavorite(cur) } }; return nil
-                case "l": toggleNowPlayingPanel(2, cols: currentNowPlayingCols); return nil
+                case "l": toggleLyricsPanel(); return nil
                 case "q": toggleNowPlayingPanel(1, cols: currentNowPlayingCols); return nil
                 case "/": if canSearch { searchFocusSeq += 1; return nil }; return event
                 default: return event

@@ -13,14 +13,13 @@ func dismissMuzikoKeyboard() {
     #endif
 }
 
-/// 曲目列表与播放队列共用的轻量行内核（封面按钮与播放/悬停蒙层 + 标题/副标题排版 + VIP 标签 + 首尾插槽）。
-struct MuzikoTrackRowCore<Leading: View, CoverBackdrop: View, Subtitle: View, Trailing: View>: View {
+/// 曲目列表与播放队列共用的轻量行内核（封面按钮与播放/悬停蒙层 + 标题/副标题排版 + VIP 标签 + 尾部插槽）。
+struct MuzikoTrackRowCore<CoverBackdrop: View, Subtitle: View, Trailing: View>: View {
     let pal: WebPalette; let track: TrackItem
     var coverSide: CGFloat = 50; var placeholderSymbol: String? = nil
     let isActive: Bool; let isHovered: Bool; let isPlaying: Bool; var isLoading: Bool = false
     let spacing: CGFloat; let hPad: CGFloat; var vPad: CGFloat = 10
     let coverHelp: String; let onCoverTap: () -> Void
-    @ViewBuilder let leading: () -> Leading
     @ViewBuilder let coverBackdrop: () -> CoverBackdrop
     @ViewBuilder let subtitle: () -> Subtitle
     @ViewBuilder let trailing: () -> Trailing
@@ -28,7 +27,6 @@ struct MuzikoTrackRowCore<Leading: View, CoverBackdrop: View, Subtitle: View, Tr
     var body: some View {
         let radius: CGFloat = coverSide < 50 ? 12 : 13
         HStack(spacing: spacing) {
-            leading()
             Button(action: onCoverTap) {
                 ZStack {
                     pal.artBg
@@ -65,7 +63,7 @@ struct MuzikoTrackRowCore<Leading: View, CoverBackdrop: View, Subtitle: View, Tr
             if !track.vipTag.isEmpty { MuzikoVIPBadge(track: track, pal: pal) }
             trailing()
         }
-        .padding(.horizontal, hPad).padding(.vertical, vPad)
+        .padding(.leading, hPad).padding(.trailing, max(4, hPad - 6)).padding(.vertical, vPad)
     }
 
     private var artFallback: some View {
@@ -118,8 +116,6 @@ struct WebStyleTrackRow: View {
                 if let onCoverPlay { onCoverPlay() } else if isActive { player.togglePlayPause() } else { state.playInsertNext(track) }
             }
         ) {
-            EmptyView()
-        } coverBackdrop: {
             if isColl {
                 ZStack(alignment: .top) {
                     ZStack { rowBaseFill; pal.text2.opacity(0.20) }
