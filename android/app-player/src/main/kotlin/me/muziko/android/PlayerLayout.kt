@@ -621,6 +621,36 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     miniProgressRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
+        setOnTouchListener { v, ev ->
+            val eng = playerService?.engine
+            val cur = eng?.currentTrack
+            val dur = eng?.durationMs ?: 0
+            val barW = miniProgress.width
+            if (eng == null || cur == null || cur.isLive || dur <= 0 || barW <= 0) return@setOnTouchListener false
+            val ratio = ((ev.x - miniProgress.left) / barW.toFloat()).coerceIn(0f, 1f)
+            val targetMs = (dur * ratio).toInt()
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    v.tag = true
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    miniProgress.progress = (ratio * 1000f).toInt().coerceIn(0, 1000)
+                    miniElapsedTv.text = formatSec(targetMs / 1000)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.tag = false
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    eng.seekTo(targetMs)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.tag = false
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                else -> false
+            }
+        }
     }
     miniElapsedTv = TextView(this).apply {
         text = "00:00"
@@ -690,7 +720,7 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     col.addView(miniTitle)
     col.addView(miniSub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
     miniInfoBox.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    bar.addView(miniInfoBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
+    bar.addView(miniInfoBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
     fun dockIcon(cd: String? = null, opt: Boolean = false, onClick: (ImageView) -> Unit) = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER; isFocusable = true
@@ -722,15 +752,15 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
         if (playerService?.engine?.currentTrack?.supportsLyrics == true) openNowPlaying(initialPanel = 2)
     }
     miniQueueBtn = dockIcon(tr("播放队列", "Queue")) { openNowPlaying(initialPanel = 1) }
-    bar.addView(miniFavBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
-    bar.addView(miniLoopBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
-    bar.addView(miniPrevBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
-    bar.addView(miniPlayBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(4) })
-    bar.addView(miniNextBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
-    bar.addView(miniSpeedBtn, LinearLayout.LayoutParams(dp(42), dp(32)).apply { rightMargin = dp(4) })
-    bar.addView(miniSleepBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
-    bar.addView(miniLyricBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(4) })
-    bar.addView(miniQueueBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
+    bar.addView(miniLyricBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
+    bar.addView(miniQueueBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
+    bar.addView(miniPrevBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
+    bar.addView(miniPlayBtn, LinearLayout.LayoutParams(dp(36), dp(36)).apply { leftMargin = dp(4) })
+    bar.addView(miniNextBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
+    bar.addView(miniFavBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
+    bar.addView(miniLoopBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
+    bar.addView(miniSpeedBtn, LinearLayout.LayoutParams(dp(42), dp(32)).apply { leftMargin = dp(4) })
+    bar.addView(miniSleepBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
     wrap.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     return wrap
 }
@@ -1155,7 +1185,7 @@ internal fun PlayerActivity.updateMiniPlayer() {
         ImageLoader.loadWithFallback(track.pic, miniCover, { MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)) })
     }
     if (nowPlayingDialog?.isShowing == true) return
-    if (!track.isLive) {
+    if (!track.isLive && miniProgressRow.tag != true) {
         val posSec = (eng.currentPositionMs / 1000).coerceAtLeast(0)
         val durSec = if (eng.durationMs > 0) eng.durationMs / 1000 else -1
         if (posSec != lastMiniPosSec) { lastMiniPosSec = posSec; miniElapsedTv.text = formatSec(posSec) }

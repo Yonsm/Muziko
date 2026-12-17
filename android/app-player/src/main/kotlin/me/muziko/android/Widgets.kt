@@ -359,6 +359,9 @@ internal fun android.view.Window.applySystemBars(statusColor: Int, navColor: Int
     }
 }
 
+internal fun Activity.modalMaxHeightPx(insetDp: Int = 48): Int =
+    (resources.displayMetrics.heightPixels - dp(insetDp)).coerceAtLeast(dp(260))
+
 internal class MuzikoCardDialog(
     private val host: Activity,
     private var content: View,

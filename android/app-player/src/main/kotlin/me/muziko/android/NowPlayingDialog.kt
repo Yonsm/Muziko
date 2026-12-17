@@ -30,7 +30,7 @@ import android.widget.TextView
 /**
  * 纯原生沉浸式全屏播放页（对标 Web 版 #sheetBackdrop 与 Apple 端 NowPlayingSheetView）：
  * - 接入 MuzikoTheme 全套主题（支持自动跟随系统暗黑模式实时刷新）
- * - 顶栏宽窄屏统一为「播放中 | 队列 (N)」；宽屏（>= 720dp）左大封面+贴底播控、右常驻同步歌词；窄屏封面与歌词在上方原地点击切换，底部播控常驻
+ * - 顶栏按窗口宽度自适应 3/2/1 栏：>= 1000dp 三栏（封面 | 歌词 | 队列，分段锁定）；>= 720dp 双栏（封面 | 歌词或队列）；< 720dp 单栏切换，底部播控常驻
  * - 全矢量 Canvas 图标（播放/暂停/上下首/爱心/下载/工具卡/队列），彻底消除系统 Emoji 渲染错乱
  * - 底部平滑滑入/滑出转场与面板横向微位移过渡
  */
@@ -121,10 +121,6 @@ class NowPlayingDialog(
     private lateinit var titleTv: TextView
     private lateinit var subtitleTv: TextView
     private lateinit var metaTagsRow: LinearLayout
-    private lateinit var downloadBtn: ImageView
-    private lateinit var deleteBtn: ImageView
-    private lateinit var infoBtn: ImageView
-    private lateinit var favBtn: ImageView
     private lateinit var seekBar: SeekBar
     private lateinit var timeRow: LinearLayout
     private lateinit var liveBadgeRow: LinearLayout
@@ -136,6 +132,18 @@ class NowPlayingDialog(
     private lateinit var playPauseBtn: ImageView
     private lateinit var nextBtn: ImageView
 
+    private lateinit var tileFav: LinearLayout
+    private lateinit var tileFavIcon: ImageView
+    private lateinit var tileFavLabel: TextView
+    private lateinit var tileDownload: LinearLayout
+    private lateinit var tileDownloadIcon: ImageView
+    private lateinit var tileDownloadLabel: TextView
+    private lateinit var tileDelete: LinearLayout
+    private lateinit var tileDeleteIcon: ImageView
+    private lateinit var tileDeleteLabel: TextView
+    private lateinit var tileInfo: LinearLayout
+    private lateinit var tileInfoIcon: ImageView
+    private lateinit var tileInfoLabel: TextView
     private lateinit var tileMode: LinearLayout
     private lateinit var tileModeIcon: ImageView
     private lateinit var tileModeLabel: TextView
@@ -302,7 +310,7 @@ class NowPlayingDialog(
         rootView = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            setPadding(dp(if (isWideLayout) 26 else 18), dp(if (isShortLandscape) 10 else 16), dp(if (isWideLayout) 26 else 18), dp(if (isShortLandscape) 12 else 20))
+            setPadding(dp(if (isWideLayout) 14 else 18), dp(if (isShortLandscape) 10 else 16), dp(if (isWideLayout) 14 else 18), dp(if (isShortLandscape) 12 else 20))
         }
 
         // 顶栏：三栏锁死「封面 | 歌词 | 队列」、两栏「歌词 | 队列」、单栏「封面 | 歌词 | 队列」
@@ -391,6 +399,8 @@ class NowPlayingDialog(
         lyricList = ListView(ctx).apply {
             divider = null
             isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
             clipToPadding = false
             setPadding(0, dp(28), 0, dp(48))
             adapter = lyricAdapter
@@ -445,74 +455,33 @@ class NowPlayingDialog(
     }
 
     private fun buildControlsBlock(target: LinearLayout) {
-        // 标题 + 歌手 + 元数据标签 + 下载/收藏矢量按钮（对齐 Web .np-head）
-        val headRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
+        // 居中标题 + 副标题 + 元数据标签（对齐全端封面页规范）
+        val infoCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
-        val infoCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         titleTv = TextView(ctx).apply {
             textSize = 19f
             setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER_HORIZONTAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         subtitleTv = TextView(ctx).apply {
             textSize = 13f
+            gravity = Gravity.CENTER_HORIZONTAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         metaTagsRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, dp(6), 0, 0)
         }
-        infoCol.addView(titleTv)
+        infoCol.addView(titleTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         infoCol.addView(subtitleTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-        infoCol.addView(metaTagsRow)
-        headRow.addView(infoCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        downloadBtn = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = tr("下载到曲库", "Download to library")
-            isFocusable = true
-            setOnClickListener {
-                animatePop(this)
-                engine.currentTrack?.takeIf { it.isDownloadable }?.let { onDownload?.invoke(it) }
-            }
-        }
-        deleteBtn = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = tr("从曲库删除", "Delete from library")
-            isFocusable = true
-            visibility = View.GONE
-            setOnClickListener {
-                animatePop(this)
-                engine.currentTrack?.takeIf { it.kind == "library" && it.localFile.isNotEmpty() }?.let { onDeleteLocal?.invoke(it) }
-            }
-        }
-        infoBtn = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = tr("曲目详情", "Track Info")
-            isFocusable = true
-            setOnClickListener {
-                animatePop(this)
-                engine.currentTrack?.let { onShowTrackInfo?.invoke(it) }
-            }
-        }
-        favBtn = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = tr("收藏", "Favorite")
-            isFocusable = true
-            setOnClickListener {
-                animatePop(this)
-                engine.currentTrack?.let { onToggleFavorite(it); refresh() }
-            }
-        }
-        headRow.addView(downloadBtn, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(4) })
-        headRow.addView(deleteBtn, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(4) })
-        headRow.addView(infoBtn, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(4) })
-        headRow.addView(favBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
-        target.addView(headRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        infoCol.addView(metaTagsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        target.addView(infoCol, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
         })
 
@@ -553,7 +522,7 @@ class NowPlayingDialog(
         }
         liveBadgeRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
             visibility = View.GONE
             setPadding(dp(4), dp(4), dp(4), dp(8))
         }
@@ -608,10 +577,43 @@ class NowPlayingDialog(
         ctrlRow.addView(nextBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(24) })
         target.addView(ctrlRow)
 
-        // 4 格工具卡（循环模式 / 播放倍速 / 睡眠定时 / 加入歌单）
-        val toolsRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // 两行工具卡（对齐全端封面操作区：核心动作行 + 扩展控制行）
+        val deckRow1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val (favBox, favIcon, favLbl) = createToolTile(tr("收藏", "Fav")) {
+            engine.currentTrack?.let { onToggleFavorite(it); refresh() }
         }
+        tileFav = favBox; tileFavIcon = favIcon; tileFavLabel = favLbl
+
+        val (plBox, plIcon, plLbl) = createToolTile(tr("歌单", "Playlist")) {
+            val cur = engine.currentTrack
+            if (cur != null) onAddToPlaylist(cur) else onToast(tr("当前未在播放", "Nothing playing"))
+        }
+        tilePlaylist = plBox; tilePlaylistIcon = plIcon; tilePlaylistLabel = plLbl
+
+        val (dlBox, dlIcon, dlLbl) = createToolTile(tr("下载", "Download")) {
+            engine.currentTrack?.takeIf { it.isDownloadable }?.let { onDownload?.invoke(it) }
+        }
+        tileDownload = dlBox; tileDownloadIcon = dlIcon; tileDownloadLabel = dlLbl
+
+        val (delBox, delIcon, delLbl) = createToolTile(tr("删除", "Delete")) {
+            engine.currentTrack?.takeIf { it.kind == "library" && it.localFile.isNotEmpty() }?.let { onDeleteLocal?.invoke(it) }
+        }
+        tileDelete = delBox; tileDeleteIcon = delIcon; tileDeleteLabel = delLbl
+        tileDelete.visibility = View.GONE
+
+        val (infoBox, infoIcon, infoLbl) = createToolTile(tr("详情", "Info")) {
+            engine.currentTrack?.let { onShowTrackInfo?.invoke(it) }
+        }
+        tileInfo = infoBox; tileInfoIcon = infoIcon; tileInfoLabel = infoLbl
+
+        deckRow1.addView(tileFav, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        deckRow1.addView(tilePlaylist, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        deckRow1.addView(tileDownload, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        deckRow1.addView(tileDelete, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        deckRow1.addView(tileInfo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        target.addView(deckRow1)
+
+        val deckRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val (mBox, mIcon, mLbl) = createToolTile(PlayMode.LIST.label) {
             engine.cyclePlayMode()
             refresh()
@@ -624,23 +626,18 @@ class NowPlayingDialog(
         }
         tileSpeed = sBox; tileSpeedIcon = sIcon; tileSpeedLabel = sLbl
 
-        val (slBox, slIcon, slLbl) = createToolTile(tr("睡眠定时", "Sleep")) {
+        val (slBox, slIcon, slLbl) = createToolTile(tr("定时", "Sleep")) {
             engine.cycleSleepTimer()
             refresh()
         }
         tileSleep = slBox; tileSleepIcon = slIcon; tileSleepLabel = slLbl
 
-        val (plBox, plIcon, plLbl) = createToolTile(tr("加入歌单", "Playlist")) {
-            val cur = engine.currentTrack
-            if (cur != null) onAddToPlaylist(cur) else onToast(tr("当前未在播放", "Nothing playing"))
-        }
-        tilePlaylist = plBox; tilePlaylistIcon = plIcon; tilePlaylistLabel = plLbl
-
-        toolsRow.addView(tileMode, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-        toolsRow.addView(tileSpeed, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-        toolsRow.addView(tileSleep, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
-        toolsRow.addView(tilePlaylist, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        target.addView(toolsRow)
+        deckRow2.addView(tileMode, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        deckRow2.addView(tileSpeed, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        deckRow2.addView(tileSleep, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        target.addView(deckRow2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
     }
 
     private fun buildCoverLyricsStage(coverSide: Int): FrameLayout = FrameLayout(ctx).apply {
@@ -733,6 +730,8 @@ class NowPlayingDialog(
         }.apply {
             divider = null
             itemsCanFocus = true
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(14))
             setPadding(0, dp(2), 0, dp(2))
             clipToPadding = false
             adapter = queueAdapter
@@ -1123,13 +1122,6 @@ class NowPlayingDialog(
         subtitleTv.setTextColor(t.text2)
         liveBadgeIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.RADIO, t.accent, dp(14)))
         liveBadgeTv.setTextColor(t.accent)
-        downloadBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DOWNLOAD, t.text3, dp(18)))
-        downloadBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
-        deleteBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.TRASH, t.text3, dp(18)))
-        deleteBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
-        infoBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.INFO, t.text3, dp(18)))
-        infoBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
-        favBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), t.accent)
 
         seekBar.background = focusRingBg(Color.TRANSPARENT, dp(10), t.accent)
         seekBar.progressTintList = android.content.res.ColorStateList.valueOf(t.accent)
@@ -1265,7 +1257,7 @@ class NowPlayingDialog(
                     }
                 }
             }.take(3)
-            for (tag in tags) {
+            for ((idx, tag) in tags.withIndex()) {
                 metaTagsRow.addView(TextView(ctx).apply {
                     text = tag
                     textSize = 11f
@@ -1274,7 +1266,7 @@ class NowPlayingDialog(
                     background = roundRect(th.line, dp(6))
                     setPadding(dp(7), dp(2), dp(7), dp(2))
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    rightMargin = dp(6)
+                    if (idx > 0) leftMargin = dp(6)
                 })
             }
             val coverFb = when (t?.kind) { "podcast" -> MuzikoIcons.Kind.PODCAST; "radio" -> MuzikoIcons.Kind.RADIO; else -> MuzikoIcons.Kind.LIBRARY }
@@ -1283,15 +1275,14 @@ class NowPlayingDialog(
 
         val canFav = t != null
         val fav = canFav && isFavorite(t!!)
-        ctx.bindHeartIcon(favBtn, fav, th, sizeDp = 20)
-        favBtn.visibility = View.VISIBLE
         val canDownload = t?.isDownloadable == true && onDownload != null
         val canDeleteLocal = !canDownload && t?.kind == "library" && t.localFile.isNotEmpty() && onDeleteLocal != null
         val dlVis = if (canDownload) View.VISIBLE else View.GONE
         val delVis = if (canDeleteLocal) View.VISIBLE else View.GONE
-        if (downloadBtn.visibility != dlVis) downloadBtn.visibility = dlVis
-        if (deleteBtn.visibility != delVis) deleteBtn.visibility = delVis
-        infoBtn.visibility = if (onShowTrackInfo != null && t != null) View.VISIBLE else View.GONE
+        val infoVis = if (onShowTrackInfo != null) View.VISIBLE else View.GONE
+        if (tileDownload.visibility != dlVis) tileDownload.visibility = dlVis
+        if (tileDelete.visibility != delVis) tileDelete.visibility = delVis
+        if (tileInfo.visibility != infoVis) tileInfo.visibility = infoVis
 
         val live = t?.isLive == true
         val liveVis = if (live) View.VISIBLE else View.GONE
@@ -1335,14 +1326,15 @@ class NowPlayingDialog(
         fun setDim(v: View, enabled: Boolean) { v.isEnabled = enabled; v.alpha = if (enabled) 1f else 0.38f }
         setDim(prevBtn, hasQueue)
         setDim(nextBtn, hasQueue)
-        setDim(favBtn, canFav)
+        setDim(tileFav, canFav)
+        setDim(tileInfo, hasTrack)
         val canPl = hasTrack && t!!.kind != "radio"
         tilePlaylist.visibility = if (!hasTrack || canPl) View.VISIBLE else View.GONE
         setDim(tilePlaylist, canPl)
         playPauseBtn.isEnabled = hasTrack
         syncBreathing(playPauseBtn, hasTrack && engine.isBuffering, if (hasTrack) 1f else 0.38f)
 
-        // 4 格工具卡（全矢量图标，按状态签名缓存避免 500ms 重复分配 Drawable）
+        // 两行工具卡（全矢量图标，按状态签名缓存避免 500ms 重复分配 Drawable）
         val modeActive = engine.playMode != PlayMode.LIST
         val modeIconKind = when (engine.playMode) {
             PlayMode.SINGLE -> MuzikoIcons.Kind.MODE_SINGLE
@@ -1350,7 +1342,22 @@ class NowPlayingDialog(
             PlayMode.ORDER -> MuzikoIcons.Kind.MODE_ORDER
             else -> MuzikoIcons.Kind.MODE_LIST
         }
-        val themeSig = "${th.accent}|${th.card}|${th.line}|${th.text2}"
+        val themeSig = "${th.accent}|${th.card}|${th.line}|${th.text2}|${th.danger}"
+        ifChanged("fav", "$fav|$themeSig") {
+            tileFavLabel.text = tr(if (fav) "已收藏" else "收藏", if (fav) "Saved" else "Fav")
+            styleTile(tileFav, tileFavIcon, if (fav) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE, tileFavLabel, fav)
+        }
+        ifChanged("dl", themeSig) {
+            styleTile(tileDownload, tileDownloadIcon, MuzikoIcons.Kind.DOWNLOAD, tileDownloadLabel, false)
+        }
+        ifChanged("del", themeSig) {
+            tileDelete.background = ctx.focusableBorderBg(th.card, th.line, dp(14), th.accent)
+            tileDeleteIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.TRASH, th.danger, dp(16)))
+            tileDeleteLabel.setTextColor(th.danger)
+        }
+        ifChanged("info", themeSig) {
+            styleTile(tileInfo, tileInfoIcon, MuzikoIcons.Kind.INFO, tileInfoLabel, false)
+        }
         ifChanged("mode", "$modeIconKind|$modeActive|$themeSig") {
             tileModeLabel.text = engine.playMode.label
             styleTile(tileMode, tileModeIcon, modeIconKind, tileModeLabel, modeActive)
@@ -1407,7 +1414,7 @@ class NowPlayingDialog(
             ((engine.sleepTimerEndMs - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
         } else 0
         val active = engine.sleepTimerMinutes > 0 && remainSec > 0
-        tileSleepLabel.setTextIf(if (active) String.format("%02d:%02d", remainSec / 60, remainSec % 60) else tr("睡眠定时", "Sleep"))
+        tileSleepLabel.setTextIf(if (active) String.format("%02d:%02d", remainSec / 60, remainSec % 60) else tr("定时", "Sleep"))
         if (active && isShowing) { uiHandler.removeCallbacks(sleepTick); uiHandler.postDelayed(sleepTick, 1000L) } else uiHandler.removeCallbacks(sleepTick)
         ifChanged("sleep", "$active|${th.accent}|${th.card}|${th.line}|${th.text2}") {
             styleTile(tileSleep, tileSleepIcon, MuzikoIcons.Kind.SLEEP, tileSleepLabel, active)
