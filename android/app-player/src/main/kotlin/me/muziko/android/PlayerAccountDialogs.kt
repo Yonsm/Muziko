@@ -30,6 +30,37 @@ import android.widget.ScrollView
 import android.widget.TextView
 import me.muziko.core.MuzikoConfig
 
+internal fun Context.wrapScrollEdgeDividers(scrollView: View, lineColor: Int): FrameLayout {
+    val topLine = View(this).apply { setBackgroundColor(lineColor); alpha = 0f }
+    val botLine = View(this).apply { setBackgroundColor(lineColor); alpha = 0f }
+    val wrap = FrameLayout(this).apply {
+        tag = topLine to botLine
+        addView(scrollView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(topLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1, Gravity.TOP))
+        addView(botLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1, Gravity.BOTTOM))
+    }
+    val sync = {
+        val vis = scrollView.visibility == View.VISIBLE
+        val ta = if (vis && scrollView.canScrollVertically(-1)) 1f else 0f
+        val ba = if (vis && scrollView.canScrollVertically(1)) 1f else 0f
+        if (topLine.alpha != ta) topLine.alpha = ta
+        if (botLine.alpha != ba) botLine.alpha = ba
+    }
+    scrollView.viewTreeObserver.addOnScrollChangedListener { sync() }
+    scrollView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> sync() }
+    if (scrollView is ViewGroup && scrollView.childCount > 0) {
+        scrollView.getChildAt(0).addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> sync() }
+    }
+    scrollView.post { sync() }
+    return wrap
+}
+
+internal fun FrameLayout.updateScrollEdgeColor(lineColor: Int) {
+    val pair = tag as? Pair<*, *> ?: return
+    (pair.first as? View)?.setBackgroundColor(lineColor)
+    (pair.second as? View)?.setBackgroundColor(lineColor)
+}
+
 private fun PlayerActivity.applyRemoteServer(url: String, onDone: ((String?) -> Unit)? = null) {
     val trimmed = url.trim()
     fun norm(s: String): String {
@@ -242,14 +273,15 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
         else -> appendAboutInfo(null)
     }
 
-    val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; isFillViewport = true; addView(card) }
+    val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; isFillViewport = true; addView(card) }
+    val scrollWrap = wrapScrollEdgeDividers(scroll, th.line)
     val reuse = dialogRef
     if (reuse != null) {
-        val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
-        reuse.replaceContent(scroll, maxWidthDp = 600, sheetBgColor = th.card)
+        val prevScrollY = ((reuse.currentContent as? ViewGroup)?.getChildAt(0) as? ScrollView ?: reuse.currentContent as? ScrollView)?.scrollY ?: 0
+        reuse.replaceContent(scrollWrap, maxWidthDp = 600, sheetBgColor = th.card)
         if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
     } else {
-        val dlg = showCardDialog(scroll, maxWidthDp = 600, animate = animate, fullScreen = true, sheetBgColor = th.card) { if (aboutDialog === dialogRef) aboutDialog = null }
+        val dlg = showCardDialog(scrollWrap, maxWidthDp = 600, animate = animate, fullScreen = true, sheetBgColor = th.card) { if (aboutDialog === dialogRef) aboutDialog = null }
         dialogRef = dlg; aboutDialog = dlg
     }
 }
@@ -267,7 +299,8 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         orientation = LinearLayout.VERTICAL; background = cardBorderBg(th.bg, th.line, dp(16))
         setPadding(dp(6), dp(6), dp(6), dp(6))
     }
-    val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; addView(rowsBox) }
+    val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(rowsBox) }
+    val rowsWrap = wrapScrollEdgeDividers(rowsScroll, th.line)
     val et = EditText(this).apply {
         hint = tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL")
         typeface = Typeface.MONOSPACE; textSize = 12.5f; setTextColor(th.text); setHintTextColor(th.text3)
@@ -372,7 +405,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     }
 
     render = { focusTag, focusFirst ->
-        rowsScroll.visibility = if (editMode) View.GONE else View.VISIBLE
+        rowsWrap.visibility = if (editMode) View.GONE else View.VISIBLE
         et.visibility = if (editMode) View.VISIBLE else View.GONE
         segSwitch.setTextColor(if (!editMode) th.text else th.text2)
         segSwitch.background = focusableBg(if (!editMode) th.card else Color.TRANSPARENT, dp(999), th.accent)
@@ -528,7 +561,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         addView(header)
         addView(FrameLayout(this@showSourcesDialog).apply {
             minimumHeight = dp(420)
-            addView(rowsScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(rowsWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(et, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(btnBar)
@@ -697,7 +730,8 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         }
         renderReadOnlyRows()
         vipRefreshUi = { if (vipDialog?.isShowing == true) renderReadOnlyRows() }
-        card.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; addView(rowsBox) },
+        val vipScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(rowsBox) }
+        card.addView(wrapScrollEdgeDividers(vipScroll, th.line),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val existing = vipDialog?.takeIf { it.isShowing }
         if (existing != null) {
