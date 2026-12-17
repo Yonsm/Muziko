@@ -302,7 +302,7 @@ class NowPlayingDialog(
         rootView = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            setPadding(dp(if (isWideLayout) 26 else 18), dp(if (isShortLandscape) 10 else 16), dp(if (isWideLayout) 26 else 18), dp(if (isShortLandscape) 12 else 20))
+            setPadding(dp(if (isWideLayout) 14 else 18), dp(if (isShortLandscape) 10 else 16), dp(if (isWideLayout) 14 else 18), dp(if (isShortLandscape) 12 else 20))
         }
 
         // 顶栏：三栏锁死「封面 | 歌词 | 队列」、两栏「歌词 | 队列」、单栏「封面 | 歌词 | 队列」
@@ -391,6 +391,8 @@ class NowPlayingDialog(
         lyricList = ListView(ctx).apply {
             divider = null
             isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
             clipToPadding = false
             setPadding(0, dp(28), 0, dp(48))
             adapter = lyricAdapter
@@ -733,6 +735,8 @@ class NowPlayingDialog(
         }.apply {
             divider = null
             itemsCanFocus = true
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(14))
             setPadding(0, dp(2), 0, dp(2))
             clipToPadding = false
             adapter = queueAdapter

@@ -73,7 +73,7 @@ internal fun PlayerActivity.hasVisibleUpdateBadge(): Boolean {
 internal fun PlayerActivity.scheduleAutoUpdateCheck() {
     if (autoUpdateScheduled || !isUiAlive()) return; autoUpdateScheduled = true
     val lastAt = uiPrefs().getLong(UPDATE_PREF_LAST_CHECK_AT, 0L)
-    if (!userStore.getAutoCheckUpdate() || (lastAt > 0L && System.currentTimeMillis() - lastAt < 86_400_000L)) return
+    if (!userStore.getAutoCheckUpdate() || (lastAt > 0L && System.currentTimeMillis() - lastAt < 604_800_000L)) return
     main.postDelayed({ if (isUiAlive() && userStore.getAutoCheckUpdate() && !updateChecking) runIo { val info = runCatching { client.checkUpdate(false) }.getOrNull() ?: return@runIo; main.post { if (isUiAlive()) applyUpdateResult(info) } } }, 9_000L)
 }
 internal fun PlayerActivity.checkForUpdatesManual() {
@@ -118,9 +118,9 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
         listOf(pubDate, formatUpdateBytes(info.assetSize), info.assetName.trim()).filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { addView(txt(it.joinToString(" · "), 12f, th.text3) { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0) }) }
     }, lp(b = dp(12)))
     val notesTv = txt(info.releaseNotes.trim().let { if (it.isEmpty()) tr("暂无更新日志", "No release notes available.") else renderReleaseNotesMarkdown(it) }, 13f, th.text) { setLineSpacing(dp(3).toFloat(), 1f); isFocusable = isTv; if (!isTv) { linksClickable = true; movementMethod = android.text.method.LinkMovementMethod.getInstance() }; setPadding(dp(12), dp(10), dp(12), dp(10)); if (isTv) background = focusableBg(Color.TRANSPARENT, dp(10), th.accent) }
-    val notesMaxH = dp(if (isTv) 240 else 210)
+    val notesMaxH = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceIn(dp(160), dp(360))
     card.addView(object : ScrollView(this) { override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(notesMaxH, MeasureSpec.AT_MOST)) }.apply {
-        isVerticalScrollBarEnabled = true; isFocusable = false; background = cardBorderBg(th.bg, th.line, dp(14)); addView(notesTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        isVerticalScrollBarEnabled = true; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; background = cardBorderBg(th.bg, th.line, dp(14)); addView(notesTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }, lp(b = dp(12)))
     val accentTint = android.content.res.ColorStateList.valueOf(th.accent)
     val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = accentTint; indeterminateTintList = accentTint; progressBackgroundTintList = android.content.res.ColorStateList.valueOf(th.line) }
