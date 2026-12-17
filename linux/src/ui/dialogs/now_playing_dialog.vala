@@ -1068,7 +1068,7 @@ namespace Muziko {
                 tag.add_css_class ("mz-tag");
                 row.append (tag);
 
-                var rm_btn = new Gtk.Button.from_icon_name ("mz-close-symbolic");
+                var rm_btn = new Gtk.Button.from_icon_name ("mz-minus-circle-symbolic");
                 rm_btn.add_css_class ("mz-icon-btn");
                 rm_btn.valign = Gtk.Align.CENTER;
                 rm_btn.tooltip_text = tr ("移出队列", "Remove from Queue");

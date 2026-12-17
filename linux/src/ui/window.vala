@@ -843,6 +843,11 @@ namespace Muziko {
                 }
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            if (!summary.read_only) {
+                var bs = TrackRow.make_menu_btn (tr ("动态音源", "Sources"), false, "mz-sliders-symbolic");
+                bs.clicked.connect (() => { pop.popdown (); open_sources_dialog (false); });
+                box.append (bs);
+            }
             if (summary.has_vip_sources ()) {
                 var ba = TrackRow.make_menu_btn (tr ("平台账号", "Accounts"), false, "mz-user-symbolic");
                 ba.clicked.connect (() => { pop.popdown (); open_member_dialog (); });
