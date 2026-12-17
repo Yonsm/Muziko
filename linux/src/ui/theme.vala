@@ -187,13 +187,23 @@ namespace Muziko {
         }
     }
 
-    /// 统一桌面端弹窗尺寸：弹出时按主窗口宽高夹紧，避免窄/矮窗口下弹窗撑出主窗。
-    public void clamp_dialog_size (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1) {
-        int pw = (parent != null && parent.get_width () > 0) ? parent.get_width () : 1180;
-        int ph = (parent != null && parent.get_height () > 0) ? parent.get_height () : 780;
-        dlg.default_width = int.min (ideal_w, int.max (320, pw - 36));
-        if (ideal_h > 0) {
-            dlg.default_height = int.min (ideal_h, int.max (360, ph - 48));
+    /// 获取父窗口有效高度（优先实测高度，回退默认高度与标准桌面高度）。
+    public int modal_parent_height (Gtk.Window? parent) {
+        if (parent != null && parent.get_height () > 0) return parent.get_height ();
+        if (parent != null && parent.default_height > 0) return parent.default_height;
+        return 780;
+    }
+
+    /// 统一桌面端弹窗尺寸：按父窗口宽高夹紧，支持自适应、等高与撑满父高三档策略。
+    public void clamp_dialog_size (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1, bool fill_height = false) {
+        int pw = (parent != null && parent.get_width () > 0) ? parent.get_width () : ((parent != null && parent.default_width > 0) ? parent.default_width : 1180);
+        int ph = modal_parent_height (parent);
+        dlg.default_width = int.min (ideal_w, int.max (320, pw - 24));
+        int max_h = int.max (260, ph - 48);
+        if (fill_height) {
+            dlg.default_height = max_h;
+        } else if (ideal_h > 0) {
+            dlg.default_height = int.min (ideal_h, max_h);
         }
     }
 
@@ -333,8 +343,8 @@ namespace Muziko {
     }
 
     /// 统一配置原生模态弹窗尺寸与主题类（使用原生 Gtk.HeaderBar 作为标题栏）。
-    public void prepare_modal_window (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1) {
-        clamp_dialog_size (dlg, parent, ideal_w, ideal_h);
+    public void prepare_modal_window (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1, bool fill_height = false) {
+        clamp_dialog_size (dlg, parent, ideal_w, ideal_h, fill_height);
         dlg.add_css_class ("muziko-window");
         dlg.add_css_class ("mz-modal-window");
     }

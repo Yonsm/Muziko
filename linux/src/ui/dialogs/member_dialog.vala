@@ -72,7 +72,7 @@ namespace Muziko {
                 prepare_modal_window (this, parent, 500, dyn_h);
                 build_readonly_ui ();
             } else {
-                prepare_modal_window (this, parent, 500, 524);
+                prepare_modal_window (this, parent, 500, 500);
                 build_flat_ui ();
             }
 
@@ -628,6 +628,7 @@ namespace Muziko {
         private uint poll_source = 0;
         private int gen = 0;
         private bool polling = false;
+        private bool qr_loading = false;
         private bool is_copying = false;
         private bool is_importing = false;
         private bool alive = true;
@@ -674,7 +675,7 @@ namespace Muziko {
             qr_card.set_size_request (card_sz, card_sz); qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR code");
             qr_card.append (qr_ov);
             var qr_click = new Gtk.GestureClick ();
-            qr_click.released.connect (() => start_qr ());
+            qr_click.released.connect (() => { if (!qr_loading) start_qr (); });
             qr_card.add_controller (qr_click);
             qr_status = new Gtk.Label (""); qr_status.halign = Gtk.Align.CENTER; qr_status.wrap = true; qr_status.add_css_class ("mz-row-sub"); qr_status.add_css_class ("mz-qr-status");
             btn_open = new Gtk.Button ();
@@ -737,6 +738,7 @@ namespace Muziko {
             gen++;
             if (poll_source != 0) { Source.remove (poll_source); poll_source = 0; }
             polling = false;
+            qr_loading = false;
             session_id = "";
         }
 
@@ -757,6 +759,7 @@ namespace Muziko {
             bool is_refresh = qr_picture.paintable != null;
             stop_session ();
             int my_gen = ++gen;
+            qr_loading = true;
             qr_status.remove_css_class ("error");
             if (!is_refresh) { qr_status.label = tr ("正在准备局域网传输…", "Preparing LAN transfer…"); btn_open.visible = false; }
             else { qr_picture.opacity = 0.35; }
@@ -767,6 +770,7 @@ namespace Muziko {
                     if (!alive || gen != my_gen) return;
                     Idle.add (() => {
                         if (!alive || gen != my_gen || !qr_box.visible) return Source.REMOVE;
+                        qr_loading = false;
                         qr_spinner.spinning = false; qr_spinner.visible = false; qr_picture.opacity = 1.0;
                         session_id = res.id; local_url = res.local_url;
                         qr_card.visible = res.has_lan && res.qr_bytes.length > 0;
@@ -801,7 +805,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { if (alive && gen == my_gen) { qr_spinner.spinning = false; qr_spinner.visible = false; qr_picture.opacity = 1.0; qr_status.add_css_class ("error"); qr_status.label = err; } return Source.REMOVE; });
+                    Idle.add (() => { if (alive && gen == my_gen) { qr_loading = false; qr_spinner.spinning = false; qr_picture.opacity = 1.0; qr_spinner.visible = false; qr_status.add_css_class ("error"); qr_status.label = err; } return Source.REMOVE; });
                 }
             });
         }

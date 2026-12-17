@@ -258,11 +258,9 @@ namespace Muziko {
                 var p = b.get_parent ();
                 if (p is Gtk.Box) ((Gtk.Box) p).remove (b);
             }
-            var cur = controller.current_track ();
-            bool is_radio = cur != null && cur.kind == "radio";
             var active_ov = new GenericArray<Gtk.Button> ();
             if (dock_loop_hidden) active_ov.add (ed_btn_loop);
-            if (dock_speed_hidden && !is_radio) active_ov.add (ed_btn_speed);
+            if (dock_speed_hidden) active_ov.add (ed_btn_speed);
             if (dock_sleep_hidden) active_ov.add (ed_btn_sleep);
 
             if (active_ov.length == 1) {
@@ -436,16 +434,21 @@ namespace Muziko {
             info.hexpand = true;
 
             lbl_title = new Gtk.Label (tr ("未在播放", "Not Playing"));
-            lbl_title.xalign = 0.0f;
+            lbl_title.xalign = 0.5f;
+            lbl_title.halign = Gtk.Align.CENTER;
+            lbl_title.justify = Gtk.Justification.CENTER;
             lbl_title.ellipsize = Pango.EllipsizeMode.END;
             lbl_title.add_css_class ("mz-brand-title");
 
             lbl_sub = new Gtk.Label (tr ("选择曲目、播客或电台开始聆听", "Pick a song, podcast, or radio station to start"));
-            lbl_sub.xalign = 0.0f;
+            lbl_sub.xalign = 0.5f;
+            lbl_sub.halign = Gtk.Align.CENTER;
+            lbl_sub.justify = Gtk.Justification.CENTER;
             lbl_sub.ellipsize = Pango.EllipsizeMode.END;
             lbl_sub.add_css_class ("mz-row-sub");
 
             meta_tags = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            meta_tags.halign = Gtk.Align.CENTER;
             meta_tags.margin_top = 4;
 
             info.append (lbl_title);
