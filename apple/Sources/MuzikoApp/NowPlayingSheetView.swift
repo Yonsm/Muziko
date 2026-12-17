@@ -923,11 +923,11 @@ public struct NowPlayingSheetView: View {
         } trailing: {
             HStack(spacing: 0) {
                 if visibleIndices.count > 1 {
-                    MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
+                    MuzikoIconBtn("muziko.grip", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
                         .help(tr("拖拽排序", "Drag to reorder"))
                         .highPriorityGesture(dragGesture)
                         #if os(macOS)
-                        .opacity(isHovered || isDragging ? 1 : 0.28)
+                        .opacity(isHovered || isDragging ? 1 : 0)
                         #else
                         .opacity(0.72)
                         #endif
