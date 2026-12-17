@@ -65,6 +65,7 @@ struct MainShellView: View {
     @State var isImportingAudio: Bool = false
     @State var audioImportTask: Task<Void, Never>? = nil
     @State private var pendingImportAudio: Bool = false
+    @State private var ios26TabSize: CGSize = CGSize(width: 390, height: 700)
     #endif
 
 
@@ -1030,14 +1031,13 @@ struct MainShellView: View {
         TabView(selection: $selectedTab) {
             ForEach(activeTabs) { tab in
                 Tab(value: tab) {
-                    GeometryReader { proxy in
-                        let m = shellMetrics(proxy.size)
-                        ZStack {
-                            pal.bg.ignoresSafeArea()
-                            shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 14, sharedScroll: false)
+                    let m = shellMetrics(ios26TabSize)
+                    shellScrollContent(tab: tab, winW: ios26TabSize.width, winH: ios26TabSize.height, m: m, bottomPad: 14, sharedScroll: false)
+                        .background(pal.bg.ignoresSafeArea())
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { sz in
+                            if sz.width > 0 && sz.height > 0 { ios26TabSize = sz }
                         }
-                    }
-                    .ignoresSafeArea(.keyboard)
+                        .ignoresSafeArea(.keyboard)
                 } label: {
                     Label {
                         Text(tab.title)

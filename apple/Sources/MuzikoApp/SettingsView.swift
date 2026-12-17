@@ -807,7 +807,7 @@ struct SourcesManageSheet: View {
         }
     }
 
-    private func iconBtn(_ label: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+    private func iconBtn(_ label: String, disabled: Bool = false, interactive: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 11, weight: .medium))
@@ -817,11 +817,12 @@ struct SourcesManageSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(pal.line, lineWidth: 0.75))
         }
         .buttonStyle(.muzikoPlain)
-        .disabled(disabled || isSaving || isBusy)
+        .disabled(disabled || !interactive)
     }
 
     var body: some View {
-        let ready = isLoaded && !isSaving && !isBusy
+        let interactive = isLoaded && !isSaving
+        let ready = interactive && !isBusy
         var grpFirst: [String: Int] = [:]
         var grpLast: [String: Int] = [:]
         for (i, r) in rows.enumerated() {
@@ -851,14 +852,14 @@ struct SourcesManageSheet: View {
             ],
             fallbackTitle: tr("动态音源", "Sources"),
             pal: pal, state: state, tabHeight: tabHeight,
-            tabsDisabled: !ready, closeDisabled: isSaving,
+            tabsDisabled: !interactive, closeDisabled: isSaving,
             onClose: { if !isSaving { onClose() } }
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
                 Group {
                     if editMode {
-                        MuzikoTextEditorCard(text: $jsonText, placeholder: tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"), pal: pal, fontSize: 12, minHeight: 120, noWrap: true, disabled: !ready)
+                        MuzikoTextEditorCard(text: $jsonText, placeholder: tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"), pal: pal, fontSize: 12, minHeight: 120, noWrap: true, disabled: !interactive)
                     } else if !isLoaded {
                         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
@@ -868,31 +869,37 @@ struct SourcesManageSheet: View {
                                     ForEach(Array(rows.enumerated()), id: \.element.id) { pos, r in
                                         let g = rowGroup(r.id)
                                         let level = r.id.contains(".") ? 2 : (r.id.contains(":") ? 1 : 0)
-                                        if pos > 0 { Rectangle().fill(pal.line).frame(height: 0.75) }
-                                        HStack(spacing: 6) {
-                                            Button { runOp(toggle: r.id) } label: {
-                                                HStack(spacing: 6) {
-                                                    Image(systemName: r.on ? "checkmark.square.fill" : "square")
-                                                        .font(.system(size: 16))
-                                                        .foregroundStyle(r.on ? pal.accent : pal.text3)
-                                                    Text(r.label)
-                                                        .font(.system(size: 13, weight: level == 0 ? .semibold : .regular))
-                                                        .foregroundStyle(level == 2 ? pal.text2 : pal.text)
-                                                        .lineLimit(1)
-                                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        VStack(spacing: 0) {
+                                            if pos > 0 { Rectangle().fill(pal.line).frame(height: 0.75) }
+                                            HStack(spacing: 6) {
+                                                Button { runOp(toggle: r.id) } label: {
+                                                    HStack(spacing: 6) {
+                                                        Image(systemName: r.on ? "checkmark.square.fill" : "square")
+                                                            .font(.system(size: 16))
+                                                            .foregroundStyle(r.on ? pal.accent : pal.text3)
+                                                            .frame(width: 18, height: 18)
+                                                        Text(r.label)
+                                                            .font(.system(size: 13, weight: level == 0 ? .semibold : .regular))
+                                                            .foregroundStyle(level == 2 ? pal.text2 : pal.text)
+                                                            .lineLimit(1)
+                                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                                    }
+                                                    .contentShape(Rectangle())
                                                 }
-                                                .contentShape(Rectangle())
+                                                .buttonStyle(.plain)
+                                                .disabled(!interactive)
+                                                if !g.isEmpty {
+                                                    iconBtn("↑", disabled: pos <= (grpFirst[g] ?? pos), interactive: interactive) { runOp(move: r.id + ":up") }
+                                                    iconBtn("↓", disabled: pos >= (grpLast[g] ?? pos), interactive: interactive) { runOp(move: r.id + ":down") }
+                                                }
+                                                iconBtn("✕", disabled: r.id == "library", interactive: interactive) { runOp(del: r.id) }
                                             }
-                                            .buttonStyle(.muzikoPlain)
-                                            .disabled(!ready)
-                                            if !g.isEmpty {
-                                                iconBtn("↑", disabled: pos <= (grpFirst[g] ?? pos)) { runOp(move: r.id + ":up") }
-                                                iconBtn("↓", disabled: pos >= (grpLast[g] ?? pos)) { runOp(move: r.id + ":down") }
-                                            }
-                                            iconBtn("✕", disabled: r.id == "library") { runOp(del: r.id) }
-                                        }.padding(.vertical, 6)
+                                            .frame(minHeight: 24)
+                                            .padding(.vertical, 6)
+                                        }
                                     }
                                 }
+                                .transaction { $0.animation = nil }
                                 .padding(.horizontal, 14).padding(.vertical, 6)
                                 .muzikoInsetCard(pal: pal, radius: 16)
                             }
@@ -903,17 +910,18 @@ struct SourcesManageSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 HStack(spacing: 8) {
                     MuzikoBtn(tr("天书", "Tianshu"), pal: pal, variant: .secondary, size: .sm) {
+                        guard ready else { return }
                         if editMode && jsonText != lastSyncedJSON { runOp(copyAfter: true) }
                         else { copyToClipboard(tianshu.isEmpty ? "{}" : tianshu); state.showToast(tr("已复制", "Copied")) }
                     }
-                    .disabled(!ready)
+                    .disabled(!interactive)
                     MuzikoBtn(tr("默认", "Default"), pal: pal, variant: .secondary, size: .sm) {
                         runOp(raw: "", useDefault: true)
                     }
-                    .disabled(!ready)
+                    .disabled(!interactive)
                     Spacer()
                     MuzikoBtn(tr("保存", "Save"), pal: pal, variant: .primary, size: .sm, loading: isSaving, action: save)
-                        .disabled(!ready)
+                        .disabled(!interactive)
                 }
             }
             .padding(.horizontal, 22)
