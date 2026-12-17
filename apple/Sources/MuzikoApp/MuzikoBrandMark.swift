@@ -1290,10 +1290,7 @@ enum MacDialogRouter {
         show("settings", tr("偏好设置", "Settings"), w: 600, state: state) { _ in SettingsView(onPickMusicFolder: onPickMusicFolder, initialAboutRows: initialAbout).environmentObject(player) }
     }
     static func presentVIP(state: AppState, player: PlaybackManager) {
-        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(onClose: h.close).environmentObject(player) }
-    }
-    static func presentVIPAuth(meta: SourceMeta, initialMode: AppleVIPAuthSheet.Mode, state: AppState) {
-        show("vip_auth_\(meta.id)", meta.name, w: 500, state: state) { h in AppleVIPAuthSheet(meta: meta, initialMode: initialMode, onBusyChange: h.setBusy, onClose: h.close) }
+        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(isCompact: h.width < 420, onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentAddToPlaylist(track: TrackItem?, pal: WebPalette, state: AppState, onCreated: ((PlaylistInfo) -> Void)? = nil) {
         show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: h.close) }
