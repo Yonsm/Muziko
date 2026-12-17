@@ -904,7 +904,7 @@ struct SourcesManageSheet: View {
                                 .muzikoInsetCard(pal: pal, radius: 16)
                             }
                         }
-                        .muzikoVerticalEdgeFade()
+                        .muzikoScrollEdgeDividers(color: pal.line, bleed: 22)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
