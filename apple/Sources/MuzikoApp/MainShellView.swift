@@ -1068,6 +1068,7 @@ struct MainShellView: View {
                                 dockPlayerWidth: 0,
                                 dockHasProgress: false
                             )
+                            .tint(pal.accent)
                         } else {
                             shellScrollContent(tab: tab, winW: ios26TabSize.width, winH: ios26TabSize.height, m: m, bottomPad: 14, sharedScroll: false)
                         }
@@ -1086,6 +1087,7 @@ struct MainShellView: View {
                 }
             }
         }
+        .tint(showNowPlaying ? pal.text3 : pal.accent)
         .tabViewStyle(.tabBarOnly)
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory {
@@ -1099,6 +1101,7 @@ struct MainShellView: View {
                     toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: 1)
                 }
             )
+            .tint(pal.accent)
         }
         .ignoresSafeArea(.keyboard)
         .onValueChange(of: selectedTab) { _ in
