@@ -791,7 +791,10 @@ public struct NowPlayingSheetView: View {
                         .verticalEdgeFade(top: 20, bottom: 20)
                     }
                     .onDisappear { resetQueueDrag() }
-                    .onValueChange(of: visibleIndices.count) { _ in if draggingQueueIndex != nil { resetQueueDrag() } }
+                    .onValueChange(of: visibleIndices.count) { _ in
+                        if draggingQueueIndex != nil { resetQueueDrag() }
+                        else if let h = hoveredQueueIndex, h >= player.queue.count { hoveredQueueIndex = nil }
+                    }
                 }
             }
             #if os(macOS)
@@ -901,7 +904,6 @@ public struct NowPlayingSheetView: View {
         let queueActions = HStack(spacing: 0) {
             MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
                 .disabled(!canReorder)
-                .opacity(canReorder ? 1 : 0.32)
                 .help(tr("拖拽排序", "Drag to reorder"))
                 .highPriorityGesture(dragGesture, including: canReorder ? .all : .none)
             MuzikoIconBtn("minus.circle", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3) {
