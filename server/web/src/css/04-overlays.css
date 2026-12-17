@@ -350,8 +350,8 @@
     transition: opacity 0.15s ease, color 0.15s ease;
   }
   @media (hover: hover) {
-    .drag-handle { opacity: 0.28; }
-    .row:hover .drag-handle, .row:focus-within .drag-handle, .row.dragging .drag-handle { opacity: 0.92; }
+    .drag-handle { opacity: 0; }
+    .row:hover .drag-handle, .row:focus-within .drag-handle, .row.dragging .drag-handle, .queue-drag-ghost .drag-handle { opacity: 0.92; }
     .drag-handle:hover { opacity: 1; color: var(--text); }
   }
   .drag-handle svg { pointer-events: none; }

@@ -133,7 +133,7 @@
     const acc = list.find((a) => a.platform === pf);
     const supportsQr = !!sourceMetaMap[pf]?.supportsQr;
     const mode = preferredMode ? (preferredMode === 'qr' && supportsQr ? 'qr' : 'manual')
-      : (supportsQr && !(acc && acc.loggedIn && acc.tokenState === 'valid') ? 'qr' : 'manual');
+      : (supportsQr && (!acc || !acc.loggedIn || acc.tokenState === 'invalid') ? 'qr' : 'manual');
     vipAuthMode = mode;
     renderVipPlatformSeg();
     if (mode === 'qr') void showQrPanel(pf);
@@ -278,11 +278,15 @@
   }
 
   async function logoutVip(platform) {
+    const btn = $('btnAccLogout');
+    if (btn) btn.disabled = true;
     try {
       const d = await rpc('vip_delete', { platform });
       await finishVipChange(d.vips, tr('已退出：', 'Signed out: ') + vipLabel(platform));
     } catch (err) {
       showToast(err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
