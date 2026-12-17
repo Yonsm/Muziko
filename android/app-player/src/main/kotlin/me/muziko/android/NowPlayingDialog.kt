@@ -730,6 +730,7 @@ class NowPlayingDialog(
             }
         }.apply {
             divider = null
+            dividerHeight = dp(4)
             itemsCanFocus = true
             setPadding(0, dp(2), 0, dp(2))
             clipToPadding = false
@@ -806,7 +807,7 @@ class NowPlayingDialog(
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
             setPadding(dp(2), dp(2), dp(4), dp(2))
-            addView(cover, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(10) })
+            addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(11) })
             addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(vipTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
         }
@@ -837,9 +838,9 @@ class NowPlayingDialog(
         val wantRowBg = when {
             position == dragQueueIdx -> th.cardHover
             active -> th.accentSoft
-            else -> Color.TRANSPARENT
+            else -> th.card
         }
-        if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(12)) }
+        if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(14)) }
         row.alpha = if (position == dragQueueIdx) 0.28f else 1f
 
         val mainArea = row.getChildAt(0)
@@ -870,14 +871,14 @@ class NowPlayingDialog(
                         row.draw(android.graphics.Canvas(bmp))
                         dragGhostBmp = bmp
                         queueDragGhost.setImageBitmap(bmp)
-                        queueDragGhost.background = cardBorderBg(th.card, th.lineStrong, dp(12))
+                        queueDragGhost.background = cardBorderBg(th.card, th.lineStrong, dp(14))
                         queueDragGhost.layoutParams = FrameLayout.LayoutParams(row.width, row.height, Gravity.TOP or Gravity.START).apply { leftMargin = row.left }
                         queueDragGhost.translationY = row.top.toFloat()
                         queueDragGhost.visibility = View.VISIBLE
                     }
                     queueList.requestDisallowInterceptTouchEvent(true)
                     h.rowBg = th.cardHover
-                    row.background = roundRect(th.cardHover, dp(12))
+                    row.background = roundRect(th.cardHover, dp(14))
                     row.alpha = 0.28f
                     v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                     true
@@ -1250,7 +1251,7 @@ class NowPlayingDialog(
                         if (t.duration.isNotEmpty()) add(t.duration)
                     }
                     "library" -> {
-                        add(tr("本地曲库", "Library"))
+                        add(tr("曲库", "Library"))
                         if (t.dir.isNotEmpty()) add(t.dir)
                     }
                     else -> {
