@@ -302,7 +302,7 @@ public struct NowPlayingSheetView: View {
         } else {
             let locked = (cols >= 3)
             MuzikoSegmentBar(items: [
-                (tr("播放", "Play"), !locked && selectedPanel == 0, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(0) } }),
+                (tr("封面", "Cover"), !locked && selectedPanel == 0, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(0) } }),
                 (tr("歌词", "Lyrics"), !locked && selectedPanel == 2, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(2) } }),
                 (qLabel, !locked && selectedPanel == 1, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(1) } })
             ], pal: pal)
