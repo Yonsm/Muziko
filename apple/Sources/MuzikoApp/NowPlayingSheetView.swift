@@ -831,7 +831,6 @@ public struct NowPlayingSheetView: View {
         let isHovered = (hoveredQueueIndex == idx && draggingQueueIndex == nil)
         let isDragging = (draggingQueueIndex == idx)
         let coverSide: CGFloat = inColumn ? 46 : 50
-        let coverRadius: CGFloat = inColumn ? 12 : 13
         let dropEdge: Alignment? = dragTargetIndex == idx ? draggingQueueIndex.flatMap { $0 > idx ? .top : ($0 < idx ? .bottom : nil) } : nil
         let rowStep: CGFloat = coverSide + 18
         let menuItems: @MainActor () -> [MuzikoContextItem] = {
@@ -886,69 +885,31 @@ public struct NowPlayingSheetView: View {
                 }
             }
 
-        let rowContent = HStack(spacing: inColumn ? 8 : 11) {
+        let rowContent = MuzikoTrackRowCore(
+            pal: pal, track: item, coverSide: coverSide,
+            isActive: active, isHovered: isHovered, isPlaying: player.isPlayingOrLoading,
+            spacing: inColumn ? 8 : 11, hPad: inColumn ? 8 : 12, vPad: 9,
+            coverHelp: active && player.isPlayingOrLoading ? tr("暂停", "Pause") : tr("播放", "Play"),
+            onCoverTap: {
+                guard draggingQueueIndex == nil else { return }
+                muzikoHaptic(.light)
+                if active { player.togglePlayPause() } else { player.playIndex(idx) }
+            }
+        ) {
             MuzikoSymbolView("line.3.horizontal", size: 15)
                 .foregroundStyle(isHovered ? pal.text2 : pal.text3)
                 .frame(width: 20, height: 34)
                 .contentShape(Rectangle())
                 .help(tr("拖拽排序", "Drag to reorder"))
                 .highPriorityGesture(dragGesture)
-
-            Button {
-                guard draggingQueueIndex == nil else { return }
-                muzikoHaptic(.light)
-                if active { player.togglePlayPause() } else { player.playIndex(idx) }
-            } label: {
-                ZStack {
-                    pal.artBg
-                    if !item.pic.isEmpty, let url = URL(string: item.pic) {
-                        CoverImage(url: url) { phase in
-                            if case .success(let img) = phase {
-                                img.resizable().scaledToFill()
-                            } else {
-                                queueArtFallback(track: item)
-                            }
-                        }
-                    } else {
-                        queueArtFallback(track: item)
-                    }
-
-                    if active || isHovered {
-                        let icon = isHovered
-                            ? (active && player.isPlayingOrLoading ? "pause.fill" : "play.fill")
-                            : (player.isPlayingOrLoading ? "waveform" : "pause.fill")
-                        Color.black.opacity(0.42)
-                        Image(systemName: icon)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .frame(width: coverSide, height: coverSide)
-                .clipShape(RoundedRectangle(cornerRadius: coverRadius, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: coverRadius, style: .continuous)
-                        .stroke(active ? pal.accent : pal.line, lineWidth: active ? 1.25 : 0.75)
-                )
-            }
-            .buttonStyle(.muzikoIcon)
-            .help(active && player.isPlayingOrLoading ? tr("暂停", "Pause") : tr("播放", "Play"))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.system(size: 15, weight: active ? .medium : .regular))
-                    .foregroundStyle(active ? pal.accent : pal.text)
-                    .lineLimit(1)
-                Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
-                    .font(.system(size: 13))
-                    .foregroundStyle(pal.text2)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !item.vipTag.isEmpty {
-                MuzikoVIPBadge(track: item, pal: pal)
-            }
-
+        } coverBackdrop: {
+            EmptyView()
+        } subtitle: {
+            Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
+                .font(.system(size: 13))
+                .foregroundStyle(pal.text2)
+                .lineLimit(1)
+        } trailing: {
             HStack(spacing: 2) {
                 #if os(macOS)
                 if isHovered {
@@ -967,8 +928,6 @@ public struct NowPlayingSheetView: View {
                 MuzikoRowMoreButton(pal: pal, rowHovered: isHovered, items: menuItems)
             }
         }
-        .padding(.horizontal, inColumn ? 8 : 12)
-        .padding(.vertical, 9)
 
         rowContent
             .background(
@@ -1017,14 +976,6 @@ public struct NowPlayingSheetView: View {
             .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
             #endif
             .muzikoContextMenu(pal: pal, menuItems)
-    }
-
-    private func queueArtFallback(track: TrackItem) -> some View {
-        ZStack {
-            pal.artBg
-            MuzikoSymbolView(track.placeholderSymbol, size: 16, weight: .medium)
-                .foregroundStyle(pal.text3)
-        }
     }
 }
 

@@ -1137,12 +1137,28 @@ struct MainShellView: View {
         #endif
     }
 
+    private func hasChipsRow(for tab: MuzikoTab) -> Bool {
+        switch tab {
+        case .mine: return true
+        case .library: return !state.localDirs.isEmpty
+        case .online: return state.onlineSearchMode || !state.filteredBoards.isEmpty || state.onlineLoading || (state.isLoading && !state.isConnected)
+        case .podcast:
+            let remote = state.features.feedIsRemote(kind: "podcast", id: state.podcastSource)
+            let busy = state.podcastLoading || (state.isLoading && !state.isConnected)
+            return state.podcastSearchMode || (remote && (!state.podcastBoards.isEmpty || busy)) || (!remote && Set(state.podcastFeeds.compactMap { $0.category.isEmpty ? nil : $0.category }).count >= 2)
+        case .radio:
+            let remote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
+            let busy = state.radioLoading || (state.isLoading && !state.isConnected)
+            return state.radioSearchMode || (remote && (!state.radioBoards.isEmpty || busy)) || (!remote && !state.radios.isEmpty)
+        }
+    }
+
     @ViewBuilder
     private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, winH: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
         #if os(macOS)
-        let topChrome: CGFloat = tab == .library ? 112 : 160
+        let topChrome: CGFloat = hasChipsRow(for: tab) ? 162 : 112
         #else
-        let topChrome: CGFloat = tab == .library ? 120 : 168
+        let topChrome: CGFloat = hasChipsRow(for: tab) ? 170 : 120
         #endif
         let surfaceMinH = max(240, winH - bottomPad - topChrome)
         let scroll = ScrollView {
