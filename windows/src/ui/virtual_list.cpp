@@ -211,30 +211,94 @@ void VirtualList::maybe_trigger_near_bottom() {
   near_bottom_in_flight_ = false;
 }
 
+bool VirtualList::scrollbar_metrics(float& sb_top, float& sb_track_h, float& thumb_y, float& thumb_h, float& mscroll) const {
+  mscroll = max_scroll();
+  if (mscroll <= 1.0f) return false;
+  float view_h = std::max(1.0f, bounds_.bottom - bounds_.top);
+  float rh = row_height();
+  sb_top = bounds_.top + (queue_mode_ ? 10.0f : 8.0f);
+  float sb_bottom = queue_mode_ ? (bounds_.bottom - 10.0f)
+                                : (bounds_.bottom - std::max(8.0f, bottom_inset_ - 10.0f));
+  sb_track_h = std::max(40.0f, sb_bottom - sb_top);
+  float total_h = 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
+  float ratio = view_h / std::max(view_h, total_h);
+  thumb_h = std::clamp(sb_track_h * ratio, 28.0f, sb_track_h);
+  thumb_y = sb_top + (scroll_y_ / mscroll) * (sb_track_h - thumb_h);
+  return true;
+}
+
+bool VirtualList::begin_scrollbar_drag(float x, float y) {
+  float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
+  if (!scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll)) return false;
+  if (x < bounds_.right - 14.0f || x > bounds_.right + 2.0f || y < sb_top - 4.0f || y > sb_top + sb_track_h + 4.0f) {
+    return false;
+  }
+  sb_dragging_ = true;
+  sb_hover_ = true;
+  velocity_y_ = 0.0f;
+  smooth_top_ = false;
+  if (y >= thumb_y && y <= thumb_y + thumb_h) {
+    sb_drag_offset_ = y - thumb_y;
+  } else {
+    sb_drag_offset_ = thumb_h * 0.5f;
+    update_scrollbar_drag(y);
+  }
+  return true;
+}
+
+bool VirtualList::update_scrollbar_drag(float y) {
+  if (!sb_dragging_) return false;
+  float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
+  if (!scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll)) return false;
+  float travel = std::max(1.0f, sb_track_h - thumb_h);
+  float next_thumb = std::clamp(y - sb_drag_offset_ - sb_top, 0.0f, travel);
+  float prev = scroll_y_;
+  scroll_y_ = (next_thumb / travel) * mscroll;
+  clamp_scroll();
+  maybe_trigger_near_bottom();
+  return std::fabs(scroll_y_ - prev) > 0.1f;
+}
+
+void VirtualList::end_scrollbar_drag() {
+  sb_dragging_ = false;
+}
+
 bool VirtualList::on_mouse_move(float x, float y) {
   int prev_idx = hover_idx_;
   bool prev_act = hover_action_;
+  bool prev_sb = sb_hover_;
+  float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
+  bool on_sb = scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll) &&
+               x >= bounds_.right - 14.0f && x <= bounds_.right + 2.0f &&
+               y >= sb_top - 4.0f && y <= sb_top + sb_track_h + 4.0f;
+  sb_hover_ = sb_dragging_ || on_sb;
+  if (on_sb) {
+    hover_idx_ = -1;
+    hover_action_ = false;
+    return prev_idx != hover_idx_ || prev_act != hover_action_ || prev_sb != sb_hover_;
+  }
   if (x < bounds_.left || x > bounds_.right || y < bounds_.top || y > bounds_.bottom) {
     hover_idx_ = -1;
     hover_action_ = false;
-    return prev_idx != hover_idx_ || prev_act != hover_action_;
+    return prev_idx != hover_idx_ || prev_act != hover_action_ || prev_sb != sb_hover_;
   }
   float cell_r = 0.0f;
   int idx = hit_cell(x, y, cell_r);
   if (idx < 0) {
     hover_idx_ = -1;
     hover_action_ = false;
-    return prev_idx != hover_idx_ || prev_act != hover_action_;
+    return prev_idx != hover_idx_ || prev_act != hover_action_ || prev_sb != sb_hover_;
   }
   hover_idx_ = idx;
   hover_action_ = x >= cell_r - 36.0f && x <= cell_r - 2.0f;
-  return prev_idx != hover_idx_ || prev_act != hover_action_;
+  return prev_idx != hover_idx_ || prev_act != hover_action_ || prev_sb != sb_hover_;
 }
 
 bool VirtualList::on_mouse_leave() {
-  bool changed = (hover_idx_ != -1 || hover_action_);
+  bool changed = (hover_idx_ != -1 || hover_action_ || (sb_hover_ && !sb_dragging_));
   hover_idx_ = -1;
   hover_action_ = false;
+  if (!sb_dragging_) sb_hover_ = false;
   return changed;
 }
 
@@ -308,21 +372,30 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   float rh = row_height();
   float content_top = bounds_.top + 10.0f;
 
-  // ShellListSurfaceContainer: 统一圆角卡片底面，少数据时至少撑满至 Dock 上方，多数据时随内容延展
+  // ShellListSurfaceContainer: 统一圆角卡片底面；队列模式严格收口于 bounds_ 内避免下圆角被裁切
+  D2D1_RECT_F queue_surf_rc{};
   {
-    float min_bottom = (bottom_inset_ > 0.0f) ? std::max(bounds_.top + 120.0f, bounds_.bottom - bottom_inset_ + 8.0f)
-                                              : (bounds_.bottom + 26.0f);
-    float card_bottom = min_bottom;
-    if (!items_.empty()) {
-      float content_end_y = content_top + static_cast<float>(row_count()) * rh +
-                            (!footer_label_.empty() ? 56.0f : 0.0f) + 12.0f - scroll_y_;
-      card_bottom = std::max(min_bottom, content_end_y);
+    if (is_queue_mode) {
+      queue_surf_rc = {bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, bounds_.bottom - 0.5f};
+      brush->SetColor(theme.card);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(queue_surf_rc, 22.0f, 22.0f), brush);
+      dc->PushAxisAlignedClip({bounds_.left + 2.0f, bounds_.top + 4.0f, bounds_.right - 2.0f, bounds_.bottom - 4.0f},
+                              D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    } else {
+      float min_bottom = (bottom_inset_ > 0.0f) ? std::max(bounds_.top + 120.0f, bounds_.bottom - bottom_inset_ + 8.0f)
+                                                : (bounds_.bottom + 26.0f);
+      float card_bottom = min_bottom;
+      if (!items_.empty()) {
+        float content_end_y = content_top + static_cast<float>(row_count()) * rh +
+                              (!footer_label_.empty() ? 56.0f : 0.0f) + 12.0f - scroll_y_;
+        card_bottom = std::max(min_bottom, content_end_y);
+      }
+      D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, card_bottom};
+      brush->SetColor(theme.card);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush);
+      brush->SetColor(theme.border);
+      dc->DrawRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush, 1.0f);
     }
-    D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, card_bottom};
-    brush->SetColor(theme.card);
-    dc->FillRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush);
-    brush->SetColor(theme.border);
-    dc->DrawRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush, 1.0f);
   }
 
   if (items_.empty()) {
@@ -644,7 +717,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     for (float dx : {-5.0f, 0.0f, 5.0f}) dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx + dx, my), 1.5f, 1.5f), brush);
   }
 
-  if (is_queue_mode && drag_from_idx_ >= 0 && drag_target_idx_ >= 0) {
+  if (is_queue_mode && drag_from_idx_ >= 0 && drag_target_idx_ >= 0 &&
+      drag_target_idx_ != drag_from_idx_ && drag_target_idx_ != drag_from_idx_ + 1) {
     float line_y = content_top + static_cast<float>(drag_target_idx_) * rh - scroll_y_;
     if (line_y >= bounds_.top - 2.0f && line_y <= bounds_.bottom + 2.0f) {
       brush->SetColor(theme.accent);
@@ -687,22 +761,26 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
   }
 
-  // 极简滚动条指示（轨道收在 Dock 上方，不穿插进底部栏）
-  float mscroll = max_scroll();
-  if (mscroll > 1.0f) {
-    float sb_top = bounds_.top + 8.0f;
-    float sb_bottom = bounds_.bottom - std::max(8.0f, bottom_inset_ - 10.0f);
-    float sb_track_h = std::max(40.0f, sb_bottom - sb_top);
-    float total_h = 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
-    float ratio = view_h / total_h;
-    float thumb_h = std::clamp(sb_track_h * ratio, 28.0f, sb_track_h);
-    float thumb_y = sb_top + (scroll_y_ / mscroll) * (sb_track_h - thumb_h);
-    D2D1_RECT_F sb_rc = D2D1::RectF(bounds_.right - 6.0f, thumb_y,
-                                    bounds_.right - 2.0f, thumb_y + thumb_h);
-    brush->SetColor(theme.border);
-    dc->FillRoundedRectangle(D2D1::RoundedRect(sb_rc, 2.0f, 2.0f), brush);
+  // 极简可拖动滚动条（轨道收在 Dock 上方；悬停/拖动加宽提亮）
+  {
+    float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
+    if (scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll)) {
+      float sb_w = (sb_dragging_ || sb_hover_) ? 6.5f : 4.0f;
+      float sb_r = bounds_.right - (is_queue_mode ? 4.0f : 2.5f);
+      D2D1_RECT_F sb_rc = D2D1::RectF(sb_r - sb_w, thumb_y, sb_r, thumb_y + thumb_h);
+      D2D1_COLOR_F sb_col = (sb_dragging_ || sb_hover_) ? theme.text_secondary : theme.border;
+      if (sb_dragging_) sb_col.a *= 0.78f;
+      else if (sb_hover_) sb_col.a *= 0.52f;
+      brush->SetColor(sb_col);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(sb_rc, sb_w * 0.5f, sb_w * 0.5f), brush);
+    }
   }
 
+  if (is_queue_mode) {
+    dc->PopAxisAlignedClip();
+    brush->SetColor(theme.border);
+    dc->DrawRoundedRectangle(D2D1::RoundedRect(queue_surf_rc, 22.0f, 22.0f), brush, 1.0f);
+  }
   dc->PopAxisAlignedClip();
 }
 

@@ -123,9 +123,9 @@ bool MainWindow::ensure_paint_resources() {
   }
   struct FmtSpec { Microsoft::WRL::ComPtr<IDWriteTextFormat>* dst; DWRITE_FONT_WEIGHT w; float sz; bool ctr; bool ell; bool vctr; };
   FmtSpec specs[] = {
-      {&btn_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 12.5f, true, false, false},
-      {&lrc_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 19.0f, true, true, false},
-      {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, false},
+      {&btn_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, true, false, false},
+      {&lrc_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 18.0f, true, true, false},
+      {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 20.0f, true, true, false},
       {&search_hist_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
       {&search_bar_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, true},
       {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 18.5f, true, true, false},
@@ -591,17 +591,30 @@ void MainWindow::on_paint() {
       std::wstring q_lbl = tr(L"队列 (", L"Queue (") + cnt + L")";
       const bool three_col = np_is_three_col();
       const bool two_col = !three_col && w >= 720.0f;
+      D2D1_COLOR_F seg_track = theme_.border;
+      seg_track.a *= theme_.is_dark ? 0.65f : 0.55f;
+      if (three_col) seg_track.a *= 0.72f;
       auto draw_seg = [&](D2D1_RECT_F rc, const std::wstring& lbl, bool active, bool hov, bool locked = false) {
         if (locked) {
-          draw_txt(dc, brush, btn_fmt, rc, lbl, theme_.text_primary);
+          D2D1_COLOR_F lc = theme_.text_secondary;
+          lc.a *= 0.62f;
+          draw_txt(dc, brush, btn_fmt, rc, lbl, lc);
           return;
         }
-        if (active || hov) fill_rr(dc, brush, rc, 14.0f, active ? theme_.accent_soft : theme_.surface_hover);
-        draw_txt(dc, brush, btn_fmt, rc, lbl, active ? theme_.accent : (hov ? theme_.text_primary : theme_.text_secondary));
+        if (active) {
+          fill_rr(dc, brush, {rc.left, rc.top + 1.0f, rc.right, rc.bottom + 1.5f}, 14.0f,
+                  D2D1::ColorF(0.0f, 0.0f, 0.0f, theme_.is_dark ? 0.22f : 0.06f));
+          fill_rr(dc, brush, rc, 14.0f, theme_.card);
+        } else if (hov) {
+          D2D1_COLOR_F hc = theme_.surface_hover;
+          hc.a *= 0.70f;
+          fill_rr(dc, brush, rc, 14.0f, hc);
+        }
+        draw_txt(dc, brush, btn_fmt, rc, lbl, (active || hov) ? theme_.text_primary : theme_.text_secondary);
       };
       if (two_col) {
         float seg_w = std::clamp(w - 300.0f, 200.0f, 286.0f), seg_l = (w - seg_w) * 0.5f, mid = seg_l + seg_w * 0.5f;
-        card_rr(dc, brush, {seg_l, 10.0f, seg_l + seg_w, 44.0f}, 17.0f, theme_.surface, theme_.border, 1.0f);
+        fill_rr(dc, brush, {seg_l, 10.0f, seg_l + seg_w, 44.0f}, 17.0f, seg_track);
         ov_seg_playing_rc_ = D2D1::RectF(seg_l + 3.0f, 13.0f, mid - 1.5f, 41.0f);
         ov_seg_queue_rc_ = D2D1::RectF(mid + 1.5f, 13.0f, seg_l + seg_w - 3.0f, 41.0f);
         draw_seg(ov_seg_playing_rc_, tr(L"歌词", L"Lyrics"), overlay_ == OverlayMode::Lyrics, ov_top_hover_ == 2);
@@ -611,7 +624,7 @@ void MainWindow::on_paint() {
         float seg_w = std::clamp(max_seg, 210.0f, 340.0f), seg_l = (w - seg_w) * 0.5f;
         float inner_w = seg_w - 6.0f;
         float w1 = inner_w * 0.28f, w2 = inner_w * 0.28f;
-        card_rr(dc, brush, {seg_l, 10.0f, seg_l + seg_w, 44.0f}, 17.0f, theme_.surface, theme_.border, 1.0f);
+        fill_rr(dc, brush, {seg_l, 10.0f, seg_l + seg_w, 44.0f}, 17.0f, seg_track);
         ov_seg_cover_rc_ = D2D1::RectF(seg_l + 3.0f, 13.0f, seg_l + 3.0f + w1 - 1.5f, 41.0f);
         ov_seg_playing_rc_ = D2D1::RectF(seg_l + 3.0f + w1 + 1.5f, 13.0f, seg_l + 3.0f + w1 + w2 - 1.5f, 41.0f);
         ov_seg_queue_rc_ = D2D1::RectF(seg_l + 3.0f + w1 + w2 + 1.5f, 13.0f, seg_l + seg_w - 3.0f, 41.0f);
@@ -949,7 +962,8 @@ void MainWindow::on_paint() {
         card_rr(dc, brush, box_rc, 18.0f, theme_.card, theme_.border, 1.0f);
         brush->SetColor(theme_.text_secondary);
         dock_.icons().draw(dc, brush, box_rc, ik, 22.0f, 1.75f);
-        draw_txt(dc, brush, np_title_fmt_.Get(), {area.left + 16.0f, cy + 12.0f, area.right - 16.0f, cy + 38.0f}, etitle, theme_.text_secondary);
+        lrc_fmt_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        draw_txt(dc, brush, lrc_fmt_.Get(), {area.left + 16.0f, cy + 12.0f, area.right - 16.0f, cy + 38.0f}, etitle, theme_.text_secondary);
         D2D1_COLOR_F sub_c = theme_.text_secondary; sub_c.a *= 0.8f;
         draw_txt(dc, brush, np_sub_fmt_.Get(), {area.left + 20.0f, cy + 40.0f, area.right - 20.0f, cy + 64.0f}, esub, sub_c);
       } else {
@@ -1184,6 +1198,10 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
     }
     invalidate(false); return;
   }
+  if (list_.is_scrollbar_dragging()) {
+    if (list_.update_scrollbar_drag(dip_y)) invalidate(false);
+    return;
+  }
   if (queue_drag_pending_ && np_queue_visible()) {
     if (!queue_drag_active_ && std::fabs(dip_y - queue_drag_start_y_) >= 6.0f) queue_drag_active_ = true;
     if (queue_drag_active_) {
@@ -1326,6 +1344,7 @@ void MainWindow::on_mouse_wheel(short delta) {
 }
 
 void MainWindow::on_lbutton_up() {
+  if (list_.is_scrollbar_dragging()) { list_.end_scrollbar_drag(); ReleaseCapture(); invalidate(false); return; }
   if (dock_drag_ != DockDragMode::None) { dock_drag_ = DockDragMode::None; ReleaseCapture(); invalidate(false); return; }
   if (!queue_drag_pending_) return;
   bool was_active = queue_drag_active_;
@@ -1606,6 +1625,11 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   // 列表点击（忽略 Dock 区域及以下，防止穿透误点）
   if (dip_y >= dock_.bounds().top) return;
   if (np_queue_visible() && !in_rect(list_.bounds(), dip_x, dip_y)) return;
+  if (list_.begin_scrollbar_drag(dip_x, dip_y)) {
+    SetCapture(hwnd_);
+    invalidate(false);
+    return;
+  }
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.action == ListHitAction::EmptyAction) {
     if (list_.has_error()) {

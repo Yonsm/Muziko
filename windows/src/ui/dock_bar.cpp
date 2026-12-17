@@ -315,12 +315,12 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
   }
 
-  // Row 2 Left: Cover + 2-line track info
+  // Row 2 Left: Cover + 2-line track info（对齐 macOS ShellDockView：无粉底色、封面无方向指示符）
   {
     float info_right = L.info_right;
     const bool now_active = (active_overlay > 0);
-    if ((now_active || hover_action == DockHitAction::OpenNowPlaying) && info_right > L.info_left + 16.0f) {
-      brush->SetColor(now_active ? theme.accent_soft : theme.surface_hover);
+    if (hover_action == DockHitAction::OpenNowPlaying && info_right > L.info_left + 16.0f) {
+      brush->SetColor(theme.surface_hover);
       dc->FillRoundedRectangle(D2D1::RoundedRect({L.info_left - 4.0f, L.ctrl_top, info_right, L.ctrl_bot}, 12.0f, 12.0f), brush);
     }
     float cov_sz = L.is_narrow ? 34.0f : 38.0f;
@@ -354,21 +354,14 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     } else {
       draw_cover_placeholder(dc, brush, icons_, cov_rc, cov_r, "", theme);
     }
-    if (hover_action == DockHitAction::OpenNowPlaying || now_active) {
-      brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, hover_action == DockHitAction::OpenNowPlaying ? 0.48f : 0.34f));
-      dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush);
-      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f));
-      icons_.draw(dc, brush, cov_rc, now_active ? IconKind::ChevronDown : IconKind::ChevronUp,
-                  L.is_narrow ? 15.0f : 17.0f, 2.2f);
-    }
     brush->SetColor(now_active ? theme.accent : theme.border);
-    dc->DrawRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush, now_active ? 1.4f : 1.0f);
+    dc->DrawRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush, now_active ? 1.5f : 1.0f);
 
     float text_left = cov_rc.right + (L.is_narrow ? 8.0f : 10.0f);
     if (info_right > text_left + 20.0f) {
       float cy = (L.ctrl_top + L.ctrl_bot) * 0.5f;
       std::wstring title = cur ? utf8_to_wide(cur->title) : tr(L"未在播放", L"Not Playing");
-      brush->SetColor(theme.text_primary);
+      brush->SetColor(now_active ? theme.accent : theme.text_primary);
       dc->DrawText(title.c_str(), static_cast<UINT32>(title.size()), left_fmt,
                    D2D1::RectF(text_left, cy - 17.5f, info_right - 4.0f, cy + 0.5f), brush);
 
