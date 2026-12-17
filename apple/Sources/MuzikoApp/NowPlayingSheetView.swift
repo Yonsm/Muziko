@@ -12,7 +12,6 @@ import UIKit
 public struct NowPlayingSheetView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedPanel: Int
@@ -21,9 +20,6 @@ public struct NowPlayingSheetView: View {
     @State private var trackInfoTarget: TrackItem? = nil
     #endif
     @State private var deletingTrack: TrackItem? = nil
-    @State private var showSaveQueueAlert: Bool = false
-    @State private var saveQueueName: String = ""
-    @State private var podcastUnplayedOnly: Bool = false
     @State private var draggingQueueIndex: Int? = nil
     @State private var hoveredQueueIndex: Int? = nil
     @State private var dragTargetIndex: Int? = nil
@@ -33,42 +29,35 @@ public struct NowPlayingSheetView: View {
     @State private var dragAutoScrollTask: Task<Void, Never>? = nil
 
     private let initialPanel: Int
-    private let embeddedInShell: Bool
     private let windowWidth: CGFloat?
     private let dockPlayerWidth: CGFloat
+    private let dockHasProgress: Bool
     private let externalLocateToken: Int
     private let externalTopToken: Int
     private let externalPodcastUnplayedOnly: Binding<Bool>?
     @State private var queueLocateToken: Int = 0
     @State private var queueTopToken: Int = 0
-    private let onClose: (() -> Void)?
     private let onPanelChange: ((Int) -> Void)?
 
     public init(
         initialPanel: Int = 0,
-        embeddedInShell: Bool = false,
         windowWidth: CGFloat? = nil,
         dockPlayerWidth: CGFloat = 800,
+        dockHasProgress: Bool = true,
         externalLocateToken: Int = 0,
         externalTopToken: Int = 0,
         externalPodcastUnplayedOnly: Binding<Bool>? = nil,
-        onClose: (() -> Void)? = nil,
         onPanelChange: ((Int) -> Void)? = nil
     ) {
         self.initialPanel = initialPanel
-        self.embeddedInShell = embeddedInShell
         self.windowWidth = windowWidth
         self.dockPlayerWidth = dockPlayerWidth
+        self.dockHasProgress = dockHasProgress
         self.externalLocateToken = externalLocateToken
         self.externalTopToken = externalTopToken
         self.externalPodcastUnplayedOnly = externalPodcastUnplayedOnly
         _selectedPanel = State(initialValue: initialPanel)
-        self.onClose = onClose
         self.onPanelChange = onPanelChange
-    }
-
-    private func closeSheet() {
-        if let onClose { onClose() } else { dismiss() }
     }
 
     private func presentAddToPlaylist(_ track: TrackItem) {
@@ -91,55 +80,18 @@ public struct NowPlayingSheetView: View {
         state.palette(for: colorScheme)
     }
 
-    private var activeUnplayedOnly: Bool { externalPodcastUnplayedOnly?.wrappedValue ?? podcastUnplayedOnly }
-
-    private var sheetBackground: LinearGradient {
-        LinearGradient(
-            colors: [pal.card, pal.bg],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    @ViewBuilder
-    private func sheetContent(size: CGSize) -> some View {
-        let cols = Self.columnCount(for: windowWidth ?? size.width)
-        VStack(spacing: 0) {
-            if !embeddedInShell {
-                sheetTopBar(cols: cols)
-                    .layoutPriority(1)
-            }
-            responsiveBody(cols: cols, size: size).clipped()
-        }
-    }
+    private var activeUnplayedOnly: Bool { externalPodcastUnplayedOnly?.wrappedValue ?? false }
 
     public var body: some View {
-        Group {
-            if embeddedInShell {
-                let cardShape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-                GeometryReader { geo in
-                    sheetContent(size: geo.size)
-                }
-                .background(pal.card, in: cardShape)
-                .clipShape(cardShape)
-                .overlay(cardShape.stroke(pal.line, lineWidth: 1))
-                .shadow(color: pal.shadowColor, radius: 14, y: 4)
-            } else {
-                ZStack {
-                    sheetBackground.ignoresSafeArea()
-                    GeometryReader { geo in
-                        sheetContent(size: geo.size)
-                    }
-                }
-            }
+        let cardShape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        GeometryReader { geo in
+            let cols = Self.columnCount(for: windowWidth ?? geo.size.width)
+            responsiveBody(cols: cols, size: geo.size).clipped()
         }
-        #if os(iOS)
-        .overlay(alignment: .top) {
-            if !embeddedInShell {
-                MuzikoDownloadOverlay(pal: pal, topPadding: 54)
-            }
-        }
-        #endif
+        .background(pal.card, in: cardShape)
+        .clipShape(cardShape)
+        .overlay(cardShape.stroke(pal.line, lineWidth: 1))
+        .shadow(color: pal.shadowColor, radius: 14, y: 4)
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
         .onValueChange(of: initialPanel) { next in
@@ -173,17 +125,6 @@ public struct NowPlayingSheetView: View {
             Button(tr("删除", "Delete"), role: .destructive) { Task { await state.deleteLocalTrack(track) } }
         } message: { track in
             Text(tr("确定永久删除「\(track.title)」？此操作不可撤销。", "Permanently delete \"\(track.title)\"? This cannot be undone."))
-        }
-        .alert(tr("存为歌单", "Save as Playlist"), isPresented: $showSaveQueueAlert) {
-            TextField(tr("歌单名称", "Playlist name"), text: $saveQueueName)
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-            Button(tr("保存", "Save")) {
-                let name = saveQueueName
-                let tracks = player.queue.filter { $0.kind != "radio" && $0.kind != "podcast" }
-                Task { await state.saveTracksAsPlaylist(name: name, tracks: tracks) }
-            }
-        } message: {
-            Text(tr("将当前队列中的音乐曲目存为新歌单", "Save music tracks from the current queue as a new playlist"))
         }
     }
 
@@ -263,23 +204,6 @@ public struct NowPlayingSheetView: View {
         return items
     }
 
-    private func queueMenuItems() -> [MuzikoContextItem] {
-        Self.makeQueueMenuItems(
-            state: state,
-            player: player,
-            podcastUnplayedOnly: activeUnplayedOnly,
-            onToggleUnplayed: {
-                if let ext = externalPodcastUnplayedOnly { ext.wrappedValue.toggle() } else { podcastUnplayedOnly.toggle() }
-            },
-            onSavePlaylist: {
-                saveQueueName = state.suggestedQueuePlaylistName
-                showSaveQueueAlert = true
-            },
-            onLocate: { queueLocateToken += 1 },
-            onScrollTop: { queueTopToken += 1 }
-        )
-    }
-
     static func columnCount(for width: CGFloat) -> Int {
         width >= 1000 ? 3 : (width >= 720 ? 2 : 1)
     }
@@ -310,20 +234,6 @@ public struct NowPlayingSheetView: View {
         }
     }
 
-    private func sheetTopBar(cols: Int) -> some View {
-        MuzikoModalHeader(pal: pal, onClose: { closeSheet() }) {
-            Self.segmentBar(cols: cols, selectedPanel: selectedPanel, player: player, pal: pal) { selectedPanel = $0 }
-        } trailing: {
-            if !player.queue.isEmpty && (cols == 3 || selectedPanel == 1) {
-                MuzikoMenuButton(pal: pal, help: tr("队列操作", "Queue actions")) { queueMenuItems() }
-            }
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-        .zIndex(10)
-    }
-
     // MARK: - Responsive 3 / 2 / 1 Column Layout
 
     private var embeddedDockTools: Set<DockPlayerConsole.Tool> {
@@ -331,13 +241,25 @@ public struct NowPlayingSheetView: View {
         return DockPlayerConsole.visibleTools(for: dockPlayerWidth, canFavorite: canFav)
     }
 
-    private func infoHeightReserve(size: CGSize) -> CGFloat {
-        guard embeddedInShell else { return size.height < 700 ? 395 : 405 }
+    private var overflowToolCount: Int {
         let tools = embeddedDockTools
-        let overflowBtns = [!tools.contains(.loop), !tools.contains(.speed), !tools.contains(.sleep)].filter { $0 }.count
-        let extraRow: CGFloat = overflowBtns >= 2 ? 56 : 0
+        #if os(iOS)
+        return [!tools.contains(.loop), !tools.contains(.speed), !tools.contains(.sleep), true].filter { $0 }.count
+        #else
+        return [!tools.contains(.loop), !tools.contains(.speed), !tools.contains(.sleep)].filter { $0 }.count
+        #endif
+    }
+
+    private func infoHeightReserve(size: CGSize) -> CGFloat {
+        let tools = embeddedDockTools
+        #if os(iOS)
+        let volRow: CGFloat = 0
+        #else
         let volRow: CGFloat = !tools.contains(.volumeSlider) ? 34 : 0
-        return 192 + extraRow + volRow
+        #endif
+        let extraRow: CGFloat = overflowToolCount >= 2 ? 56 : 0
+        let progressRow: CGFloat = dockHasProgress ? 0 : 54
+        return 192 + extraRow + volRow + progressRow
     }
 
     @ViewBuilder
@@ -346,10 +268,11 @@ public struct NowPlayingSheetView: View {
         if cols >= 2 {
             let rightIsQueue = (selectedPanel == 1)
             let colW = max(240, (size.width - 28 - CGFloat(cols - 1) * 24) / CGFloat(cols))
-            let coverSide = min(colW - (cols == 3 ? 16 : 24), 300, max(140, size.height - reserve))
+            let tightH = size.height < 320
+            let coverSide = min(colW - (cols == 3 ? 16 : 24), 300, max(tightH ? 64 : 140, size.height - reserve))
             let coverTap: (() -> Void)? = cols == 2 ? { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = rightIsQueue ? 2 : 1 } } : nil
             HStack(alignment: .center, spacing: 24) {
-                npInfoColumn(coverSize: coverSide, onCoverTap: coverTap)
+                npInfoColumn(coverSize: coverSide, compactHeight: tightH, onCoverTap: coverTap)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if cols == 3 || !rightIsQueue {
                     NowPlayingLyricsPanel(pal: pal, centered: false)
@@ -361,7 +284,7 @@ public struct NowPlayingSheetView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.vertical, tightH ? 4 : 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if selectedPanel == 1 {
             queueBody(cols: cols, inColumn: false)
@@ -381,9 +304,9 @@ public struct NowPlayingSheetView: View {
         }
     }
 
-    private func npInfoColumn(coverSize: CGFloat, onCoverTap: (() -> Void)? = nil) -> some View {
+    private func npInfoColumn(coverSize: CGFloat, compactHeight: Bool = false, onCoverTap: (() -> Void)? = nil) -> some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 4)
+            Spacer(minLength: compactHeight ? 0 : 4)
             let art = largeArtwork(size: coverSize)
             if let onCoverTap {
                 art
@@ -393,17 +316,15 @@ public struct NowPlayingSheetView: View {
                 art
             }
             trackHeaderBlock
-                .padding(.top, embeddedInShell ? 18 : 14)
-            if !embeddedInShell {
+                .padding(.top, compactHeight ? 10 : (dockHasProgress ? 18 : 14))
+            if !dockHasProgress {
                 NowPlayingProgressSection(pal: pal)
                     .frame(maxWidth: 340)
-                    .padding(.top, 10)
-                transportControls
-                    .padding(.top, 8)
+                    .padding(.top, compactHeight ? 6 : 10)
             }
             actionDeck
-                .padding(.top, 12)
-            Spacer(minLength: 4)
+                .padding(.top, compactHeight ? 8 : 12)
+            Spacer(minLength: compactHeight ? 0 : 4)
         }
     }
 
@@ -451,12 +372,12 @@ public struct NowPlayingSheetView: View {
         let canDownload = state.features.canWriteLibrary && (track?.isDownloadable ?? false)
         let canDeleteLocal = !canDownload && state.features.canWriteLibrary && track?.kind == "library" && !(track?.localFile.isEmpty ?? true)
         let canAddPl = track.map { $0.kind != "radio" } ?? false
-        let tools: Set<DockPlayerConsole.Tool> = embeddedInShell ? embeddedDockTools : []
+        let tools = embeddedDockTools
         let missLoop = !tools.contains(.loop)
         let missSpeed = !tools.contains(.speed)
         let missSleep = !tools.contains(.sleep)
-        let overflowCount = (missLoop ? 1 : 0) + (missSpeed ? 1 : 0) + (missSleep ? 1 : 0)
-        let mergeSingleOverflow = embeddedInShell && (overflowCount == 1)
+        let overflowCount = overflowToolCount
+        let mergeSingleOverflow = (overflowCount == 1)
         let speedActive = !isLive && abs(player.playbackRate - 1.0) > 0.05
         let speedLabel = DockPlayerConsole.speedText(rate: player.playbackRate, isLive: isLive)
 
@@ -486,6 +407,9 @@ public struct NowPlayingSheetView: View {
                 }
                 if mergeSingleOverflow {
                     overflowControlTiles(missLoop: missLoop, missSpeed: missSpeed, missSleep: missSleep, isLive: isLive, speedActive: speedActive, speedLabel: speedLabel)
+                    #if os(iOS)
+                    airPlayTile
+                    #endif
                 }
             }
 
@@ -493,15 +417,13 @@ public struct NowPlayingSheetView: View {
                 HStack(spacing: 8) {
                     overflowControlTiles(missLoop: missLoop, missSpeed: missSpeed, missSleep: missSleep, isLive: isLive, speedActive: speedActive, speedLabel: speedLabel)
                     #if os(iOS)
-                    if !embeddedInShell {
-                        airPlayTile
-                    }
+                    airPlayTile
                     #endif
                 }
             }
 
             #if os(macOS)
-            if embeddedInShell && !tools.contains(.volumeSlider) {
+            if !tools.contains(.volumeSlider) {
                 HStack(spacing: 8) {
                     MuzikoIconBtn(player.volume <= 0.01 ? "speaker.slash" : "speaker.wave.2", pal: pal, size: 28, iconSize: 13, active: player.volume <= 0.01, tint: pal.text3) {
                         player.toggleMute()
@@ -515,7 +437,7 @@ public struct NowPlayingSheetView: View {
             }
             #endif
         }
-        .frame(maxWidth: embeddedInShell ? 320 : 340)
+        .frame(maxWidth: dockHasProgress ? 320 : 340)
     }
 
     @ViewBuilder
@@ -619,42 +541,6 @@ public struct NowPlayingSheetView: View {
     }
 
 
-    // MARK: - Primary Transport Controls (iOS / iPadOS Full-Screen)
-
-    private var transportControls: some View {
-        let hasQueue = !player.queue.isEmpty
-        let hasTrack = player.currentTrack != nil
-        return HStack(spacing: 24) {
-            MuzikoIconBtn("backward.end.fill", pal: pal, size: 38, iconSize: 20, weight: .semibold) {
-                player.previous()
-            }
-            .disabled(!hasQueue)
-
-            Button {
-                player.togglePlayPause()
-            } label: {
-                let activePlay = player.isPlayingOrLoading
-                ZStack {
-                    Circle()
-                        .fill(pal.accent)
-                        .frame(width: 52, height: 52)
-                        .shadow(color: pal.accent.opacity(hasTrack ? 0.28 : 0.0), radius: 10, y: 4)
-                        .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accent))
-                    MuzikoSymbolView(activePlay ? "pause.fill" : "play.fill", size: 24)
-                        .foregroundStyle(pal.accentFg)
-                }
-                .frame(width: 54, height: 54)
-            }
-            .buttonStyle(.muzikoIcon)
-            .opacity(hasTrack ? 1.0 : 0.38)
-            .disabled(!hasTrack)
-
-            MuzikoIconBtn("forward.end.fill", pal: pal, size: 38, iconSize: 20, weight: .semibold) {
-                player.next(userInitiated: true)
-            }
-            .disabled(!hasQueue)
-        }
-    }
 
     @ViewBuilder
     private func sleepTimerTileView(defaultLabel: String) -> some View {
