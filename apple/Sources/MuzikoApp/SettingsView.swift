@@ -883,7 +883,7 @@ struct SourcesManageSheet: View {
             .disabled(!ready)
             .frame(maxWidth: .infinity, alignment: .center)
             #endif
-            if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger) }
+            if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
             Group {
                 if editMode {
                     MuzikoTextEditorCard(text: $jsonText, placeholder: tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"), pal: pal, fontSize: 12, minHeight: 120, noWrap: true, disabled: !ready)
