@@ -185,6 +185,7 @@ public struct AppleVIPSheet: View {
                         authStage(pf: pf, hPad: hPad)
                     }
                     .padding(.bottom, 18)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
         }
@@ -274,12 +275,10 @@ public struct AppleVIPSheet: View {
     private func authStage(pf: SourceMeta, hPad: CGFloat) -> some View {
         switch mode {
         case .qr:
-            VStack(spacing: 12) {
-                Spacer(minLength: 4)
-                MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, cardSize: 236, pal: pal) { startQrLogin(for: pf) }
-                Spacer(minLength: 4)
+            VStack(spacing: 10) {
+                MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, cardSize: 224, pal: pal) { startQrLogin(for: pf) }
             }
-            .padding(.horizontal, hPad).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, hPad).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         #if os(iOS)
         case .web:
             VStack(spacing: 0) {

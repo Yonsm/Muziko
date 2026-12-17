@@ -631,6 +631,7 @@ public struct MuzikoSegmentBar: View {
                 track.padding(.horizontal, pad).frame(maxWidth: .infinity)
                 ScrollView(.horizontal, showsIndicators: true) { track.padding(.horizontal, pad) }
             }
+            .frame(height: isChip ? MuzikoBtnSize.sm.height : muzikoNavSide)
         } else if isChip {
             track.fixedSize(horizontal: true, vertical: false)
         } else {
@@ -1119,7 +1120,7 @@ struct MuzikoTabbedDialog<Content: View>: View {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 #if os(macOS)
-                .frame(height: tabHeight)
+                .frame(height: tabHeight, alignment: .top)
                 #endif
         }
         #if os(macOS)
