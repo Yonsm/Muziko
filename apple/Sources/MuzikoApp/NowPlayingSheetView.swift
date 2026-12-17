@@ -791,7 +791,7 @@ public struct NowPlayingSheetView: View {
                         .verticalEdgeFade(top: 20, bottom: 20)
                     }
                     .onDisappear { resetQueueDrag() }
-                    .onValueChange(of: player.queue.count) { _ in if draggingQueueIndex != nil { resetQueueDrag() } }
+                    .onValueChange(of: visibleIndices.count) { _ in if draggingQueueIndex != nil { resetQueueDrag() } }
                 }
             }
             #if os(macOS)
@@ -895,16 +895,21 @@ public struct NowPlayingSheetView: View {
                 }
             }
 
+        let btnSize: CGFloat = inColumn ? 30 : 32
+        let canReorder = visibleIndices.count > 1
+        let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
         let queueActions = HStack(spacing: 0) {
-            MuzikoIconBtn("minus.circle", pal: pal, size: 30, iconSize: 15, weight: .medium, tint: pal.text3) {
+            MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
+                .disabled(!canReorder)
+                .opacity(canReorder ? 1 : 0.32)
+                .help(tr("拖拽排序", "Drag to reorder"))
+                .highPriorityGesture(dragGesture, including: canReorder ? .all : .none)
+            MuzikoIconBtn("minus.circle", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3) {
                 guard draggingQueueIndex == nil else { return }
                 muzikoHaptic(.light)
                 state.removeTrackFromQueue(at: idx)
             }
             .help(tr("移出队列", "Remove from queue"))
-            MuzikoIconBtn("line.3.horizontal", pal: pal, size: 30, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
-                .help(tr("拖拽排序", "Drag to reorder"))
-                .highPriorityGesture(dragGesture)
         }
         #if os(macOS)
         .opacity(isDragging ? 0.28 : (isHovered ? 1 : 0))
@@ -925,30 +930,24 @@ public struct NowPlayingSheetView: View {
             }
         ) {
             EmptyView()
-        } coverBackdrop: {
-            EmptyView()
         } subtitle: {
             Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
                 .font(.system(size: 13))
                 .foregroundStyle(pal.text2)
                 .lineLimit(1)
         } trailing: {
-            MuzikoRowMoreButton(pal: pal, rowHovered: isHovered, items: menuItems)
+            MuzikoRowMoreButton(pal: pal, size: btnSize, rowHovered: isHovered, items: menuItems)
         }
 
         HStack(spacing: 2) {
-            queueActions
             trackCard
-                .background(
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear))
-                )
+                .background(cardShape.fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear)))
                 .opacity(isDragging ? 0.28 : 1.0)
                 .overlay {
                     if isDragging {
                         trackCard
-                            .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(pal.card))
-                            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
+                            .background(cardShape.fill(pal.card))
+                            .overlay(cardShape.stroke(pal.lineStrong, lineWidth: 1))
                             .shadow(color: pal.shadowColor, radius: 12, y: 6)
                             .scaleEffect(1.01)
                             .opacity(0.94)
@@ -975,6 +974,7 @@ public struct NowPlayingSheetView: View {
                     }
                 }
                 .muzikoContextMenu(pal: pal, menuItems)
+            queueActions
         }
         .zIndex(isDragging ? 1 : 0)
         .contentShape(Rectangle())
