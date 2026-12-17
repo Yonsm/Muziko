@@ -932,15 +932,11 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         // 主体：扫码 vs 凭据
         bodyFrame.removeAllViews()
         if (mode == "qr") {
-            val qrPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            qrPane.addView(TextView(this).apply {
-                text = tr("请使用其他设备的 $pfName 相关 App 扫码登录", "Scan with the $pfName app on another device")
-                textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+            val qrPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
 
             var startQrRef: (() -> Unit)? = null
             val (qrStage, qrIv) = makeQrStage(th) { if (!qrLoading) startQrRef?.invoke() }
-            qrPane.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(8) })
+            qrPane.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
 
             val qrStatusTv = TextView(this).apply {
                 text = tr("正在获取二维码…", "Loading QR code…")
@@ -955,8 +951,9 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 val myGen = ++gen
                 sessionId = ""; polling = false; qrLoading = true
                 val isRefresh = qrIv.drawable != null
+                if (isRefresh) qrIv.alpha = 0.25f
                 qrStatusTv.setTextColor(th.text2); qrStatusTv.setTypeface(null, Typeface.NORMAL); qrStatusTv.background = null; qrStatusTv.setPadding(0, 0, 0, 0)
-                qrStatusTv.text = tr("正在获取二维码…", "Loading QR code…")
+                if (!isRefresh) qrStatusTv.text = tr("正在获取二维码…", "Loading QR code…")
                 runIo {
                     try {
                         val res = client.startVipQr(meta.id)
@@ -967,7 +964,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                             sessionId = res.id
                             if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
                             if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
-                            qrStatusTv.text = tr("等待扫码…", "Waiting for scan…")
+                            qrStatusTv.text = tr("使用 $pfName App 扫码并确认登录", "Scan with the $pfName app and confirm")
                             val task = object : Runnable {
                                 override fun run() {
                                     if (!alive || gen != myGen || sessionId.isEmpty() || !isUiAlive()) return
@@ -982,9 +979,9 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                                                     if (!alive || gen != myGen || sessionId != sid) return@post
                                                     when (pr.status) {
                                                         "scanned" -> qrStatusTv.text = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
-                                                        "expired" -> { sessionId = ""; qrStatusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh") }
+                                                        "expired" -> { sessionId = ""; qrIv.alpha = 0.2f; qrStatusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh") }
                                                         "failed" -> {
-                                                            sessionId = ""
+                                                            sessionId = ""; qrIv.alpha = 0.2f
                                                             qrStatusTv.setTextColor(th.danger); qrStatusTv.setTypeface(null, Typeface.BOLD)
                                                             qrStatusTv.background = roundRect(alphaColor(th.danger, 0.12f), dp(10)); qrStatusTv.setPadding(dp(12), dp(8), dp(12), dp(8))
                                                             qrStatusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换为凭据或网页登录", "QR login blocked — try Cookie or Web") }
@@ -993,6 +990,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                                                             sessionId = ""
                                                             applyVips(pr.vips ?: vips, refreshOnline = true)
                                                             toast(tr("已登录：$pfName", "Signed in: $pfName"))
+                                                            mode = "manual"
                                                             renderAll()
                                                         }
                                                     }
@@ -1040,7 +1038,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             manualPane.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
             val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             if (meta.loginUrl.isNotEmpty()) {
-                btns.addView(dialogActionPill(tr("打开$pfName ↗", "Open $pfName ↗"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+                btns.addView(dialogActionPill(tr("打开官网", "Open Site"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
                     openExternalUrl(meta.loginUrl)
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
             }
