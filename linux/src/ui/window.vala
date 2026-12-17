@@ -1268,8 +1268,7 @@ namespace Muziko {
             bool dlg_alive = true;
             var parent_win = host ?? this;
             var win = new Gtk.Window () { transient_for = parent_win, modal = true, title = tr ("动态音源", "Sources") };
-            int ph = parent_win.get_height (); if (ph <= 0) ph = parent_win.default_height;
-            prepare_modal_window (win, parent_win, 500, int.max (450, ph - 64));
+            prepare_modal_window (win, parent_win, 500, -1, true);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             var hdr = new ModalHeader (tr ("动态音源", "Sources"));
             var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2) { halign = Gtk.Align.CENTER };
