@@ -2447,6 +2447,14 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
+bool vip_flat_want_qr(const VipFlatDialogState& st, size_t idx) {
+  if (idx >= st.sources.size()) return false;
+  const auto& meta = st.sources[idx];
+  const VIPStatus* v = st.find_vip(meta.id);
+  bool valid_logged = v && v->logged_in && v->token_state == "valid";
+  return meta.supports_qr && !valid_logged;
+}
+
 void vip_flat_select(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st, size_t idx, bool want_qr) {
   vip_flat_stop_qr(hwnd, st.get());
   st->active_idx = (idx < st->sources.size()) ? idx : 0;
@@ -2484,7 +2492,7 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
                                 pad, S(140), cw - pad * 2, S(240), st->f_mono ? st->f_mono : st->f_body, kIdVipEdit);
       st->btn_open_url = mk_btn(hwnd, L"", pad, 0, S(124), S(34), kIdVipOpenUrl, st->f_small);
       st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), 0, 0, S(88), S(34), kIdVipSave, st->f_body);
-      vip_flat_select(hwnd, st, 0, st->sources[0].supports_qr);
+      vip_flat_select(hwnd, st, 0, vip_flat_want_qr(*st, 0));
       std::thread([hwnd, st]() {
         MuzikoClient cli; std::vector<VIPStatus> fresh; std::string err;
         if (cli.fetch_vips(fresh, err) && st->alive.load()) {
@@ -2627,7 +2635,7 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       if (id == IDCANCEL) { st->close_now(hwnd); return 0; }
       if (id >= kIdVipPlatBase && id < kIdVipPlatBase + static_cast<int>(st->sources.size())) {
         size_t idx = static_cast<size_t>(id - kIdVipPlatBase);
-        if (idx != st->active_idx) vip_flat_select(hwnd, st, idx, st->sources[idx].supports_qr);
+        if (idx != st->active_idx) vip_flat_select(hwnd, st, idx, vip_flat_want_qr(*st, idx));
         return 0;
       }
       if (id == kIdVipModeToggle && st->cur_meta().supports_qr) {
