@@ -113,7 +113,9 @@ class NowPlayingDialog(
     private lateinit var coverBox: FrameLayout
     private lateinit var coverImg: ImageView
     private lateinit var lyricContainer: LinearLayout
+    private lateinit var lyricEdgeWrap: FrameLayout
     private lateinit var lyricList: ListView
+    private lateinit var queueEdgeWrap: FrameLayout
     private lateinit var lyricEmptyBox: LinearLayout
     private lateinit var lyricEmptyTitle: TextView
     private lateinit var lyricEmptySub: TextView
@@ -399,8 +401,6 @@ class NowPlayingDialog(
         lyricList = ListView(ctx).apply {
             divider = null
             isVerticalScrollBarEnabled = false
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(24))
             clipToPadding = false
             setPadding(0, dp(28), 0, dp(48))
             adapter = lyricAdapter
@@ -449,7 +449,8 @@ class NowPlayingDialog(
         }
         lyricEmptyBox.addView(lyricEmptyTitle)
         lyricEmptyBox.addView(lyricEmptySub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        lyricContainer.addView(lyricList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        lyricEdgeWrap = ctx.wrapScrollEdgeDividers(lyricList, th.line)
+        lyricContainer.addView(lyricEdgeWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         lyricContainer.addView(lyricEmptyBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return lyricContainer
     }
@@ -729,9 +730,8 @@ class NowPlayingDialog(
             }
         }.apply {
             divider = null
+            dividerHeight = dp(4)
             itemsCanFocus = true
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(14))
             setPadding(0, dp(2), 0, dp(2))
             clipToPadding = false
             adapter = queueAdapter
@@ -754,7 +754,8 @@ class NowPlayingDialog(
         }
         queueDropLine = View(ctx).apply { visibility = View.GONE }
         queueDragGhost = ImageView(ctx).apply { visibility = View.GONE; clipToOutline = true; elevation = dp(10).toFloat(); alpha = 0.94f; scaleX = 1.01f; scaleY = 1.01f }
-        queueCard.addView(queueList, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        queueEdgeWrap = ctx.wrapScrollEdgeDividers(queueList, th.line)
+        queueCard.addView(queueEdgeWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         queueCard.addView(queueDropLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (2.5f * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(2), Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
         queueCard.addView(queueDragGhost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         queueCard.addView(queueEmptyTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -806,7 +807,7 @@ class NowPlayingDialog(
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
             setPadding(dp(2), dp(2), dp(4), dp(2))
-            addView(cover, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(10) })
+            addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(11) })
             addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(vipTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
         }
@@ -837,9 +838,9 @@ class NowPlayingDialog(
         val wantRowBg = when {
             position == dragQueueIdx -> th.cardHover
             active -> th.accentSoft
-            else -> Color.TRANSPARENT
+            else -> th.card
         }
-        if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(12)) }
+        if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(14)) }
         row.alpha = if (position == dragQueueIdx) 0.28f else 1f
 
         val mainArea = row.getChildAt(0)
@@ -870,14 +871,14 @@ class NowPlayingDialog(
                         row.draw(android.graphics.Canvas(bmp))
                         dragGhostBmp = bmp
                         queueDragGhost.setImageBitmap(bmp)
-                        queueDragGhost.background = cardBorderBg(th.card, th.lineStrong, dp(12))
+                        queueDragGhost.background = cardBorderBg(th.card, th.lineStrong, dp(14))
                         queueDragGhost.layoutParams = FrameLayout.LayoutParams(row.width, row.height, Gravity.TOP or Gravity.START).apply { leftMargin = row.left }
                         queueDragGhost.translationY = row.top.toFloat()
                         queueDragGhost.visibility = View.VISIBLE
                     }
                     queueList.requestDisallowInterceptTouchEvent(true)
                     h.rowBg = th.cardHover
-                    row.background = roundRect(th.cardHover, dp(12))
+                    row.background = roundRect(th.cardHover, dp(14))
                     row.alpha = 0.28f
                     v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                     true
@@ -989,6 +990,7 @@ class NowPlayingDialog(
         }
         if (lyricsVisible) {
             val empty = engine.lyrics.isEmpty()
+            lyricEdgeWrap.visibility = if (empty) View.GONE else View.VISIBLE
             lyricList.visibility = if (empty) View.GONE else View.VISIBLE
             lyricEmptyBox.visibility = if (empty) View.VISIBLE else View.GONE
             if (empty) {
@@ -1141,6 +1143,8 @@ class NowPlayingDialog(
         lyricList.selector = ctx.focusableBg(Color.TRANSPARENT, dp(12), t.accent)
         queueDropLine.background = roundRect(t.accent, dp(2))
         queueEmptyTv.setTextColor(t.text3)
+        lyricEdgeWrap.updateScrollEdgeColor(t.line)
+        queueEdgeWrap.updateScrollEdgeColor(t.line)
 
         dlBar.background = cardBorderBg(t.card, t.lineStrong, dp(999))
         dlSpin.indeterminateTintList = android.content.res.ColorStateList.valueOf(t.accent)
@@ -1247,7 +1251,7 @@ class NowPlayingDialog(
                         if (t.duration.isNotEmpty()) add(t.duration)
                     }
                     "library" -> {
-                        add(tr("本地曲库", "Library"))
+                        add(tr("曲库", "Library"))
                         if (t.dir.isNotEmpty()) add(t.dir)
                     }
                     else -> {
@@ -1391,6 +1395,7 @@ class NowPlayingDialog(
             cachedVisibleQueueIndices = emptyList()
         }
         queueEmptyTv.visibility = if (qSize == 0) View.VISIBLE else View.GONE
+        queueEdgeWrap.visibility = if (qSize == 0) View.GONE else View.VISIBLE
         queueList.visibility = if (qSize == 0) View.GONE else View.VISIBLE
 
         updateLyricsVisibility()

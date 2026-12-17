@@ -30,6 +30,37 @@ import android.widget.ScrollView
 import android.widget.TextView
 import me.muziko.core.MuzikoConfig
 
+internal fun Context.wrapScrollEdgeDividers(scrollView: View, lineColor: Int): FrameLayout {
+    val topLine = View(this).apply { setBackgroundColor(lineColor); alpha = 0f }
+    val botLine = View(this).apply { setBackgroundColor(lineColor); alpha = 0f }
+    val wrap = FrameLayout(this).apply {
+        tag = topLine to botLine
+        addView(scrollView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(topLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1, Gravity.TOP))
+        addView(botLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1, Gravity.BOTTOM))
+    }
+    val sync = {
+        val vis = scrollView.visibility == View.VISIBLE
+        val ta = if (vis && scrollView.canScrollVertically(-1)) 1f else 0f
+        val ba = if (vis && scrollView.canScrollVertically(1)) 1f else 0f
+        if (topLine.alpha != ta) topLine.alpha = ta
+        if (botLine.alpha != ba) botLine.alpha = ba
+    }
+    scrollView.viewTreeObserver.addOnScrollChangedListener { sync() }
+    scrollView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> sync() }
+    if (scrollView is ViewGroup && scrollView.childCount > 0) {
+        scrollView.getChildAt(0).addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> sync() }
+    }
+    scrollView.post { sync() }
+    return wrap
+}
+
+internal fun FrameLayout.updateScrollEdgeColor(lineColor: Int) {
+    val pair = tag as? Pair<*, *> ?: return
+    (pair.first as? View)?.setBackgroundColor(lineColor)
+    (pair.second as? View)?.setBackgroundColor(lineColor)
+}
+
 private fun PlayerActivity.applyRemoteServer(url: String, onDone: ((String?) -> Unit)? = null) {
     val trimmed = url.trim()
     fun norm(s: String): String {
@@ -242,14 +273,15 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
         else -> appendAboutInfo(null)
     }
 
-    val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; isFillViewport = true; addView(card) }
+    val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; isFillViewport = true; addView(card) }
+    val scrollWrap = wrapScrollEdgeDividers(scroll, th.line)
     val reuse = dialogRef
     if (reuse != null) {
-        val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
-        reuse.replaceContent(scroll, maxWidthDp = 600, sheetBgColor = th.card)
+        val prevScrollY = ((reuse.currentContent as? ViewGroup)?.getChildAt(0) as? ScrollView ?: reuse.currentContent as? ScrollView)?.scrollY ?: 0
+        reuse.replaceContent(scrollWrap, maxWidthDp = 600, sheetBgColor = th.card)
         if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
     } else {
-        val dlg = showCardDialog(scroll, maxWidthDp = 600, animate = animate, fullScreen = true, sheetBgColor = th.card) { if (aboutDialog === dialogRef) aboutDialog = null }
+        val dlg = showCardDialog(scrollWrap, maxWidthDp = 600, animate = animate, fullScreen = true, sheetBgColor = th.card) { if (aboutDialog === dialogRef) aboutDialog = null }
         dialogRef = dlg; aboutDialog = dlg
     }
 }
@@ -267,7 +299,8 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         orientation = LinearLayout.VERTICAL; background = cardBorderBg(th.bg, th.line, dp(16))
         setPadding(dp(6), dp(6), dp(6), dp(6))
     }
-    val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; addView(rowsBox) }
+    val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(rowsBox) }
+    val rowsWrap = wrapScrollEdgeDividers(rowsScroll, th.line)
     val et = EditText(this).apply {
         hint = tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL")
         typeface = Typeface.MONOSPACE; textSize = 12.5f; setTextColor(th.text); setHintTextColor(th.text3)
@@ -372,7 +405,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     }
 
     render = { focusTag, focusFirst ->
-        rowsScroll.visibility = if (editMode) View.GONE else View.VISIBLE
+        rowsWrap.visibility = if (editMode) View.GONE else View.VISIBLE
         et.visibility = if (editMode) View.VISIBLE else View.GONE
         segSwitch.setTextColor(if (!editMode) th.text else th.text2)
         segSwitch.background = focusableBg(if (!editMode) th.card else Color.TRANSPARENT, dp(999), th.accent)
@@ -528,7 +561,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         addView(header)
         addView(FrameLayout(this@showSourcesDialog).apply {
             minimumHeight = dp(420)
-            addView(rowsScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(rowsWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(et, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(btnBar)
@@ -697,7 +730,8 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         }
         renderReadOnlyRows()
         vipRefreshUi = { if (vipDialog?.isShowing == true) renderReadOnlyRows() }
-        card.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; addView(rowsBox) },
+        val vipScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(rowsBox) }
+        card.addView(wrapScrollEdgeDividers(vipScroll, th.line),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val existing = vipDialog?.takeIf { it.isShowing }
         if (existing != null) {
@@ -742,7 +776,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
     }
-    val segScroll = HorizontalScrollView(this).apply {
+    val segScroll = android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false; isFocusable = false
         addView(segBar)
     }
@@ -855,10 +889,32 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { if (meta.supportsQr) rightMargin = dp(6) })
         }
         if (meta.supportsQr) {
-            statusActions.addView(makeMiniPill(if (mode == "qr") tr("凭据", "Cookie") else tr("扫码", "Scan")) {
-                mode = if (mode == "qr") "manual" else "qr"
-                renderAll()
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
+            val modeSeg = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundRect(th.line, dp(999))
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+            }
+            for ((mKey, mLbl) in listOf("qr" to tr("扫码", "Scan"), "manual" to tr("凭据", "Cookie"))) {
+                val active = (mode == mKey)
+                val segBtn = TextView(this).apply {
+                    text = mLbl; textSize = 12f
+                    typeface = if (active) Typeface.DEFAULT_BOLD else MUZIKO_MEDIUM_TYPEFACE
+                    setTextColor(if (active) th.card else th.text2)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), 0, dp(10), 0)
+                    background = if (active) focusableBg(th.text, dp(999), th.accent) else focusableBg(Color.TRANSPARENT, dp(999), th.accent)
+                    isClickable = true; isFocusable = true
+                    setOnClickListener {
+                        if (mode != mKey) {
+                            mode = mKey
+                            renderAll()
+                        }
+                    }
+                }
+                modeSeg.addView(segBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)))
+            }
+            statusActions.addView(modeSeg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
         }
     }
 
@@ -876,15 +932,11 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         // 主体：扫码 vs 凭据
         bodyFrame.removeAllViews()
         if (mode == "qr") {
-            val qrPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            qrPane.addView(TextView(this).apply {
-                text = tr("请使用其他设备的 $pfName 相关 App 扫码登录", "Scan with the $pfName app on another device")
-                textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+            val qrPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
 
             var startQrRef: (() -> Unit)? = null
             val (qrStage, qrIv) = makeQrStage(th) { if (!qrLoading) startQrRef?.invoke() }
-            qrPane.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(8) })
+            qrPane.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
 
             val qrStatusTv = TextView(this).apply {
                 text = tr("正在获取二维码…", "Loading QR code…")
@@ -899,8 +951,9 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 val myGen = ++gen
                 sessionId = ""; polling = false; qrLoading = true
                 val isRefresh = qrIv.drawable != null
+                if (isRefresh) qrIv.alpha = 0.25f
                 qrStatusTv.setTextColor(th.text2); qrStatusTv.setTypeface(null, Typeface.NORMAL); qrStatusTv.background = null; qrStatusTv.setPadding(0, 0, 0, 0)
-                qrStatusTv.text = tr("正在获取二维码…", "Loading QR code…")
+                if (!isRefresh) qrStatusTv.text = tr("正在获取二维码…", "Loading QR code…")
                 runIo {
                     try {
                         val res = client.startVipQr(meta.id)
@@ -911,7 +964,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                             sessionId = res.id
                             if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
                             if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
-                            qrStatusTv.text = tr("等待扫码…", "Waiting for scan…")
+                            qrStatusTv.text = tr("使用 $pfName App 扫码并确认登录", "Scan with the $pfName app and confirm")
                             val task = object : Runnable {
                                 override fun run() {
                                     if (!alive || gen != myGen || sessionId.isEmpty() || !isUiAlive()) return
@@ -926,9 +979,9 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                                                     if (!alive || gen != myGen || sessionId != sid) return@post
                                                     when (pr.status) {
                                                         "scanned" -> qrStatusTv.text = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
-                                                        "expired" -> { sessionId = ""; qrStatusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh") }
+                                                        "expired" -> { sessionId = ""; qrIv.alpha = 0.2f; qrStatusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh") }
                                                         "failed" -> {
-                                                            sessionId = ""
+                                                            sessionId = ""; qrIv.alpha = 0.2f
                                                             qrStatusTv.setTextColor(th.danger); qrStatusTv.setTypeface(null, Typeface.BOLD)
                                                             qrStatusTv.background = roundRect(alphaColor(th.danger, 0.12f), dp(10)); qrStatusTv.setPadding(dp(12), dp(8), dp(12), dp(8))
                                                             qrStatusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换为凭据或网页登录", "QR login blocked — try Cookie or Web") }
@@ -937,6 +990,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                                                             sessionId = ""
                                                             applyVips(pr.vips ?: vips, refreshOnline = true)
                                                             toast(tr("已登录：$pfName", "Signed in: $pfName"))
+                                                            mode = "manual"
                                                             renderAll()
                                                         }
                                                     }
@@ -984,7 +1038,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             manualPane.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
             val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             if (meta.loginUrl.isNotEmpty()) {
-                btns.addView(dialogActionPill(tr("打开$pfName ↗", "Open $pfName ↗"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+                btns.addView(dialogActionPill(tr("打开官网", "Open Site"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14, icon = "safari") {
                     openExternalUrl(meta.loginUrl)
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
             }
@@ -1348,9 +1402,61 @@ private fun PlayerActivity.applyVips(updated: List<VIPStatus>, refreshOnline: Bo
     }
 }
 
-internal fun PlayerActivity.dialogActionPill(label: String, fg: Int, bg: android.graphics.drawable.Drawable, hPadDp: Int = 15, onClick: () -> Unit) = TextView(this).apply {
+private fun PlayerActivity.makeActionPillIcon(kind: String, color: Int): android.graphics.drawable.Drawable {
+    val sz = dp(14)
+    val sw = (1.35f * resources.displayMetrics.density).coerceAtLeast(1.5f)
+    return object : android.graphics.drawable.Drawable() {
+        private val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color; style = android.graphics.Paint.Style.STROKE; strokeWidth = sw
+            strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color; style = android.graphics.Paint.Style.FILL
+        }
+        override fun getIntrinsicWidth(): Int = sz
+        override fun getIntrinsicHeight(): Int = sz
+        override fun setAlpha(alpha: Int) { strokePaint.alpha = alpha; fillPaint.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { strokePaint.colorFilter = cf; fillPaint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+        override fun draw(canvas: android.graphics.Canvas) {
+            val w = bounds.width().toFloat().coerceAtLeast(sz.toFloat())
+            val h = bounds.height().toFloat().coerceAtLeast(sz.toFloat())
+            val ox = bounds.left.toFloat(); val oy = bounds.top.toFloat()
+            if (kind == "safari") {
+                val cx = ox + w * 0.5f; val cy = oy + h * 0.5f; val r = minOf(w, h) * 0.41f
+                canvas.drawCircle(cx, cy, r, strokePaint)
+                val p = android.graphics.Path().apply {
+                    moveTo(cx + r * 0.50f, cy - r * 0.50f)
+                    lineTo(cx + r * 0.16f, cy + r * 0.16f)
+                    lineTo(cx - r * 0.50f, cy + r * 0.50f)
+                    lineTo(cx - r * 0.16f, cy - r * 0.16f)
+                    close()
+                }
+                canvas.drawPath(p, fillPaint)
+            } else if (kind == "copy") {
+                val rr = w * 0.12f
+                canvas.drawRoundRect(ox + w * 0.34f, oy + h * 0.14f, ox + w * 0.88f, oy + h * 0.68f, rr, rr, strokePaint)
+                val p = android.graphics.Path().apply {
+                    moveTo(ox + w * 0.34f, oy + h * 0.34f)
+                    lineTo(ox + w * 0.16f, oy + h * 0.34f)
+                    lineTo(ox + w * 0.16f, oy + h * 0.86f)
+                    lineTo(ox + w * 0.68f, oy + h * 0.86f)
+                    lineTo(ox + w * 0.68f, oy + h * 0.68f)
+                }
+                canvas.drawPath(p, strokePaint)
+            }
+        }
+    }.apply { setBounds(0, 0, sz, sz) }
+}
+
+internal fun PlayerActivity.dialogActionPill(label: String, fg: Int, bg: android.graphics.drawable.Drawable, hPadDp: Int = 15, icon: String? = null, onClick: () -> Unit) = TextView(this).apply {
     text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(fg); gravity = Gravity.CENTER; isFocusable = true
     background = bg; setPadding(dp(hPadDp), 0, dp(hPadDp), 0); setOnClickListener { onClick() }
+    if (icon != null) {
+        compoundDrawablePadding = dp(5)
+        setCompoundDrawablesRelative(makeActionPillIcon(icon, fg), null, null, null)
+    }
 }
 
 
@@ -1452,7 +1558,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
 
     val (qrStage, qrIv) = makeQrStage(th) { startQrRef?.invoke() }
     val statusTv = TextView(this).apply { textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER }
-    val openBtn = dialogActionPill(tr("打开迁移页", "Open Transfer Page"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+    val openBtn = dialogActionPill(tr("打开迁移页", "Open Transfer Page"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14, icon = "safari") {
         if (localUrl.isNotEmpty()) openExternalUrl(localUrl)
     }.apply {
         val sz = dp(14)
@@ -1542,7 +1648,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
         val ok = !copying
         copyBtn.isEnabled = ok; copyBtn.isFocusable = ok; copyBtn.alpha = if (ok) 1f else 0.38f
     }
-    copyBtn = dialogActionPill(tr("复制天书", "Copy Tianshu"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14) {
+    copyBtn = dialogActionPill(tr("复制天书", "Copy Tianshu"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14, icon = "copy") {
         if (copying) return@dialogActionPill
         copying = true; syncCopyBtn()
         runIo {
