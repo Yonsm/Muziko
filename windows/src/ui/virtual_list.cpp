@@ -695,10 +695,10 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                    D2D1::RectF(text_left, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
     }
 
-    if (has_grip) {
+    if (has_grip && (is_hover || is_dragged)) {
       float gx = cell_r - 47.0f;
       D2D1_COLOR_F gc = is_dragged ? theme.accent : theme.text_secondary;
-      if (!is_dragged) gc.a *= is_hover ? 0.92f : 0.28f;
+      if (!is_dragged) gc.a *= 0.92f;
       brush->SetColor(gc);
       for (float dx : {-2.0f, 2.0f})
         for (float dy : {-4.0f, 0.0f, 4.0f})
@@ -722,8 +722,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     float line_y = content_top + static_cast<float>(drag_target_idx_) * rh - scroll_y_;
     if (line_y >= bounds_.top - 2.0f && line_y <= bounds_.bottom + 2.0f) {
       brush->SetColor(theme.accent);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(inner_l + 8.0f, line_y - 1.25f, inner_r - 8.0f, line_y + 1.25f), 1.25f, 1.25f), brush);
-      dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(inner_l + 8.0f, line_y), 3.8f, 3.8f), brush);
+      dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(inner_l + 12.0f, line_y - 1.25f, inner_r - 12.0f, line_y + 1.25f), 1.25f, 1.25f), brush);
     }
   }
 
