@@ -63,7 +63,7 @@ struct MuzikoTrackRowCore<CoverBackdrop: View, Subtitle: View, Trailing: View>: 
             if !track.vipTag.isEmpty { MuzikoVIPBadge(track: track, pal: pal) }
             trailing()
         }
-        .padding(.horizontal, hPad).padding(.vertical, vPad)
+        .padding(.leading, hPad).padding(.trailing, max(4, hPad - 6)).padding(.vertical, vPad)
     }
 
     private var artFallback: some View {

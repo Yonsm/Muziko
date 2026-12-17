@@ -783,7 +783,7 @@ public struct NowPlayingSheetView: View {
                                     queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
                                 }
                             }
-                            .padding(.horizontal, 6)
+                            .padding(.leading, 6).padding(.trailing, 2)
                             .frame(minHeight: inColumn ? max(0, listGeo.size.height - 28) : nil, alignment: .center)
                             .padding(.vertical, 14)
                         }
@@ -898,27 +898,19 @@ public struct NowPlayingSheetView: View {
                 }
             }
 
-        let btnSize: CGFloat = inColumn ? 30 : 32
+        let btnSize: CGFloat = inColumn ? 28 : 30
         let canReorder = visibleIndices.count > 1
         let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
-        let queueActions = HStack(spacing: 0) {
-            MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
-                .disabled(!canReorder)
-                .help(tr("拖拽排序", "Drag to reorder"))
-                .highPriorityGesture(dragGesture, including: canReorder ? .all : .none)
-            MuzikoIconBtn("minus.circle", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3) {
-                guard draggingQueueIndex == nil else { return }
-                muzikoHaptic(.light)
-                state.removeTrackFromQueue(at: idx)
-            }
-            .help(tr("移出队列", "Remove from queue"))
-        }
-        #if os(macOS)
-        .opacity(isDragging ? 0.28 : (isHovered ? 1 : 0))
-        .allowsHitTesting(isHovered || isDragging)
-        #else
-        .opacity(isDragging ? 0.28 : 0.72)
-        #endif
+        let dragHandle = MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
+            .disabled(!canReorder)
+            .help(tr("拖拽排序", "Drag to reorder"))
+            .highPriorityGesture(dragGesture, including: canReorder ? .all : .none)
+            #if os(macOS)
+            .opacity(isDragging ? 0.28 : (isHovered ? 1 : 0))
+            .allowsHitTesting(isHovered || isDragging)
+            #else
+            .opacity(isDragging ? 0.28 : 0.72)
+            #endif
 
         let trackCard = MuzikoTrackRowCore(
             pal: pal, track: item, coverSide: coverSide,
@@ -976,7 +968,7 @@ public struct NowPlayingSheetView: View {
                     }
                 }
                 .muzikoContextMenu(pal: pal, menuItems)
-            queueActions
+            dragHandle
         }
         .zIndex(isDragging ? 1 : 0)
         .contentShape(Rectangle())
