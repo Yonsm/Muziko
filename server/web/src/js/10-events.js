@@ -559,6 +559,8 @@
       else playPrev();
     }, { passive: true });
   }
+  const floatPlayerEl = document.querySelector('.float-player');
+  if (floatPlayerEl && typeof ResizeObserver === 'function') new ResizeObserver(syncDockTools).observe(floatPlayerEl);
   let resizeRaf = 0;
   window.addEventListener('resize', () => {
     if (resizeRaf) return;
