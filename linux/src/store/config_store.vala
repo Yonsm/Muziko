@@ -71,8 +71,8 @@ namespace Muziko {
             var local = read_json_file (local_config_path ());
             if (local != null) {
                 cfg.local_music_dir = json_str (local, "localMusicDir");
-                cfg.window_w = ((int) json_int (local, "windowW", 1080)).clamp (420, 7680);
-                cfg.window_h = ((int) json_int (local, "windowH", 760)).clamp (420, 4320);
+                cfg.window_w = ((int) json_int (local, "windowW", 1080)).clamp (360, 7680);
+                cfg.window_h = ((int) json_int (local, "windowH", 760)).clamp (480, 4320);
                 cfg.window_max = json_bool (local, "windowMax", false);
             }
             return cfg;

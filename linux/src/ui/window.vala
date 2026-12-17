@@ -12,6 +12,9 @@ namespace Muziko {
         private ServiceSummary summary = new ServiceSummary ();
 
         private Gtk.Box header_box;
+        private Gtk.Overlay header_overlay;
+        private Gtk.Box header_seg_slot;
+        private Gtk.Label lbl_brand_title;
         private Gtk.Label lbl_slogan;
         private Gtk.Box? update_dot_brand = null; private uint silent_update_timer_id = 0;
         private UpdateInfo? available_update = null; private AboutDialog? active_about_dialog = null;
@@ -61,6 +64,7 @@ namespace Muziko {
                 default_width: ctrl.config.window_w,
                 default_height: ctrl.config.window_h
             );
+            set_size_request (360, 480);
             if (ctrl.config.window_max) maximize ();
             this.controller = ctrl;
             this.client = new MuzikoClient ();
@@ -70,7 +74,10 @@ namespace Muziko {
             var main_vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
 
             header_box = build_header ();
-
+            header_seg_slot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, visible = false };
+            header_overlay = new Gtk.Overlay () { child = header_box };
+            header_overlay.add_overlay (header_seg_slot);
+            main_vbox.append (header_overlay);
 
             page_stack = new Gtk.Stack ();
             page_stack.transition_type = Gtk.StackTransitionType.NONE;
@@ -99,7 +106,6 @@ namespace Muziko {
             boot_progress.valign = Gtk.Align.START;
             boot_progress.can_target = false;
             boot_progress.visible = false;
-            page_overlay.add_overlay (boot_progress);
             slow_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { halign = Gtk.Align.CENTER, valign = Gtk.Align.START, margin_top = 8, visible = false };
             slow_bar.add_css_class ("mz-dl-bar");
             var slow_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
@@ -113,15 +119,6 @@ namespace Muziko {
             slow_row.append (slow_lbl); slow_row.append (btn_slow_cancel);
             slow_bar.append (slow_row);
             page_overlay.add_overlay (slow_bar);
-            dock = new FloatingDock (ctrl);
-            dock.tab_selected.connect (switch_tab);
-            dock.open_now_playing.connect ((q, lrc) => open_now_playing_dialog (q, lrc));
-            dock.play_current_requested.connect (trigger_play_or_fallback);
-            page_overlay.add_overlay (dock);
-
-            main_vbox.append (page_overlay);
-
-            overlay.child = main_vbox;
 
             now_playing_sheet = new NowPlayingDialog (ctrl);
             now_playing_sheet.add_to_playlist_requested.connect ((t) => {
@@ -132,12 +129,37 @@ namespace Muziko {
                 PlaylistDialog.show_create (this, controller, null, ts, controller.active_queue_title);
             });
             now_playing_sheet.delete_local_requested.connect (confirm_delete_local_track);
-            now_playing_sheet.open_state_changed.connect ((open) => {
-                dl_bar.margin_top = open ? 54 : 10;
+            now_playing_sheet.open_state_changed.connect ((open) => { sync_np_embed (); });
+            now_playing_sheet.mode_changed.connect ((pane, cols) => { dock.set_overlay_mode (now_playing_sheet.is_open (), pane, cols); });
+            page_overlay.add_overlay (now_playing_sheet);
+
+            dock = new FloatingDock (ctrl);
+            dock.tab_selected.connect (switch_tab);
+            dock.overflow_changed.connect (() => {
+                now_playing_sheet.set_dock_overflow (dock.loop_hidden, dock.speed_hidden, dock.sleep_hidden, dock.vol_slider_hidden);
             });
+            dock.open_now_playing.connect ((target) => {
+                if (now_playing_sheet.is_open ()) {
+                    int cols = now_playing_sheet.layout_cols;
+                    if (cols == 3) { now_playing_sheet.close_sheet (); return; }
+                    if (cols == 2) {
+                        if (target == "cover" || now_playing_sheet.active_pane == target) { now_playing_sheet.close_sheet (); return; }
+                    } else if (now_playing_sheet.active_pane == target) {
+                        now_playing_sheet.close_sheet (); return;
+                    }
+                }
+                open_now_playing_dialog (target);
+            });
+            dock.play_current_requested.connect (trigger_play_or_fallback);
+            page_overlay.add_overlay (dock);
+
+            main_vbox.append (page_overlay);
+
+            overlay.child = main_vbox;
+            overlay.add_overlay (boot_progress);
+
             controller.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
             controller.delete_local_requested.connect (confirm_delete_local_track);
-            overlay.add_overlay (now_playing_sheet);
 
             dl_bar = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.START, margin_top = 10, visible = false, overflow = Gtk.Overflow.HIDDEN };
             dl_bar.add_css_class ("mz-dl-bar");
@@ -215,8 +237,8 @@ namespace Muziko {
             mark_wrap.valign = Gtk.Align.CENTER;
             mark_wrap.append (new BrandMark (26));
 
-            var title = new Gtk.Label (tr ("众乐乐", "Muziko"));
-            title.add_css_class ("mz-brand-title");
+            lbl_brand_title = new Gtk.Label (tr ("众乐乐", "Muziko"));
+            lbl_brand_title.add_css_class ("mz-brand-title");
 
             lbl_slogan = new Gtk.Label (tr ("独乐乐 · 不如众乐乐", "One World · One Rhythm"));
             lbl_slogan.add_css_class ("mz-brand-sub");
@@ -227,7 +249,7 @@ namespace Muziko {
             var mark_ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = mark_wrap };
             mark_ov.add_overlay (update_dot_brand);
             brand_box.append (mark_ov);
-            brand_box.append (title);
+            brand_box.append (lbl_brand_title);
             brand_btn.child = brand_box;
             brand_btn.clicked.connect (open_about_dialog);
             header.append (brand_btn);
@@ -278,11 +300,11 @@ namespace Muziko {
             controller.quit_requested.connect (() => {
                 if (application != null) application.quit ();
             });
-            controller.open_now_playing_requested.connect (() => open_now_playing_dialog (false));
-            controller.open_queue_requested.connect (() => open_now_playing_dialog (true));
+            controller.open_now_playing_requested.connect (() => open_now_playing_dialog ("cover"));
+            controller.open_queue_requested.connect (() => open_now_playing_dialog ("queue"));
 
             discover_page.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
-            discover_page.open_queue_requested.connect (() => open_now_playing_dialog (true));
+            discover_page.open_queue_requested.connect (() => open_now_playing_dialog ("queue"));
             library_page.dir_context_requested.connect ((dir, anchor, x, y) => {
                 Gtk.Box box;
                 var pop = TrackRow.make_popover (anchor, out box, x, y);
@@ -308,13 +330,13 @@ namespace Muziko {
 
             mine_page.download_tracks_requested.connect ((ts) => start_batch_download (ts));
             mine_page.open_podcast_requested.connect ((feed) => podcast_page.open_feed (feed, true));
-            mine_page.open_queue_requested.connect (() => open_now_playing_dialog (true));
+            mine_page.open_queue_requested.connect (() => open_now_playing_dialog ("queue"));
             mine_page.playlist_context_requested.connect ((pl, anchor, x, y) => show_playlist_menu (anchor, pl, x, y));
             mine_page.online_playlist_context_requested.connect ((pl, anchor, x, y) => discover_page.show_online_playlist_menu (anchor, pl, x, y));
             discover_page.populate_online_playlist_menu.connect ((box, pop, pl) => {
                 append_push_menu_items (box, pop, pl.title, null, "", pl.source, pl.rid);
             });
-            podcast_page.open_queue_requested.connect (() => open_now_playing_dialog (true));
+            podcast_page.open_queue_requested.connect (() => open_now_playing_dialog ("queue"));
         }
 
         private bool focus_active_search () {
@@ -343,7 +365,7 @@ namespace Muziko {
                     if (keyval == Gdk.Key.r || keyval == Gdk.Key.R) { refresh_current_tab (); return true; }
                     if (keyval == Gdk.Key.comma) { open_about_dialog (); return true; }
                     if (keyval == Gdk.Key.i || keyval == Gdk.Key.I) { var cur = controller.current_track (); if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller); return true; }
-                    if (keyval >= Gdk.Key.@1 && keyval <= Gdk.Key.@5) { uint idx = keyval - Gdk.Key.@1; if (idx < visible_tabs.length) { if (now_playing_sheet.is_open ()) now_playing_sheet.close_sheet (); switch_tab (visible_tabs[idx]); return true; } }
+                    if (keyval >= Gdk.Key.@1 && keyval <= Gdk.Key.@5) { uint idx = keyval - Gdk.Key.@1; if (idx < visible_tabs.length) { switch_tab (visible_tabs[idx]); return true; } }
                     return false;
                 }
                 if (shift && !ctrl) {
@@ -375,12 +397,15 @@ namespace Muziko {
                     case Gdk.Key.f: case Gdk.Key.F: { var cur = controller.current_track (); if (cur != null) controller.toggle_favorite (cur); return true; }
                     case Gdk.Key.i: case Gdk.Key.I: { var cur = controller.current_track (); if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller); return true; }
                     case Gdk.Key.l: case Gdk.Key.L:
-                        if (now_playing_sheet.is_open () && !now_playing_sheet.is_queue_open ()) now_playing_sheet.close_sheet ();
-                        else open_now_playing_dialog (false, true);
+                        if (now_playing_sheet.is_open () && (now_playing_sheet.layout_cols == 3 || now_playing_sheet.active_pane == "lyric")) now_playing_sheet.close_sheet ();
+                        else {
+                            var cur = controller.current_track ();
+                            if (cur != null && cur.supports_lyrics ()) open_now_playing_dialog ("lyric");
+                        }
                         return true;
                     case Gdk.Key.q: case Gdk.Key.Q:
-                        if (now_playing_sheet.is_queue_open ()) now_playing_sheet.close_sheet ();
-                        else open_now_playing_dialog (true);
+                        if (now_playing_sheet.is_queue_visible ()) now_playing_sheet.close_sheet ();
+                        else open_now_playing_dialog ("queue");
                         return true;
                     case Gdk.Key.slash: return focus_active_search ();
                     default: return false;
@@ -445,15 +470,17 @@ namespace Muziko {
             if (w <= 0) w = default_width;
             int h = get_height ();
             if (h <= 0) h = default_height;
-            if (!maximized && !fullscreened && w >= 420 && h >= 420) { controller.config.window_w = w; controller.config.window_h = h; }
+            if (!maximized && !fullscreened && w >= 360 && h >= 480) { controller.config.window_w = w; controller.config.window_h = h; }
             now_playing_sheet.set_layout_width (w, h);
             if (w == last_layout_width) return;
             last_layout_width = w;
-            lbl_slogan.visible = w >= 800;
             dock.set_layout_width (w);
+            now_playing_sheet.set_dock_overflow (dock.loop_hidden, dock.speed_hidden, dock.sleep_hidden, dock.vol_slider_hidden);
 
             int hpad = w <= 430 ? 12 : 16;
             int bpad = w < 720 ? 184 : 112;
+            header_overlay.margin_start = hpad;
+            header_overlay.margin_end = hpad;
             Gtk.Widget[] pages = { discover_page, library_page, podcast_page, radio_page, mine_page };
             foreach (var p in pages) {
                 p.margin_start = hpad;
@@ -468,6 +495,32 @@ namespace Muziko {
             podcast_page.set_column_count (cols);
             radio_page.set_column_count (cols);
             mine_page.set_column_count (cols);
+            sync_np_embed ();
+        }
+
+        private void sync_np_embed () {
+            bool open = now_playing_sheet.is_open ();
+            lbl_brand_title.visible = !open || last_layout_width >= 580;
+            lbl_slogan.visible = !open && last_layout_width >= 800;
+            dock.set_overlay_mode (open, now_playing_sheet.active_pane, now_playing_sheet.layout_cols);
+            dl_bar.margin_top = open ? 54 : 10;
+            var seg = now_playing_sheet.segment_widget ();
+            if (open) {
+                if (seg.get_parent () != header_seg_slot) {
+                    var p = seg.get_parent ();
+                    if (p is Gtk.CenterBox) ((Gtk.CenterBox) p).center_widget = null;
+                    else if (p is Gtk.Box) ((Gtk.Box) p).remove (seg);
+                    header_seg_slot.append (seg);
+                }
+                header_seg_slot.visible = true;
+                now_playing_sheet.set_embedded (true, last_layout_width < 720 ? 184 : 108);
+                int w = get_width (); if (w <= 0) w = default_width;
+                int h = get_height (); if (h <= 0) h = default_height;
+                now_playing_sheet.set_layout_width (w, h);
+            } else {
+                header_seg_slot.visible = false;
+                now_playing_sheet.set_embedded (false, 0);
+            }
         }
 
         private void refresh_vip_count () {
@@ -628,6 +681,10 @@ namespace Muziko {
 
         private void switch_tab (string tab_id) {
             bool same_tab = active_tab == tab_id;
+            if (now_playing_sheet.is_open ()) {
+                now_playing_sheet.close_sheet ();
+                if (same_tab) return;
+            }
             if (same_tab) {
                 var sw = page_stack.get_visible_child () as Gtk.ScrolledWindow;
                 if (sw != null && sw.vadjustment != null && sw.vadjustment.value > 4.0) sw.vadjustment.value = 0.0;
@@ -638,14 +695,6 @@ namespace Muziko {
             controller.user_store.active_tab = tab_id;
             controller.user_store.save ();
             page_stack.visible_child_name = tab_id;
-            var sw = page_stack.get_visible_child () as Gtk.ScrolledWindow;
-            var vp = sw != null ? sw.child as Gtk.Viewport : null;
-            var page_box = (vp != null ? vp.child : (sw != null ? sw.child : null)) as Gtk.Box;
-            if (page_box != null && header_box.parent != page_box) {
-                var prev_parent = header_box.parent as Gtk.Box;
-                if (prev_parent != null) prev_parent.remove (header_box);
-                page_box.prepend (header_box);
-            }
             dock.set_active_tab (tab_id);
 
             if (tab_id == "online") discover_page.ensure_loaded ();
@@ -738,111 +787,115 @@ namespace Muziko {
             Gtk.Box box;
             var pop = TrackRow.make_popover (anchor, out box);
             bool has_top = false;
-            var m_mode = mine_page.current_mode ();
-            var playable = new GenericArray<TrackItem> ();
-            GenericArray<TrackItem>? src_list = null;
-            if (active_tab == "online") src_list = discover_page.get_current_tracks ();
-            else if (active_tab == "library") src_list = library_page.current_tracks ();
-            else if (active_tab == "mine" && (m_mode == "fav" || m_mode == "hist" || (m_mode == "podcast" && controller.user_store.podcast_subs.length == 0))) src_list = mine_page.current_tracks ();
-            if (src_list != null) {
-                for (int i = 0; i < src_list.length; i++) {
-                    var t = src_list[i];
-                    if (t.kind != "playlist" && t.kind != "podcast_feed" && t.kind != "radio") playable.add (t);
+            if (now_playing_sheet.is_open ()) {
+                has_top = now_playing_sheet.populate_queue_menu (box, pop);
+            } else {
+                var m_mode = mine_page.current_mode ();
+                var playable = new GenericArray<TrackItem> ();
+                GenericArray<TrackItem>? src_list = null;
+                if (active_tab == "online") src_list = discover_page.get_current_tracks ();
+                else if (active_tab == "library") src_list = library_page.current_tracks ();
+                else if (active_tab == "mine" && (m_mode == "fav" || m_mode == "hist" || (m_mode == "podcast" && controller.user_store.podcast_subs.length == 0))) src_list = mine_page.current_tracks ();
+                if (src_list != null) {
+                    for (int i = 0; i < src_list.length; i++) {
+                        var t = src_list[i];
+                        if (t.kind != "playlist" && t.kind != "podcast_feed" && t.kind != "radio") playable.add (t);
+                    }
                 }
-            }
-            bool is_cloud = active_tab == "mine" && m_mode.has_prefix ("cloud:");
-            var cur_dir = library_page.current_dir; if (cur_dir.length == 0) cur_dir = "*";
-            bool has_all_lib = active_tab == "library" && cur_dir == "*" && library_page.total_tracks > 0;
-            int shuf_count = active_tab == "podcast" ? podcast_page.feed_count : (active_tab == "radio" ? (int) radio_page.current_tracks ().length : 0);
-            if (playable.length > 0 || has_all_lib) {
-                var bp = TrackRow.make_menu_btn (tr ("播放全部", "Play"), false, "mz-playlist-play-symbolic");
-                bp.clicked.connect (() => {
-                    pop.popdown ();
-                    if (playable.length == 0 && has_all_lib) {
-                        controller.open_playlist_async ("_libdir", "*", false, 500);
-                    } else if (active_tab == "mine" && m_mode == "hist") {
-                        var list = new GenericArray<TrackItem> ();
-                        if (playable[0].kind == "podcast") list.add (playable[0]);
-                        else for (int i = 0; i < playable.length; i++) if (playable[i].kind != "podcast") list.add (playable[i]);
-                        if (list.length > 0) controller.play_list (list, 0);
-                    } else controller.play_list (playable, 0);
-                });
-                box.append (bp); has_top = true;
-            } else if (shuf_count > 1) {
-                var bs = TrackRow.make_menu_btn (tr ("随机播放", "Shuffle"), false, "mz-shuffle-symbolic");
-                bs.clicked.connect (() => {
-                    pop.popdown ();
-                    if (active_tab == "podcast") podcast_page.play_random ();
-                    else { var rs = radio_page.current_tracks (); if (rs.length > 0) { var list = new GenericArray<TrackItem> (); list.add (rs[Random.int_range (0, (int) rs.length)]); controller.play_list (list, 0); } }
-                });
-                box.append (bs); has_top = true;
-            }
-            if (controller.library_enabled) {
-                if (active_tab == "online" && discover_page.has_downloadable ()) {
-                    var bd = TrackRow.make_menu_btn (tr ("下载全部", "Download"), false, "mz-download-symbolic");
-                    bd.clicked.connect (() => { pop.popdown (); var bn = discover_page.current_board_name (); start_batch_download (discover_page.get_current_tracks (), bn.length > 0 ? tr ("榜单/", "Charts/") + bn : ""); });
-                    box.append (bd); has_top = true;
-                } else if (active_tab == "mine" && mine_page.supports_download () && mine_page.has_downloadable ()) {
-                    var bd = TrackRow.make_menu_btn (tr ("下载全部", "Download"), false, "mz-download-symbolic");
-                    bd.clicked.connect (() => { pop.popdown (); start_batch_download (mine_page.current_tracks (), mine_page.is_fav_mode () ? tr ("歌单/音乐收藏", "Playlists/Favorites") : ""); });
-                    box.append (bd); has_top = true;
-                }
-            }
-            if (active_tab != "mine" || is_cloud) {
-                var br = TrackRow.make_menu_btn (tr ("刷新列表", "Refresh"), false, "mz-repeat-symbolic");
-                br.clicked.connect (() => { pop.popdown (); refresh_current_tab (); });
-                box.append (br); has_top = true;
-            }
-            if (active_tab == "library" && !summary.is_remote () && summary.root_dir.length > 0) {
-                var bo = TrackRow.make_menu_btn (tr ("打开目录", "Open Folder"), false, "mz-folder-symbolic");
-                bo.clicked.connect (() => {
-                    pop.popdown ();
-                    var cur = library_page.current_dir;
-                    var target = (cur.length == 0 || cur == ".") ? summary.root_dir : Path.build_filename (summary.root_dir, cur);
-                    try { AppInfo.launch_default_for_uri (File.new_for_path (target).get_uri (), null); } catch (Error e) {}
-                });
-                box.append (bo); has_top = true;
-            } else if (active_tab == "mine" && m_mode == "localpls") {
-                var bn = TrackRow.make_menu_btn (tr ("新建歌单", "New Playlist"), false, "mz-playlist-add-symbolic");
-                bn.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_local_playlists ()); });
-                box.append (bn); has_top = true;
-            }
-            if (active_tab == "library" || active_tab == "mine") {
-                var s = controller.user_store.sort;
-                var bsort = TrackRow.make_menu_btn (UserStore.sort_label (s), false, "mz-sort-symbolic");
-                bsort.clicked.connect (() => {
-                    pop.popdown ();
-                    controller.user_store.sort = UserStore.next_sort (s);
-                    controller.active_playlist_key = "";
-                    controller.user_store.save ();
-                    library_page.apply_sort ();
-                    if (active_tab == "mine") mine_page.refresh ();
-                });
-                box.append (bsort); has_top = true;
-            }
-            if (active_tab == "mine" && m_mode == "hist" && controller.user_store.history.length > 0) {
-                if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var bc = TrackRow.make_menu_btn (tr ("清空历史", "Clear History"), true, "mz-trash-symbolic");
-                bc.clicked.connect (() => {
-                    pop.popdown ();
-                    PlaylistDialog.show_confirm (this, tr ("清空最近播放", "Clear Recent History"), tr ("确定清空最近播放记录？此操作不可撤销。", "Clear all recent playback history? This cannot be undone."), tr ("清空", "Clear"), () => {
-                        controller.user_store.clear_history (); mine_page.refresh (); show_toast (tr ("已清空最近播放", "Recent history cleared"), false);
+                bool is_cloud = active_tab == "mine" && m_mode.has_prefix ("cloud:");
+                var cur_dir = library_page.current_dir; if (cur_dir.length == 0) cur_dir = "*";
+                bool has_all_lib = active_tab == "library" && cur_dir == "*" && library_page.total_tracks > 0;
+                int shuf_count = active_tab == "podcast" ? podcast_page.feed_count : (active_tab == "radio" ? (int) radio_page.current_tracks ().length : 0);
+                if (playable.length > 0 || has_all_lib) {
+                    var bp = TrackRow.make_menu_btn (tr ("播放全部", "Play"), false, "mz-playlist-play-symbolic");
+                    bp.clicked.connect (() => {
+                        pop.popdown ();
+                        if (playable.length == 0 && has_all_lib) {
+                            controller.open_playlist_async ("_libdir", "*", false, 500);
+                        } else if (active_tab == "mine" && m_mode == "hist") {
+                            var list = new GenericArray<TrackItem> ();
+                            if (playable[0].kind == "podcast") list.add (playable[0]);
+                            else for (int i = 0; i < playable.length; i++) if (playable[i].kind != "podcast") list.add (playable[i]);
+                            if (list.length > 0) controller.play_list (list, 0);
+                        } else controller.play_list (playable, 0);
                     });
-                });
-                box.append (bc); has_top = true;
-            }
-            bool can_push_lib = active_tab == "library" && (playable.length > 0 || has_all_lib) && !is_podcast_dir (cur_dir);
-            bool can_push_fav = false;
-            if (active_tab == "mine" && m_mode == "fav") {
-                var favs = controller.user_store.favorites;
-                for (int i = 0; i < favs.length; i++) if (favs[i].kind != "radio" && favs[i].kind != "podcast") { can_push_fav = true; break; }
-            }
-            if (can_push_lib || can_push_fav) {
-                if (append_push_menu_items (box, pop, can_push_lib ? "" : tr ("音乐收藏", "Favorites"), can_push_lib ? null : controller.user_store.favorites, can_push_lib ? cur_dir : "", "", "", has_top)) {
-                    has_top = true;
+                    box.append (bp); has_top = true;
+                } else if (shuf_count > 1) {
+                    var bs = TrackRow.make_menu_btn (tr ("随机播放", "Shuffle"), false, "mz-shuffle-symbolic");
+                    bs.clicked.connect (() => {
+                        pop.popdown ();
+                        if (active_tab == "podcast") podcast_page.play_random ();
+                        else { var rs = radio_page.current_tracks (); if (rs.length > 0) { var list = new GenericArray<TrackItem> (); list.add (rs[Random.int_range (0, (int) rs.length)]); controller.play_list (list, 0); } }
+                    });
+                    box.append (bs); has_top = true;
+                }
+                if (controller.library_enabled) {
+                    if (active_tab == "online" && discover_page.has_downloadable ()) {
+                        var bd = TrackRow.make_menu_btn (tr ("下载全部", "Download"), false, "mz-download-symbolic");
+                        bd.clicked.connect (() => { pop.popdown (); var bn = discover_page.current_board_name (); start_batch_download (discover_page.get_current_tracks (), bn.length > 0 ? tr ("榜单/", "Charts/") + bn : ""); });
+                        box.append (bd); has_top = true;
+                    } else if (active_tab == "mine" && mine_page.supports_download () && mine_page.has_downloadable ()) {
+                        var bd = TrackRow.make_menu_btn (tr ("下载全部", "Download"), false, "mz-download-symbolic");
+                        bd.clicked.connect (() => { pop.popdown (); start_batch_download (mine_page.current_tracks (), mine_page.is_fav_mode () ? tr ("歌单/音乐收藏", "Playlists/Favorites") : ""); });
+                        box.append (bd); has_top = true;
+                    }
+                }
+                if (active_tab != "mine" || is_cloud) {
+                    var br = TrackRow.make_menu_btn (tr ("刷新列表", "Refresh"), false, "mz-repeat-symbolic");
+                    br.clicked.connect (() => { pop.popdown (); refresh_current_tab (); });
+                    box.append (br); has_top = true;
+                }
+                if (active_tab == "library" && !summary.is_remote () && summary.root_dir.length > 0) {
+                    var bo = TrackRow.make_menu_btn (tr ("打开目录", "Open Folder"), false, "mz-folder-symbolic");
+                    bo.clicked.connect (() => {
+                        pop.popdown ();
+                        var cur = library_page.current_dir;
+                        var target = (cur.length == 0 || cur == ".") ? summary.root_dir : Path.build_filename (summary.root_dir, cur);
+                        try { AppInfo.launch_default_for_uri (File.new_for_path (target).get_uri (), null); } catch (Error e) {}
+                    });
+                    box.append (bo); has_top = true;
+                } else if (active_tab == "mine" && m_mode == "localpls") {
+                    var bn = TrackRow.make_menu_btn (tr ("新建歌单", "New Playlist"), false, "mz-playlist-add-symbolic");
+                    bn.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_local_playlists ()); });
+                    box.append (bn); has_top = true;
+                }
+                if (active_tab == "library" || active_tab == "mine") {
+                    var s = controller.user_store.sort;
+                    var bsort = TrackRow.make_menu_btn (UserStore.sort_label (s), false, "mz-sort-symbolic");
+                    bsort.clicked.connect (() => {
+                        pop.popdown ();
+                        controller.user_store.sort = UserStore.next_sort (s);
+                        controller.active_playlist_key = "";
+                        controller.user_store.save ();
+                        library_page.apply_sort ();
+                        if (active_tab == "mine") mine_page.refresh ();
+                    });
+                    box.append (bsort); has_top = true;
+                }
+                if (active_tab == "mine" && m_mode == "hist" && controller.user_store.history.length > 0) {
+                    if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+                    var bc = TrackRow.make_menu_btn (tr ("清空历史", "Clear History"), true, "mz-trash-symbolic");
+                    bc.clicked.connect (() => {
+                        pop.popdown ();
+                        PlaylistDialog.show_confirm (this, tr ("清空最近播放", "Clear Recent History"), tr ("确定清空最近播放记录？此操作不可撤销。", "Clear all recent playback history? This cannot be undone."), tr ("清空", "Clear"), () => {
+                            controller.user_store.clear_history (); mine_page.refresh (); show_toast (tr ("已清空最近播放", "Recent history cleared"), false);
+                        });
+                    });
+                    box.append (bc); has_top = true;
+                }
+                bool can_push_lib = active_tab == "library" && (playable.length > 0 || has_all_lib) && !is_podcast_dir (cur_dir);
+                bool can_push_fav = false;
+                if (active_tab == "mine" && m_mode == "fav") {
+                    var favs = controller.user_store.favorites;
+                    for (int i = 0; i < favs.length; i++) if (favs[i].kind != "radio" && favs[i].kind != "podcast") { can_push_fav = true; break; }
+                }
+                if (can_push_lib || can_push_fav) {
+                    if (append_push_menu_items (box, pop, can_push_lib ? "" : tr ("音乐收藏", "Favorites"), can_push_lib ? null : controller.user_store.favorites, can_push_lib ? cur_dir : "", "", "", has_top)) {
+                        has_top = true;
+                    }
                 }
             }
-            box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
+            if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
             if (!summary.read_only) {
                 var bs = TrackRow.make_menu_btn (tr ("动态音源", "Sources"), false, "mz-sliders-symbolic");
                 bs.clicked.connect (() => { pop.popdown (); open_sources_dialog (false); });
@@ -1044,11 +1097,11 @@ namespace Muziko {
             });
         }
 
-        private void open_now_playing_dialog (bool show_queue, bool show_lyrics = false) {
+        private void open_now_playing_dialog (string target_pane = "cover") {
             int w = get_width (); if (w <= 0) w = default_width;
             int h = get_height (); if (h <= 0) h = default_height;
             now_playing_sheet.set_layout_width (w, h);
-            now_playing_sheet.open_sheet (show_queue, show_lyrics);
+            now_playing_sheet.open_sheet (target_pane);
         }
 
         private void open_member_dialog (Gtk.Window? host = null) {
@@ -1117,9 +1170,10 @@ namespace Muziko {
             return idx < 0 ? "_tab" : id.substring (0, idx);
         }
 
-        private void render_sources_rows (Gtk.Box rows_box, Gtk.ScrolledWindow rows_sc, Gtk.Widget tv_wrap, Gtk.Button btn_sw, bool edit_mode, SourceOpFunc on_op) {
+        private void render_sources_rows (Gtk.Box rows_box, Gtk.ScrolledWindow rows_sc, Gtk.Widget tv_wrap, Gtk.Button btn_tab_sw, Gtk.Button btn_tab_ed, bool edit_mode, SourceOpFunc on_op) {
             rows_sc.visible = !edit_mode; tv_wrap.visible = edit_mode;
-            btn_sw.label = edit_mode ? tr ("开关", "Switches") : tr ("编辑", "Edit");
+            if (edit_mode) { btn_tab_ed.add_css_class ("active"); btn_tab_sw.remove_css_class ("active"); }
+            else { btn_tab_sw.add_css_class ("active"); btn_tab_ed.remove_css_class ("active"); }
             if (cur_sources == null || edit_mode) return;
             double prev_v = rows_sc.vadjustment.value;
             TrackRow.clear_box (rows_box);
@@ -1179,9 +1233,19 @@ namespace Muziko {
             bool dlg_alive = true;
             var parent_win = host ?? this;
             var win = new Gtk.Window () { transient_for = parent_win, modal = true, title = tr ("动态音源", "Sources") };
-            prepare_modal_window (win, parent_win, 580, 560);
+            prepare_modal_window (win, parent_win, 500, 560);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            win.set_titlebar (new ModalHeader (tr ("动态音源", "Sources")));
+            var hdr = new ModalHeader (tr ("动态音源", "Sources"));
+            var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2) { halign = Gtk.Align.CENTER };
+            seg.add_css_class ("mz-modal-seg");
+            var btn_tab_sw = new Gtk.Button.with_label (tr ("开关", "Switches")) { sensitive = false };
+            btn_tab_sw.add_css_class ("mz-chip");
+            var btn_tab_ed = new Gtk.Button.with_label (tr ("编辑", "Edit")) { sensitive = false };
+            btn_tab_ed.add_css_class ("mz-chip");
+            if (edit_mode) btn_tab_ed.add_css_class ("active"); else btn_tab_sw.add_css_class ("active");
+            seg.append (btn_tab_sw); seg.append (btn_tab_ed);
+            hdr.set_center_widget (seg);
+            win.set_titlebar (hdr);
             win.close_request.connect (() => saving);
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { vexpand = true, margin_top = 6, margin_bottom = 16, margin_start = 20, margin_end = 20 };
             var rows_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) { margin_end = 8 };
@@ -1204,9 +1268,8 @@ namespace Muziko {
             var btn_cp = new Gtk.Button.with_label (tr ("天书", "Tianshu")) { sensitive = false }; btn_cp.add_css_class ("mz-btn-soft");
             var btn_reset = new Gtk.Button.with_label (tr ("默认", "Default")) { sensitive = false }; btn_reset.add_css_class ("mz-btn-soft");
             var sp = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { hexpand = true };
-            var btn_sw = new Gtk.Button.with_label (edit_mode ? tr ("开关", "Switches") : tr ("编辑", "Edit")) { sensitive = false }; btn_sw.add_css_class ("mz-btn-soft");
             var btn_save = new Gtk.Button.with_label (tr ("保存", "Save")) { sensitive = false }; btn_save.add_css_class ("mz-btn-primary");
-            bar.append (btn_cp); bar.append (btn_reset); bar.append (sp); bar.append (btn_sw); bar.append (btn_save);
+            bar.append (btn_cp); bar.append (btn_reset); bar.append (sp); bar.append (btn_save);
             root.append (rows_sc); root.append (tv_ov); root.append (bar);
             outer.append (root);
             ModalActionCallback? sync_actions = null;
@@ -1229,7 +1292,8 @@ namespace Muziko {
                 bool ready = !loading && !busy && !saving && cur_sources != null;
                 btn_cp.sensitive = ready;
                 btn_reset.sensitive = ready;
-                btn_sw.sensitive = ready;
+                btn_tab_sw.sensitive = ready;
+                btn_tab_ed.sensitive = ready;
                 btn_save.sensitive = ready;
                 rows_box.sensitive = ready;
                 tv.sensitive = ready;
@@ -1249,7 +1313,7 @@ namespace Muziko {
                             cur_sources = res;
                             tv.buffer.text = res.json;
                             if (sync_actions != null) sync_actions ();
-                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, edit_mode, run_op);
                             return Source.REMOVE;
                         });
                     } catch (Error e) {
@@ -1258,7 +1322,7 @@ namespace Muziko {
                             busy = false;
                             if (!dlg_alive || !alive) return Source.REMOVE;
                             if (sync_actions != null) sync_actions ();
-                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, edit_mode, run_op);
                             controller.toast_requested (err.length > 0 ? err : tr ("操作失败", "Operation failed"), true);
                             return Source.REMOVE;
                         });
@@ -1280,7 +1344,7 @@ namespace Muziko {
                             tv.buffer.text = res.json;
                             if (exit_after) edit_mode = false;
                             if (sync_actions != null) sync_actions ();
-                            if (exit_after && run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, false, run_op);
+                            if (exit_after && run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, false, run_op);
                             if (copy_after) {
                                 get_clipboard ().set_text (res.tianshu.length > 0 ? res.tianshu : "{}");
                                 controller.toast_requested (tr ("已复制", "Copied"), false);
@@ -1299,18 +1363,18 @@ namespace Muziko {
                     }
                 });
             };
-            btn_sw.clicked.connect (() => {
-                if (loading || busy || saving || cur_sources == null) return;
-                if (!edit_mode) {
-                    edit_mode = true;
-                    tv.buffer.text = cur_sources.json;
-                    if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, true, run_op);
-                    return;
-                }
+            btn_tab_ed.clicked.connect (() => {
+                if (loading || busy || saving || cur_sources == null || edit_mode) return;
+                edit_mode = true;
+                tv.buffer.text = cur_sources.json;
+                if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, true, run_op);
+            });
+            btn_tab_sw.clicked.connect (() => {
+                if (loading || busy || saving || cur_sources == null || !edit_mode) return;
                 var raw = tv.buffer.text;
                 if (raw == cur_sources.json) {
                     edit_mode = false;
-                    if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, false, run_op);
+                    if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, false, run_op);
                     return;
                 }
                 if (sync_edit != null) sync_edit (raw, true, false);
@@ -1334,7 +1398,7 @@ namespace Muziko {
                             cur_sources = res;
                             tv.buffer.text = res.json;
                             if (sync_actions != null) sync_actions ();
-                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, edit_mode, run_op);
                             return Source.REMOVE;
                         });
                     } catch (Error e) {
@@ -1389,7 +1453,7 @@ namespace Muziko {
                         cur_sources = res;
                         tv.buffer.text = res.json;
                         if (sync_actions != null) sync_actions ();
-                        if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                        if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, edit_mode, run_op);
                         if (edit_mode && tv.buffer.text.length > 0) win.set_focus (btn_save);
                         return Source.REMOVE;
                     });

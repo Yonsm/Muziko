@@ -516,7 +516,15 @@ namespace Muziko {
                 UpdateInfo? res = null; string err = ""; try { res = client.check_update (true); } catch (ServiceError e) { err = e.message; }
                 Idle.add (() => {
                     update_checking = false;
-                    if (res != null) { ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000); cached_update = res; update_state_changed (res); }
+                    if (res != null) {
+                        ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000);
+                        if (res.has_update && res.latest_ver ().length > 0 && UpdateInfo.norm_ver (controller.user_store.ignored_update_version) == res.latest_ver ()) {
+                            controller.user_store.ignored_update_version = "";
+                            controller.user_store.save ();
+                        }
+                        cached_update = res;
+                        update_state_changed (res);
+                    }
                     if (is_closed) return Source.REMOVE;
                     sync_update_button ();
                     if (res == null) controller.toast_requested (err.length > 0 ? err : tr ("检查更新失败", "Failed to check for updates"), true);

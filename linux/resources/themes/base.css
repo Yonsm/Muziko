@@ -6,7 +6,7 @@ window.muziko-window {
 
 .mz-header {
   background-color: transparent;
-  padding: 0;
+  padding: 8px 0 4px 0;
 }
 
 .mz-brand-btn {
@@ -22,6 +22,15 @@ window.muziko-window {
 
 .mz-brand-btn:hover {
   background-color: @mz_card_hover;
+}
+
+.mz-now-btn {
+  padding: 2px 6px 2px 2px;
+}
+
+.mz-now-btn.active,
+.mz-now-btn.active:hover {
+  background-color: @mz_tab_lens;
 }
 
 .mz-brand-mark {
@@ -156,11 +165,55 @@ window.mz-modal-window .mz-card {
   box-shadow: 0 1px 4px @mz_shadow;
 }
 
+.mz-modal-seg.mz-seg-locked .mz-chip.active {
+  background-color: transparent;
+  box-shadow: none;
+  color: @mz_accent;
+  font-weight: 600;
+}
+
 .mz-vip-row {
   background-color: @mz_bg;
   border: 1px solid @mz_line;
   border-radius: 14px;
   padding: 11px 12px;
+}
+
+.mz-vip-bar {
+  background-color: @mz_bg;
+  border: 1px solid @mz_line;
+  border-radius: 14px;
+  min-height: 46px;
+  padding: 6px 10px 6px 12px;
+}
+
+.mz-modal-seg-sm {
+  padding: 2px;
+}
+
+.mz-modal-seg-sm .mz-chip {
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.mz-plat-dot {
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 999px;
+  background-color: alpha(@mz_text, 0.25);
+}
+
+.mz-plat-dot.valid {
+  background-color: #16a34a;
+}
+
+.mz-plat-dot.untested {
+  background-color: #2563eb;
+}
+
+.mz-plat-dot.invalid {
+  background-color: @mz_danger;
 }
 
 .mz-cookie-box {
@@ -588,8 +641,20 @@ scrollbar slider:hover {
 
 .mz-row {
   border-radius: 14px;
-  padding: 8px 12px;
+  padding: 8px 6px 8px 12px;
   background-color: transparent;
+}
+
+.mz-queue-grip {
+  min-width: 22px;
+  opacity: 0.28;
+  transition: opacity 140ms ease;
+}
+
+.mz-row:hover .mz-queue-grip,
+.mz-row.dragging .mz-queue-grip,
+.mz-queue-grip:hover {
+  opacity: 0.92;
 }
 
 .mz-row:hover {
@@ -940,8 +1005,17 @@ scale.mz-scale slider {
   background-color: rgba(0, 0, 0, 0.44);
 }
 
+.mz-backdrop.mz-embedded {
+  background-color: transparent;
+}
+
 .mz-sheet {
   background-image: linear-gradient(180deg, @mz_sheet_top, @mz_sheet_bottom);
+}
+
+.mz-sheet.mz-sheet-embedded {
+  background-image: none;
+  background-color: @mz_bg;
 }
 
 .mz-tool-card {
