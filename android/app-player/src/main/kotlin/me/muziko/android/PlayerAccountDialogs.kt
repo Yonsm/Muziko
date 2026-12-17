@@ -242,7 +242,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
         else -> appendAboutInfo(null)
     }
 
-    val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; isFillViewport = true; addView(card) }
+    val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; isFillViewport = true; addView(card) }
     val reuse = dialogRef
     if (reuse != null) {
         val prevScrollY = (reuse.currentContent as? ScrollView)?.scrollY ?: 0
@@ -267,7 +267,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         orientation = LinearLayout.VERTICAL; background = cardBorderBg(th.bg, th.line, dp(16))
         setPadding(dp(6), dp(6), dp(6), dp(6))
     }
-    val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(rowsBox) }
+    val rowsScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; addView(rowsBox) }
     val et = EditText(this).apply {
         hint = tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL")
         typeface = Typeface.MONOSPACE; textSize = 12.5f; setTextColor(th.text); setHintTextColor(th.text3)
@@ -699,7 +699,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         }
         renderReadOnlyRows()
         vipRefreshUi = { if (vipDialog?.isShowing == true) renderReadOnlyRows() }
-        card.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(rowsBox) },
+        card.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(16)); isFocusable = false; addView(rowsBox) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val existing = vipDialog?.takeIf { it.isShowing }
         if (existing != null) {
