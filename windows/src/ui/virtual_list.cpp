@@ -19,6 +19,9 @@ void VirtualList::set_items(std::vector<TrackItem> items, bool reset_scroll) {
     smooth_top_ = false;
   }
   hover_idx_ = -1;
+  hover_action_ = false;
+  drag_from_idx_ = -1;
+  drag_target_idx_ = -1;
   clamp_scroll();
 }
 
@@ -74,7 +77,7 @@ int VirtualList::row_count() const {
 
 int VirtualList::hit_cell(float x, float y, float& cell_r, float* cell_l_out) const {
   int cols = col_count();
-  float inner_l = bounds_.left + 12.0f, inner_r = bounds_.right - 14.0f;
+  float inner_l = bounds_.left + 12.0f, inner_r = bounds_.right - (queue_mode_ ? 16.0f : 14.0f);
   constexpr float kGap = 12.0f;
   float cell_w = (inner_r - inner_l - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
   if (cell_w <= 1.0f || x < inner_l || x > inner_r) return -1;
@@ -224,7 +227,7 @@ bool VirtualList::on_mouse_move(float x, float y) {
     return prev_idx != hover_idx_ || prev_act != hover_action_;
   }
   hover_idx_ = idx;
-  hover_action_ = x >= cell_r - 38.0f && x <= cell_r - 2.0f;
+  hover_action_ = x >= cell_r - 36.0f && x <= cell_r - 2.0f;
   return prev_idx != hover_idx_ || prev_act != hover_action_;
 }
 
@@ -255,11 +258,12 @@ ListHitResult VirtualList::hit_test(float x, float y) const {
   float cell_r = 0.0f, cell_l = 0.0f;
   int idx = hit_cell(x, y, cell_r, &cell_l);
   if (idx < 0) return {};
-  if (queue_mode_ && x >= cell_l + 2.0f && x <= cell_l + 28.0f) return {ListHitAction::DragHandle, idx};
-  float cov_l = queue_mode_ ? (cell_l + 28.0f) : (cell_l + 8.0f);
+  bool has_grip = queue_mode_ && items_.size() > 1;
+  float cov_l = cell_l + 8.0f;
   float cov_sz = queue_mode_ ? 44.0f : 50.0f;
   if (x >= cov_l && x <= cov_l + cov_sz) return {ListHitAction::PlayCover, idx};
-  if (x >= cell_r - 38.0f && x <= cell_r - 2.0f) return {ListHitAction::RowAction, idx};
+  if (x >= cell_r - 36.0f && x <= cell_r - 2.0f) return {ListHitAction::RowAction, idx};
+  if (has_grip && x >= cell_r - 58.0f && x < cell_r - 36.0f) return {ListHitAction::DragHandle, idx};
   return {ListHitAction::PlayRow, idx};
 }
 
@@ -391,7 +395,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   }
 
   int cols = col_count();
-  float inner_l = bounds_.left + 12.0f, inner_r = bounds_.right - 14.0f;
+  float inner_l = bounds_.left + 12.0f, inner_r = bounds_.right - (is_queue_mode ? 16.0f : 14.0f);
   constexpr float kGap = 12.0f;
   float cell_w = (inner_r - inner_l - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
   int first = std::max(0, static_cast<int>(std::floor(scroll_y_ / rh))) * cols;
@@ -400,6 +404,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   float row_r = is_queue_mode ? 14.0f : 16.0f;
   float cov_sz = is_queue_mode ? 44.0f : 50.0f;
   float cov_r = is_queue_mode ? 11.0f : 13.0f;
+  bool has_grip = is_queue_mode && items_.size() > 1;
 
   for (int i = first; i <= last; ++i) {
     const auto& t = items_[static_cast<size_t>(i)];
@@ -425,17 +430,9 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       dc->FillRoundedRectangle(D2D1::RoundedRect(row_rc, row_r, row_r), brush);
     }
 
-    if (is_queue_mode) {
-      D2D1_RECT_F grip_rc = D2D1::RectF(row_rc.left + 4.0f, y0 + (rh - 36.0f) * 0.5f, row_rc.left + 26.0f, y0 + (rh + 36.0f) * 0.5f);
-      D2D1_COLOR_F gc = is_dragged ? theme.accent : theme.text_secondary;
-      if (!is_dragged) gc.a *= is_hover ? 0.85f : 0.36f;
-      brush->SetColor(gc);
-      icons_.draw(dc, brush, grip_rc, IconKind::Menu, 13.0f, 1.55f);
-    }
-
     // 封面占位或位图（合集行顶部叠层卡边：不透明预混色 + 行底色镂空缝隙，零重叠色阶）
     bool is_coll = (t.kind == "podcast_feed" || t.kind == "playlist");
-    float cov_off = is_queue_mode ? 28.0f : 8.0f;
+    float cov_off = 8.0f;
     float cov_y = y0 + (rh - cov_sz) * 0.5f;
     D2D1_RECT_F cover_rc = D2D1::RectF(row_rc.left + cov_off, cov_y,
                                        row_rc.left + cov_off + cov_sz, cov_y + cov_sz);
@@ -522,9 +519,9 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       if (!t.vip_tag.empty()) tc.vip = utf8_to_wide(t.vip_tag);
       tc.ready = true;
     }
-    // 来源徽标与 VIP 标签从右向左紧贴操作按钮排布，消除按钮精简后的残留空隙
+    // 来源徽标与 VIP 标签从右向左紧贴操作区排布（队列模式右侧预留 ≡ 排序手柄槽位）
     float mid_y = y0 + rh * 0.5f;
-    float right_x = cell_r - 40.0f;
+    float right_x = has_grip ? (cell_r - 60.0f) : (cell_r - 38.0f);
     if (show_badge) {
       if (tc.badge.empty()) tc.badge = utf8_to_wide(t.source_badge());
       if (!tc.badge.empty()) {
@@ -613,20 +610,24 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                    D2D1::RectF(text_left, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
     }
 
-    D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 38.0f, mid_y - 18.0f,
-                                   cell_r - 2.0f, mid_y + 18.0f);
+    if (has_grip) {
+      D2D1_RECT_F grip_rc = D2D1::RectF(cell_r - 58.0f, y0 + (rh - 36.0f) * 0.5f, cell_r - 36.0f, y0 + (rh + 36.0f) * 0.5f);
+      D2D1_COLOR_F gc = is_dragged ? theme.accent : theme.text_secondary;
+      if (!is_dragged) gc.a *= is_hover ? 0.95f : 0.28f;
+      brush->SetColor(gc);
+      icons_.draw(dc, brush, grip_rc, IconKind::Menu, 13.0f, 1.55f);
+    }
+    D2D1_RECT_F q_rc = D2D1::RectF(cell_r - 36.0f, mid_y - 17.0f,
+                                   cell_r - 2.0f, mid_y + 17.0f);
     float mx = (q_rc.left + q_rc.right) * 0.5f, my = (q_rc.top + q_rc.bottom) * 0.5f;
     if (is_hover && hover_action_) {
       brush->SetColor(theme.border);
-      dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx, my), 18.0f, 18.0f), brush);
+      dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx, my), 17.0f, 17.0f), brush);
     }
     D2D1_COLOR_F act_col = (is_hover && hover_action_) ? theme.text_primary : theme.text_secondary;
     if (!is_hover) act_col.a *= 0.45f;
     brush->SetColor(act_col);
-    if (is_queue_mode) icons_.draw(dc, brush, q_rc, IconKind::MinusCircle, 15.5f, 1.75f);
-    else {
-      for (float dx : {-5.0f, 0.0f, 5.0f}) dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx + dx, my), 1.5f, 1.5f), brush);
-    }
+    for (float dx : {-5.0f, 0.0f, 5.0f}) dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx + dx, my), 1.5f, 1.5f), brush);
   }
 
   if (is_queue_mode && drag_from_idx_ >= 0 && drag_target_idx_ >= 0) {
