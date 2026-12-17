@@ -889,10 +889,32 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { if (meta.supportsQr) rightMargin = dp(6) })
         }
         if (meta.supportsQr) {
-            statusActions.addView(makeMiniPill(if (mode == "qr") tr("凭据", "Cookie") else tr("扫码", "Scan")) {
-                mode = if (mode == "qr") "manual" else "qr"
-                renderAll()
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
+            val modeSeg = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundRect(th.line, dp(999))
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+            }
+            for ((mKey, mLbl) in listOf("qr" to tr("扫码", "Scan"), "manual" to tr("凭据", "Cookie"))) {
+                val active = (mode == mKey)
+                val segBtn = TextView(this).apply {
+                    text = mLbl; textSize = 12f
+                    typeface = if (active) Typeface.DEFAULT_BOLD else MUZIKO_MEDIUM_TYPEFACE
+                    setTextColor(if (active) th.card else th.text2)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), 0, dp(10), 0)
+                    background = if (active) focusableBg(th.text, dp(999), th.accent) else focusableBg(Color.TRANSPARENT, dp(999), th.accent)
+                    isClickable = true; isFocusable = true
+                    setOnClickListener {
+                        if (mode != mKey) {
+                            mode = mKey
+                            renderAll()
+                        }
+                    }
+                }
+                modeSeg.addView(segBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)))
+            }
+            statusActions.addView(modeSeg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
         }
     }
 
