@@ -783,7 +783,7 @@ public struct NowPlayingSheetView: View {
                                     queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
                                 }
                             }
-                            .padding(.horizontal, 6)
+                            .padding(.leading, 6).padding(.trailing, 10)
                             .frame(minHeight: inColumn ? max(0, listGeo.size.height - 28) : nil, alignment: .center)
                             .padding(.vertical, 14)
                         }
@@ -791,7 +791,10 @@ public struct NowPlayingSheetView: View {
                         .verticalEdgeFade(top: 20, bottom: 20)
                     }
                     .onDisappear { resetQueueDrag() }
-                    .onValueChange(of: player.queue.count) { _ in if draggingQueueIndex != nil { resetQueueDrag() } }
+                    .onValueChange(of: visibleIndices.count) { _ in
+                        if draggingQueueIndex != nil { resetQueueDrag() }
+                        else if let h = hoveredQueueIndex, h >= player.queue.count { hoveredQueueIndex = nil }
+                    }
                 }
             }
             #if os(macOS)
@@ -895,7 +898,9 @@ public struct NowPlayingSheetView: View {
                 }
             }
 
-        let rowContent = MuzikoTrackRowCore(
+        let btnSize: CGFloat = inColumn ? 28 : 30
+        let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let trackCard = MuzikoTrackRowCore(
             pal: pal, track: item, coverSide: coverSide,
             isActive: active, isHovered: isHovered, isPlaying: player.isPlayingOrLoading,
             spacing: inColumn ? 8 : 11, hPad: inColumn ? 8 : 12, vPad: 9,
@@ -906,13 +911,6 @@ public struct NowPlayingSheetView: View {
                 if active { player.togglePlayPause() } else { player.playIndex(idx) }
             }
         ) {
-            MuzikoSymbolView("line.3.horizontal", size: 15)
-                .foregroundStyle(isHovered ? pal.text2 : pal.text3)
-                .frame(width: 20, height: 34)
-                .contentShape(Rectangle())
-                .help(tr("拖拽排序", "Drag to reorder"))
-                .highPriorityGesture(dragGesture)
-        } coverBackdrop: {
             EmptyView()
         } subtitle: {
             Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
@@ -920,42 +918,30 @@ public struct NowPlayingSheetView: View {
                 .foregroundStyle(pal.text2)
                 .lineLimit(1)
         } trailing: {
-            HStack(spacing: 2) {
-                #if os(macOS)
-                if isHovered {
-                    MuzikoIconBtn("minus.circle", pal: pal, size: 36, iconSize: 18, tint: pal.text3) {
-                        state.removeTrackFromQueue(at: idx)
-                    }
-                    .help(tr("移出队列", "Remove from queue"))
+            HStack(spacing: 0) {
+                if visibleIndices.count > 1 {
+                    MuzikoIconBtn("line.3.horizontal", pal: pal, size: btnSize, iconSize: 15, weight: .medium, tint: pal.text3, action: {})
+                        .help(tr("拖拽排序", "Drag to reorder"))
+                        .highPriorityGesture(dragGesture)
+                        #if os(macOS)
+                        .opacity(isHovered || isDragging ? 1 : 0)
+                        .allowsHitTesting(isHovered || isDragging)
+                        #else
+                        .opacity(0.72)
+                        #endif
                 }
-                #else
-                MuzikoIconBtn("minus.circle", pal: pal, size: 36, iconSize: 18, tint: pal.text3) {
-                    muzikoHaptic(.light)
-                    state.removeTrackFromQueue(at: idx)
-                }
-                .opacity(0.72)
-                #endif
-                MuzikoRowMoreButton(pal: pal, rowHovered: isHovered, items: menuItems)
+                MuzikoRowMoreButton(pal: pal, size: btnSize, rowHovered: isHovered, items: menuItems)
             }
         }
 
-        rowContent
-            .background(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear))
-            )
+        trackCard
+            .background(cardShape.fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear)))
             .opacity(isDragging ? 0.28 : 1.0)
             .overlay {
                 if isDragging {
-                    rowContent
-                        .background(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(pal.card)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .stroke(pal.lineStrong, lineWidth: 1)
-                        )
+                    trackCard
+                        .background(cardShape.fill(pal.card))
+                        .overlay(cardShape.stroke(pal.lineStrong, lineWidth: 1))
                         .shadow(color: pal.shadowColor, radius: 12, y: 6)
                         .scaleEffect(1.01)
                         .opacity(0.94)
