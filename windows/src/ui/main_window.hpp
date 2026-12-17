@@ -72,7 +72,6 @@ class MainWindow {
     std::wstring label;
     std::wstring badge;
     std::function<void()> on_click;
-    bool show_dot = false;
     IconKind icon = IconKind::Count;
   };
   struct PopupMenuState {
@@ -191,6 +190,7 @@ class MainWindow {
                              const std::vector<TrackItem>& tracks, const std::string& dir,
                              const std::string& from_source = "", const std::string& from_id = "");
   void open_header_menu(POINT pt);
+  void open_sources_dialog(HWND host, bool initial_edit);
   void open_popup_menu(POINT screen_pt, bool align_right, std::vector<PopupMenuItem> items);
   void close_popup_menu();
   bool popup_menu_lbutton_down(float dip_x, float dip_y);

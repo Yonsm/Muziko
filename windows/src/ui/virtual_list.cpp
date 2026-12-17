@@ -623,7 +623,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     D2D1_COLOR_F act_col = (is_hover && hover_action_) ? theme.text_primary : theme.text_secondary;
     if (!is_hover) act_col.a *= 0.45f;
     brush->SetColor(act_col);
-    if (is_queue_mode) icons_.draw(dc, brush, q_rc, IconKind::Close, 14.0f, 1.85f);
+    if (is_queue_mode) icons_.draw(dc, brush, q_rc, IconKind::MinusCircle, 15.5f, 1.75f);
     else {
       for (float dx : {-5.0f, 0.0f, 5.0f}) dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx + dx, my), 1.5f, 1.5f), brush);
     }

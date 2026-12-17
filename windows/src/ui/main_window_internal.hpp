@@ -54,6 +54,7 @@ inline constexpr WORD kCmdNewPlaylist = 5208;
 inline constexpr WORD kCmdClearPersonal = 5213;
 inline constexpr WORD kCmdToggleProxy = 5215;
 inline constexpr WORD kCmdVipDialog = 5230;
+inline constexpr WORD kCmdSourcesDialog = 5231;
 
 inline constexpr WORD kCmdPodCountryBase = 5500;
 inline constexpr WORD kCmdPodBoardBase = 5550;
@@ -284,8 +285,8 @@ inline void open_local_folder(HWND hwnd, const std::string& root_dir, const std:
 template <typename Item>
 inline void menu_add(std::vector<Item>& items, std::wstring label, std::function<void()> fn,
                      bool disabled = false, bool checked = false, bool danger = false,
-                     std::wstring badge = L"", bool dot = false, IconKind icon = IconKind::Count) {
-  items.push_back({false, disabled, checked, danger, std::move(label), std::move(badge), std::move(fn), dot, icon});
+                     std::wstring badge = L"", IconKind icon = IconKind::Count) {
+  items.push_back({false, disabled, checked, danger, std::move(label), std::move(badge), std::move(fn), icon});
 }
 
 template <typename Item>

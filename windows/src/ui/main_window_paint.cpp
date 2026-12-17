@@ -570,17 +570,15 @@ void MainWindow::on_paint() {
     brush->SetColor(theme_.accent);
     dock_.icons().draw(dc, brush, badge_rc, IconKind::Brand, 25.0f);
     draw_txt(dc, brush, title_fmt, {66.0f, 7.0f, brand_rc_.right - 4.0f, 47.0f}, brand_txt, brand_hover_ ? theme_.accent : theme_.text_primary);
-    auto draw_upd_dot = [&](float x, float y) {
-      if (!has_visible_update()) return;
-      brush->SetColor(theme_.bg); dc->FillEllipse(D2D1::Ellipse({x, y}, 4.8f, 4.8f), brush);
-      brush->SetColor(theme_.accent); dc->FillEllipse(D2D1::Ellipse({x, y}, 3.4f, 3.4f), brush);
-    };
-    draw_upd_dot(badge_rc.right - 1.0f, badge_rc.top + 1.0f);
+    if (has_visible_update()) {
+      float dx = badge_rc.right - 1.0f, dy = badge_rc.top + 1.0f;
+      brush->SetColor(theme_.bg); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 4.8f, 4.8f), brush);
+      brush->SetColor(theme_.accent); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 3.4f, 3.4f), brush);
+    }
     if (w >= 800.0f && sub_brand_fmt_)
       draw_txt(dc, brush, sub_brand_fmt_.Get(), {brand_rc_.right + 8.0f, 10.0f, w - 70.0f, 44.0f}, tr(L"独乐乐 · 不如众乐乐", L"One World · One Rhythm"), theme_.text_secondary);
     ov_menu_rc_ = D2D1::RectF(w - 54.0f, 9.0f, w - 18.0f, 45.0f);
     draw_top_circle_btn(ov_menu_rc_, IconKind::Menu, 18.0f, ov_top_hover_ == 4);
-    draw_upd_dot(ov_menu_rc_.right - 5.0f, ov_menu_rc_.top + 5.0f);
   } else {
     {
       size_t qn = user_store_.queue.size();
@@ -1604,7 +1602,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   POINT pt{}; GetCursorPos(&pt);
   std::vector<PopupMenuItem> items;
   auto add = [&](std::wstring lbl, std::function<void()> fn, IconKind icon = IconKind::Count, bool danger = false) {
-    menu_add(items, std::move(lbl), std::move(fn), false, false, danger, L"", false, icon);
+    menu_add(items, std::move(lbl), std::move(fn), false, false, danger, L"", icon);
   };
 
   if (t.kind == "podcast_feed") {
@@ -1731,7 +1729,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
   }
   if (np_queue_visible()) {
     menu_sep(items);
-    add(tr(L"移出队列", L"Remove from Queue"), [this, hit_idx]() { remove_queue_item_at(queue_real_index(hit_idx)); }, IconKind::Trash, true);
+    add(tr(L"移出队列", L"Remove from Queue"), [this, hit_idx]() { remove_queue_item_at(queue_real_index(hit_idx)); }, IconKind::MinusCircle, true);
   } else if (summary_.can_write_library() && t.kind == "library" && !t.local_file().empty()) {
     menu_sep(items);
     add(tr(L"删除曲目", L"Delete Track"), [this, t]() { confirm_delete_local_track(t); }, IconKind::Trash, true);
@@ -1752,7 +1750,7 @@ void MainWindow::open_popup_menu(POINT screen_pt, bool align_right, std::vector<
     float pad_w = any_leading ? 56.0f : 36.0f;
     for (const auto& it : items) {
       if (it.is_separator) continue;
-      float extra = (it.badge.empty() ? 0.0f : (static_cast<float>(it.badge.size()) * 8.0f + 22.0f)) + (it.show_dot ? 14.0f : 0.0f);
+      float extra = it.badge.empty() ? 0.0f : (static_cast<float>(it.badge.size()) * 8.0f + 22.0f);
       max_lbl_w = std::max(max_lbl_w, measure_text_w(dw, menu_fmt_.Get(), it.label, 320.0f, 32.0f, 0.0f) + pad_w + extra);
     }
   }
@@ -1841,11 +1839,6 @@ void MainWindow::paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* 
           D2D1_RECT_F brc{row_rc.right - 8.0f - bw, row_rc.top + 6.0f, row_rc.right - 8.0f, row_rc.bottom - 6.0f};
           draw_pill(dc, brush, np_tag_fmt_.Get(), brc, 5.0f, it.badge, theme_.surface_hover, theme_.text_secondary);
           text_r = brc.left - 6.0f;
-        }
-        if (it.show_dot) {
-          brush->SetColor(theme_.accent);
-          dc->FillEllipse(D2D1::Ellipse({text_r - 5.0f, (row_rc.top + row_rc.bottom) * 0.5f}, 3.5f, 3.5f), brush);
-          text_r -= 14.0f;
         }
         draw_txt(dc, brush, menu_fmt_.Get(), {text_l, row_rc.top, std::max(text_l + 10.0f, text_r), row_rc.bottom}, it.label, fg);
       }
