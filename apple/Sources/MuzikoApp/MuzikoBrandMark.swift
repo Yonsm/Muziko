@@ -572,15 +572,16 @@ public struct MuzikoSegmentBar: View {
     private func segmentButton(idx: Int, item: Item, isChip: Bool) -> some View {
         #if os(macOS)
         let isHovered = (isEnabled && !item.isActive && hoveredIdx == idx)
-        #else
-        let isHovered = false
-        #endif
         let fg: Color = isChip
             ? (item.isActive ? pal.chipActiveFg : (isHovered ? pal.text : pal.text2))
             : ((item.isActive || isHovered) ? pal.text : pal.text2)
         let bg: Color = isChip
             ? (item.isActive ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear))
             : (item.isActive ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear))
+        #else
+        let fg: Color = isChip ? (item.isActive ? pal.chipActiveFg : pal.text2) : (item.isActive ? pal.text : pal.text2)
+        let bg: Color = isChip ? (item.isActive ? pal.chipActiveBg : Color.clear) : (item.isActive ? pal.card : Color.clear)
+        #endif
         let fontSize: CGFloat = isChip ? MuzikoBtnSize.sm.fontSize : 13.5
         let hPad: CGFloat = isChip ? 10 : ((item.dot != nil || items.count >= 3) ? 12 : 16)
         let itemH: CGFloat = (isChip ? MuzikoBtnSize.sm.height : muzikoNavSide) - 6
