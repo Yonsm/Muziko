@@ -37,7 +37,8 @@ namespace Muziko {
             }
             notes_lbl.activate_link.connect ((uri) => { open_external_uri (this, uri); return true; }); notes_lbl.add_css_class ("mz-update-notes");
             var notes_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0); notes_card.add_css_class ("mz-card"); notes_card.add_css_class ("mz-update-notes-card");
-            notes_card.append (new Gtk.ScrolledWindow () { hscrollbar_policy = Gtk.PolicyType.NEVER, vscrollbar_policy = Gtk.PolicyType.AUTOMATIC, min_content_height = 140, max_content_height = 280, vexpand = true, child = notes_lbl });
+            int ph = parent.get_height (); if (ph <= 0) ph = parent.default_height;
+            notes_card.append (new Gtk.ScrolledWindow () { hscrollbar_policy = Gtk.PolicyType.NEVER, vscrollbar_policy = Gtk.PolicyType.AUTOMATIC, min_content_height = 140, max_content_height = int.max (140, ph - 220), vexpand = true, child = notes_lbl });
             inner.append (notes_card);
             string release_uri = info.release_url.strip (), dl_uri = info.preferred_url ();
             var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { margin_top = 4 };
