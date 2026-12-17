@@ -133,7 +133,7 @@
     const acc = list.find((a) => a.platform === pf);
     const supportsQr = !!sourceMetaMap[pf]?.supportsQr;
     const mode = preferredMode ? (preferredMode === 'qr' && supportsQr ? 'qr' : 'manual')
-      : (supportsQr && !(acc && acc.loggedIn && acc.tokenState === 'valid') ? 'qr' : 'manual');
+      : (supportsQr && (!acc || !acc.loggedIn || acc.tokenState === 'invalid') ? 'qr' : 'manual');
     vipAuthMode = mode;
     renderVipPlatformSeg();
     if (mode === 'qr') void showQrPanel(pf);
