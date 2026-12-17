@@ -278,11 +278,15 @@
   }
 
   async function logoutVip(platform) {
+    const btn = $('btnAccLogout');
+    if (btn) btn.disabled = true;
     try {
       const d = await rpc('vip_delete', { platform });
       await finishVipChange(d.vips, tr('已退出：', 'Signed out: ') + vipLabel(platform));
     } catch (err) {
       showToast(err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
