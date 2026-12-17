@@ -207,11 +207,15 @@
   }
   const sheetSegEl = $('sheetSeg');
   state.sheetMode = 'cover';
+  let lastDockLayoutKey = '';
   function syncDockTools() {
     const fp = document.querySelector('.float-player');
     const winW = window.innerWidth || 0;
     const isCompact = winW <= 430;
     const playerW = (fp && fp.clientWidth) ? fp.clientWidth : Math.max(0, winW - 32);
+    const key = (isCompact ? '1:' : '0:') + playerW;
+    if (key === lastDockLayoutKey) return;
+    lastDockLayoutKey = key;
     let left = playerW - 410;
     const tools = { fav: false, loop: false, speed: false, sleep: false, volMute: false, volSlider: false };
     const cands = [
