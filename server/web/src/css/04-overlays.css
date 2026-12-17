@@ -103,6 +103,30 @@
     #sheetNP:not(.is-lyric) .np-right, #sheetNP.is-lyric .np-cover { display: none; }
   }
   @media (min-width: 720px) {
+    .sheet-backdrop {
+      top: calc(var(--safe-t) + 58px);
+      bottom: calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 12px);
+      z-index: 25;
+      padding: 8px 16px 0;
+      background: var(--bg);
+    }
+    .sheet {
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: var(--card);
+      box-shadow: var(--shadow-sm);
+      transform: translateY(8px);
+    }
+    .sheet-top { display: none; }
+    .sheet-body { padding: 18px clamp(20px, 3.2vw, 36px); }
+    header .header-inner .sheet-seg {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2;
+    }
+    body.sheet-embedded .brand-sub { display: none; }
+    body.sheet-embedded .tab-btn.active { color: var(--text-2); background: transparent; box-shadow: none; }
     .np-grid {
       grid-template-columns: 340px minmax(0, 1fr);
       column-gap: 40px;

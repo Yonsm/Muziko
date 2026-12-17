@@ -205,9 +205,21 @@
     const activeRow = $('queueBody') && $('queueBody').querySelector('.row.playing');
     if (activeRow) activeRow.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'instant' });
   }
+  const sheetSegEl = document.querySelector('#sheetBackdrop .sheet-seg');
+  const sheetTopEl = document.querySelector('#sheetBackdrop .sheet-top');
+  const headerInnerEl = document.querySelector('header .header-inner');
+  function syncSheetSegMount() {
+    if (!sheetSegEl || !sheetTopEl || !headerInnerEl) return;
+    const embedded = $('sheetBackdrop').classList.contains('open') && isWideSheet();
+    if (embedded) {
+      if (sheetSegEl.parentElement !== headerInnerEl) headerInnerEl.appendChild(sheetSegEl);
+    } else if (sheetSegEl.parentElement !== sheetTopEl) {
+      sheetTopEl.insertBefore(sheetSegEl, $('btnQueueMore') || null);
+    }
+  }
   function openSheet(mode) {
     closeRegionPopover();
-    const isWide = !wideSheetMql || wideSheetMql.matches;
+    const isWide = isWideSheet();
     const isQueue = mode === 'queue';
     const isLyric = mode === 'lyric' && !isWide && supportsLyrics(currentTrack());
     $('sheetTabNP').classList.toggle('active', !isQueue);
@@ -216,7 +228,7 @@
     $('sheetNP').classList.toggle('is-lyric', isLyric);
     $('sheetQueue').style.display = isQueue ? 'flex' : 'none';
     if ($('btnQueueMore')) $('btnQueueMore').style.display = (isQueue && state.queue.length > 0) ? '' : 'none';
-    openOverlay($('sheetBackdrop'), $('btnCloseSheet'));
+    openOverlay($('sheetBackdrop'), isWide ? null : $('btnCloseSheet'));
     if (isQueue) {
       renderQueue();
       requestAnimationFrame(() => locatePlayingInQueue(false));
@@ -229,6 +241,7 @@
   }
   if (wideSheetMql) {
     const onWideSheetChange = () => {
+      syncOverlayLock();
       if ($('sheetBackdrop').classList.contains('open') && $('sheetNP').classList.contains('is-lyric') && wideSheetMql.matches) openSheet('np');
     };
     if (typeof wideSheetMql.addEventListener === 'function') wideSheetMql.addEventListener('change', onWideSheetChange);
@@ -241,11 +254,12 @@
     let y0 = null, dy = 0;
     top.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
     top.addEventListener('touchmove', (e) => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); if (dy > 4) { card.style.transition = 'none'; card.style.transform = 'translateY(' + dy + 'px)'; } }, { passive: true });
-    const end = () => { if (y0 === null) return; const close = dy > 64; y0 = null; dy = 0; card.style.transition = ''; card.style.transform = ''; if (close) closeOverlay(box); };
+    const end = () => { if (y0 === null) return; const close = dy > 64; y0 = null; dy = 0; card.style.transition = ''; card.style.transform = ''; if (close) closeSheet(); };
     top.addEventListener('touchend', end, { passive: true });
     top.addEventListener('touchcancel', end, { passive: true });
   });
   const openNowPlayingFromBar = () => {
+    if ($('sheetBackdrop').classList.contains('open') && !queueVisible()) { closeSheet(); return; }
     const bigImg = $('bigCoverImg');
     const hasCover = !!(bigImg && bigImg.classList.contains('show') && !(bigImg.complete && bigImg.naturalWidth === 0));
     openSheet(hasCover || !supportsLyrics(currentTrack()) ? 'np' : 'lyric');
@@ -256,8 +270,15 @@
     e.preventDefault();
     openNowPlayingFromBar();
   });
-  $('btnLyric').onclick = () => openSheet($('sheetBackdrop').classList.contains('open') && $('sheetNP').classList.contains('is-lyric') ? 'np' : 'lyric');
-  $('btnQueue').onclick = () => openSheet('queue');
+  $('btnLyric').onclick = () => {
+    const open = $('sheetBackdrop').classList.contains('open');
+    if (isWideSheet() && open && !queueVisible()) closeSheet();
+    else openSheet(open && $('sheetNP').classList.contains('is-lyric') ? 'np' : 'lyric');
+  };
+  $('btnQueue').onclick = () => {
+    if ($('sheetBackdrop').classList.contains('open') && queueVisible()) closeSheet();
+    else openSheet('queue');
+  };
   const toggleCurrentFav = () => { const cur = currentTrack(); if (cur) toggleFavorite(cur); };
   $('sheetFav').onclick = toggleCurrentFav;
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
@@ -294,37 +315,44 @@
     renderAllHighlights();
     showToast(sortLabel(mode));
   }
-  if ($('btnQueueMore')) $('btnQueueMore').onclick = (e) => {
-    e.stopPropagation();
-    if (!state.queue.length) return;
+  function buildQueueMenuItems() {
     const items = [], podFeed = queuePodcastFeed();
     if (podFeed) {
       const hasMix = state.podcastUnheardOnly || (state.queue.some((it) => it && it.kind === 'podcast' && podcastEpisodePlayed(it)) && state.queue.some((it) => it && it.kind === 'podcast' && !podcastEpisodePlayed(it)));
-      if (hasMix) items.push(['unheard', state.podcastUnheardOnly ? tr('显示全部', 'Show All') : tr('只看未听', 'Unheard Only'), false, 'podcast']);
+      if (hasMix) items.push(['q:unheard', state.podcastUnheardOnly ? tr('显示全部', 'Show All') : tr('只看未听', 'Unheard Only'), false, 'podcast']);
       const subbed = isPodcastSubscribed(podFeed.url);
-      items.push(['sub', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
+      items.push(['q:sub', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
     } else if (state.queue.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast')) {
-      items.push(['savepl', tr('存为歌单', 'Save Playlist'), false, 'playlist-add']);
+      items.push(['q:savepl', tr('存为歌单', 'Save Playlist'), false, 'playlist-add']);
     }
-    if (canDownloadTracks() && state.queue.some(isDownloadableItem)) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
+    if (canDownloadTracks() && state.queue.some(isDownloadableItem)) items.push(['q:dl', tr('下载全部', 'Download'), false, 'download']);
     if (items.length && (state.current >= 0 || state.queue.length >= 2)) items.push(null);
-    if (state.current >= 0) items.push(['locate', tr('定位当前', 'Locate Track'), false, 'play']);
+    if (state.current >= 0) items.push(['q:locate', tr('定位当前', 'Locate Track'), false, 'play']);
     if (state.queue.length >= 2) {
-      items.push(['shuffle', tr('打乱队列', 'Shuffle Queue'), false, 'shuffle']);
-      items.push(['sort', sortLabel(state.queue._sort || ''), false, 'sort']);
+      items.push(['q:shuffle', tr('打乱队列', 'Shuffle Queue'), false, 'shuffle']);
+      items.push(['q:sort', sortLabel(state.queue._sort || ''), false, 'sort']);
     }
     if (items.length) items.push(null);
-    items.push(['clear', tr('清空队列', 'Clear Queue'), true, 'trash']);
-    openRegionPopover(e.currentTarget, items, null, (act) => {
-      if (act === 'unheard') { state.podcastUnheardOnly = !state.podcastUnheardOnly; renderQueue(); }
-      else if (act === 'sub') togglePodcastSub(podFeed);
-      else if (act === 'savepl') openPlaylistModal('create', state.queue.filter((t) => t && t.kind !== 'radio' && t.kind !== 'podcast'), suggestedQueuePlaylistName());
-      else if (act === 'dl') enqueueDownloads(state.queue);
-      else if (act === 'locate') locatePlayingInQueue(true);
-      else if (act === 'shuffle') shuffleQueue();
-      else if (act === 'sort') { const qModes = SORT_MODES.slice(1); sortQueue(qModes[(qModes.indexOf(state.queue._sort) + 1) % qModes.length]); }
-      else if (act === 'clear') clearQueue();
-    });
+    items.push(['q:clear', tr('清空队列', 'Clear Queue'), true, 'trash']);
+    return items;
+  }
+  function runQueueMenuAction(act) {
+    if (!act || !act.startsWith('q:')) return false;
+    const op = act.slice(2), podFeed = queuePodcastFeed();
+    if (op === 'unheard') { state.podcastUnheardOnly = !state.podcastUnheardOnly; renderQueue(); }
+    else if (op === 'sub') togglePodcastSub(podFeed);
+    else if (op === 'savepl') openPlaylistModal('create', state.queue.filter((t) => t && t.kind !== 'radio' && t.kind !== 'podcast'), suggestedQueuePlaylistName());
+    else if (op === 'dl') enqueueDownloads(state.queue);
+    else if (op === 'locate') locatePlayingInQueue(true);
+    else if (op === 'shuffle') shuffleQueue();
+    else if (op === 'sort') { const qModes = SORT_MODES.slice(1); sortQueue(qModes[(qModes.indexOf(state.queue._sort) + 1) % qModes.length]); }
+    else if (op === 'clear') clearQueue();
+    return true;
+  }
+  if ($('btnQueueMore')) $('btnQueueMore').onclick = (e) => {
+    e.stopPropagation();
+    if (!state.queue.length) return;
+    openRegionPopover(e.currentTarget, buildQueueMenuItems(), null, runQueueMenuAction);
   };
 
   function setToolBtnLabel(id, txt) {

@@ -520,13 +520,14 @@
     if (hit.i === state.current && (!audio.paused || state.wantsPlayback)) openSheet('np');
     else playIndex(hit.i);
   });
-  let dragGhost = null, dragSrcRow = null, dragOverRow = null, dragGrabOffsetY = 0, dragGhostBaseY = 0, dragGhostH = 0;
+  let dragGhost = null, dragSrcRow = null, dragOverRow = null, dragGrabOffsetY = 0, dragGhostBaseY = 0, dragGhostH = 0, dragLastY = 0, dragScrollRaf = 0;
   const startQueueDrag = (srcRow, clientY) => {
     if (!srcRow) return;
     const rect = srcRow.getBoundingClientRect();
     dragGrabOffsetY = clientY - rect.top;
     dragGhostBaseY = rect.top;
     dragGhostH = rect.height;
+    dragLastY = clientY;
     if (dragGhost) dragGhost.remove();
     dragGhost = srcRow.cloneNode(true);
     dragGhost.classList.remove('dragging', 'drag-over', 'drag-after');
@@ -540,8 +541,45 @@
     document.body.appendChild(dragGhost);
     srcRow.classList.add('dragging');
   };
+  function updateQueueDragAt(clientY) {
+    dragLastY = clientY;
+    const box = queueBoxEl.getBoundingClientRect();
+    const probeX = box.left + box.width / 2;
+    const probeY = Math.min(box.bottom - 2, Math.max(box.top + 2, clientY));
+    let hit = queueIndexAt(document.elementFromPoint(probeX, probeY)) || queueIndexAt(document.elementFromPoint(probeX, Math.max(box.top + 2, probeY - 6)));
+    if (!hit) { const vis = [...queueBodyEl.children].filter((r) => r.style.display !== 'none'); hit = queueIndexAt(clientY <= box.top + 12 ? vis[0] : vis[vis.length - 1]); }
+    if (dragGhost) {
+      const y = Math.min(box.bottom - dragGhostH * 0.75, Math.max(box.top - dragGhostH * 0.25, clientY - dragGrabOffsetY));
+      dragGhost.style.transform = 'translate3d(0,' + (y - dragGhostBaseY) + 'px,0) scale(1.01)';
+    }
+    if (dragOverRow && (!hit || dragOverRow !== hit.row)) {
+      dragOverRow.classList.remove('drag-over', 'drag-after');
+      dragOverRow = null;
+    }
+    if (!hit) return;
+    dragOverIdx = hit.i;
+    const over = hit.i !== dragFromIdx;
+    hit.row.classList.toggle('drag-over', over);
+    hit.row.classList.toggle('drag-after', over && dragFromIdx < hit.i);
+    dragOverRow = over ? hit.row : null;
+  }
+  function tickQueueDragScroll() {
+    dragScrollRaf = 0;
+    if (dragFromIdx < 0) return;
+    const box = queueBoxEl.getBoundingClientRect();
+    const edge = 40;
+    let delta = 0;
+    if (dragLastY < box.top + edge) delta = -Math.ceil(((box.top + edge - dragLastY) / edge) * 14);
+    else if (dragLastY > box.bottom - edge) delta = Math.ceil(((dragLastY - (box.bottom - edge)) / edge) * 14);
+    if (!delta) return;
+    const prev = queueBoxEl.scrollTop;
+    queueBoxEl.scrollTop += delta;
+    if (queueBoxEl.scrollTop !== prev) updateQueueDragAt(dragLastY);
+    dragScrollRaf = requestAnimationFrame(tickQueueDragScroll);
+  }
   function clearQueueDrag() {
     dragFromIdx = -1; dragOverIdx = -1; dragActive = false;
+    if (dragScrollRaf) { cancelAnimationFrame(dragScrollRaf); dragScrollRaf = 0; }
     if (dragGhost) { dragGhost.remove(); dragGhost = null; }
     if (dragSrcRow) { dragSrcRow.classList.remove('dragging'); dragSrcRow = null; }
     if (dragOverRow) { dragOverRow.classList.remove('drag-over', 'drag-after'); dragOverRow = null; }
@@ -559,27 +597,11 @@
   window.addEventListener('pointermove', (e) => {
     if (dragFromIdx < 0) return;
     e.preventDefault();
+    updateQueueDragAt(e.clientY);
     const box = queueBoxEl.getBoundingClientRect();
-    const probeX = box.left + box.width / 2;
-    const probeY = Math.min(box.bottom - 2, Math.max(box.top + 2, e.clientY));
-    let hit = queueIndexAt(document.elementFromPoint(probeX, probeY)) || queueIndexAt(document.elementFromPoint(probeX, Math.max(box.top + 2, probeY - 6)));
-    if (!hit) { const vis = [...queueBodyEl.children].filter((r) => r.style.display !== 'none'); hit = queueIndexAt(e.clientY <= box.top + 12 ? vis[0] : vis[vis.length - 1]); }
-    if (dragGhost) {
-      const y = Math.min(box.bottom - dragGhostH * 0.75, Math.max(box.top - dragGhostH * 0.25, e.clientY - dragGrabOffsetY));
-      dragGhost.style.transform = 'translate3d(0,' + (y - dragGhostBaseY) + 'px,0) scale(1.01)';
+    if (!dragScrollRaf && (e.clientY < box.top + 40 || e.clientY > box.bottom - 40)) {
+      dragScrollRaf = requestAnimationFrame(tickQueueDragScroll);
     }
-    if (e.clientY < box.top + 36) queueBoxEl.scrollTop -= 12;
-    else if (e.clientY > box.bottom - 36) queueBoxEl.scrollTop += 12;
-    if (dragOverRow && (!hit || dragOverRow !== hit.row)) {
-      dragOverRow.classList.remove('drag-over', 'drag-after');
-      dragOverRow = null;
-    }
-    if (!hit) return;
-    dragOverIdx = hit.i;
-    const over = hit.i !== dragFromIdx;
-    hit.row.classList.toggle('drag-over', over);
-    hit.row.classList.toggle('drag-after', over && dragFromIdx < hit.i);
-    dragOverRow = over ? hit.row : null;
   });
   queueBoxEl.addEventListener('touchmove', (e) => { if (dragFromIdx >= 0 && dragActive) e.preventDefault(); }, { passive: false });
   window.addEventListener('pointerup', () => {

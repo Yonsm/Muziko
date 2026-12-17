@@ -3,9 +3,11 @@
   const tabScroll = {};
   function switchTab(tabName, persist = true) {
     closeRegionPopover();
+    const closedSheet = !!($('sheetBackdrop') && $('sheetBackdrop').classList.contains('open'));
+    if (closedSheet) closeSheet();
     const prevTab = state.activeTab, sameTab = prevTab === tabName;
     if (sameTab) {
-      if (persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (!closedSheet && persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (prevTab) tabScroll[prevTab] = overlayLocked ? overlayScrollY : window.scrollY;

@@ -388,10 +388,13 @@
     const modals = document.querySelectorAll('.modal-backdrop.open');
     return modals[modals.length - 1] || document.querySelector('.sheet-backdrop.open');
   }
-  let overlayLocked = false, overlayScrollY = 0, lastOverlayTop;
+  let overlayLocked = false, overlayScrollY = 0, lastOverlayTop, lastEmbeddedSheet = false;
+  const isWideSheet = () => !!(typeof wideSheetMql !== 'undefined' && wideSheetMql ? wideSheetMql.matches : window.innerWidth >= 720);
   function syncOverlayLock() {
     const top = topOverlay();
     const locked = !!top;
+    const embedded = top === $('sheetBackdrop') && isWideSheet();
+    document.body.classList.toggle('sheet-embedded', embedded);
     if (locked !== overlayLocked) {
       overlayLocked = locked;
       if (locked) {
@@ -406,11 +409,15 @@
         window.scrollTo(0, overlayScrollY);
       }
     }
-    if (top !== lastOverlayTop) {
+    if (top !== lastOverlayTop || embedded !== lastEmbeddedSheet) {
       lastOverlayTop = top;
-      document.querySelectorAll('header, main, .dock-wrap').forEach((el) => { el.inert = locked; });
+      lastEmbeddedSheet = embedded;
+      document.querySelectorAll('header, .dock-wrap').forEach((el) => { el.inert = locked && !embedded; });
+      const mainEl = document.querySelector('main');
+      if (mainEl) mainEl.inert = locked;
       document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
     }
+    if (typeof syncSheetSegMount === 'function') syncSheetSegMount();
     syncToastPos();
     return top;
   }

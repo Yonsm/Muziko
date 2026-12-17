@@ -512,8 +512,10 @@
     else if ((e.key === 'r' || e.key === 'R') && !sheetOpen) { e.preventDefault(); refreshCurrentTab(); }
     else if (e.key === 'l' || e.key === 'L' || e.key === 'q' || e.key === 'Q') {
       const wantQ = e.key === 'q' || e.key === 'Q', inQ = $('sheetTabQueue').classList.contains('active');
-      if (sheetOpen && inQ === wantQ) closeSheet(); else openSheet(wantQ ? 'queue' : 'lyric');
-    } else if (e.key >= '1' && e.key <= '5' && !sheetOpen) {
+      if (sheetOpen && inQ === wantQ) closeSheet();
+      else if (!wantQ && !isWideSheet() && !supportsLyrics(currentTrack())) openSheet('np');
+      else openSheet(wantQ ? 'queue' : 'lyric');
+    } else if (e.key >= '1' && e.key <= '5' && (!sheetOpen || isWideSheet())) {
       const btns = [...document.querySelectorAll('.tab-btn')].filter((b) => b.offsetParent !== null);
       const target = btns[Number(e.key) - 1]?.dataset?.tab;
       if (target) { e.preventDefault(); switchTab(target); }

@@ -671,28 +671,38 @@
   }
   if ($('btnMore')) $('btnMore').onclick = (e) => {
     e.stopPropagation();
-    const tab = state.activeTab, items = [], isCloud = tab === 'mine' && String(state.mineId).startsWith('cloud:');
-    const playable = currentTabPlayableList().filter((t) => t && t.kind !== 'playlist' && t.kind !== 'podcast_feed' && t.kind !== 'radio');
-    const dlSrc = tab === 'online' ? (state.onlineMode === 'search' ? state.search : state.boardTracks)
-      : (tab === 'mine' && !['radio', 'localpls'].includes(state.mineId) && !isCloud ? sortList(state.mineId === 'podcast' ? filterMineList(podcastFavEpisodes()) : filterMineList(currentMineList())) : []);
-    const curDir = localDir || '*', favItems = builtinPlaylistItems('fav'), hasAllLib = tab === 'library' && curDir === '*' && Math.max(libraryCount, localView ? localView.total : 0) > 0;
-    const canPushLib = tab === 'library' && (playable.length || hasAllLib) && !isPodcastDir(curDir);
-    const canPushFav = tab === 'mine' && state.mineId === 'fav' && favItems.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast');
-    const shufList = tab === 'podcast' ? filteredPodcastList() : (tab === 'radio' ? visibleRadioList() : []);
-    if (playable.length || hasAllLib) items.push(['play', tr('播放全部', 'Play'), false, 'playlist-play']);
-    else if (shufList.length > 1) items.push(['shuf', tr('随机播放', 'Shuffle'), false, 'shuffle']);
-    if (canDownloadTracks() && downloadableTracks(dlSrc).length) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
-    if (tab !== 'mine' || isCloud) items.push(['refresh', tr('刷新列表', 'Refresh'), false, 'repeat']);
-    if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'Create'), false, 'playlist-add']);
-    if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'sort']);
-    if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
-    const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
-    if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
-    items.push(null);
+    const items = [];
+    const sheetOpen = !!($('sheetBackdrop') && $('sheetBackdrop').classList.contains('open'));
+    const embedded = sheetOpen && isWideSheet();
+    const tab = state.activeTab, isCloud = tab === 'mine' && String(state.mineId).startsWith('cloud:');
+    let playable = [], dlSrc = [], curDir = localDir || '*', favItems = [], hasAllLib = false, canPushLib = false, canPushFav = false, shufList = [];
+    if (embedded) {
+      if (queueVisible() && state.queue.length) items.push(...buildQueueMenuItems());
+    } else {
+      playable = currentTabPlayableList().filter((t) => t && t.kind !== 'playlist' && t.kind !== 'podcast_feed' && t.kind !== 'radio');
+      dlSrc = tab === 'online' ? (state.onlineMode === 'search' ? state.search : state.boardTracks)
+        : (tab === 'mine' && !['radio', 'localpls'].includes(state.mineId) && !isCloud ? sortList(state.mineId === 'podcast' ? filterMineList(podcastFavEpisodes()) : filterMineList(currentMineList())) : []);
+      favItems = builtinPlaylistItems('fav');
+      hasAllLib = tab === 'library' && curDir === '*' && Math.max(libraryCount, localView ? localView.total : 0) > 0;
+      canPushLib = tab === 'library' && (playable.length || hasAllLib) && !isPodcastDir(curDir);
+      canPushFav = tab === 'mine' && state.mineId === 'fav' && favItems.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast');
+      shufList = tab === 'podcast' ? filteredPodcastList() : (tab === 'radio' ? visibleRadioList() : []);
+      if (playable.length || hasAllLib) items.push(['play', tr('播放全部', 'Play'), false, 'playlist-play']);
+      else if (shufList.length > 1) items.push(['shuf', tr('随机播放', 'Shuffle'), false, 'shuffle']);
+      if (canDownloadTracks() && downloadableTracks(dlSrc).length) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
+      if (tab !== 'mine' || isCloud) items.push(['refresh', tr('刷新列表', 'Refresh'), false, 'repeat']);
+      if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'Create'), false, 'playlist-add']);
+      if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'sort']);
+      if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
+      const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
+      if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
+    }
+    if (items.length) items.push(null);
     if (!state.readOnly) items.push(['src', tr('动态音源', 'Sources'), false, 'sliders']);
     if ((state.vips.length ? state.vips : vipFallbackList()).length) items.push(['acc', tr('平台账号', 'Accounts'), false, 'user']);
     items.push(['set', tr('偏好设置', 'Settings'), false, 'settings']);
     openRegionPopover(e.currentTarget, items, null, (act) => {
+      if (embedded && runQueueMenuAction(act)) return;
       if (act === 'play') {
         if (!playable.length && hasAllLib) void enterOnlinePlaylist({ kind: 'playlist', source: '_libdir', rid: '*', title: tr('曲库', 'Library') }, false);
         else playFromList(tab === 'mine' && state.mineId === 'hist' ? (playable[0].kind === 'podcast' ? [playable[0]] : playable.filter((t) => t.kind !== 'podcast')) : playable, 0);
