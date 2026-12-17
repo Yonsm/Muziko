@@ -93,6 +93,7 @@
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3.5 6h10M17.5 6h3M3.5 12h3M10.5 12h10M3.5 18h8.5M16 18h4.5"/><circle cx="15.5" cy="6" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><path d="M6.7 17.8A8.2 8.2 0 1 0 4.3 12M2 10l2.3 2.5L6.8 10M12.5 7.5v4.8l3.2 2"/></symbol>
   <symbol id="i-safari" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M16.2 7.8 13.8 13.8 7.8 16.2 10.2 10.2ZM12 11.1a.9.9 0 1 0 0 1.8.9.9 0 1 0 0-1.8Z" fill="currentColor" fill-rule="evenodd" stroke="none"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.7M20 4v4.7h-4.7"/></symbol>
 </svg>
 <header>
@@ -312,7 +313,7 @@
       <h3 id="trackInfoTitle" data-en="Track Info">曲目详情</h3>
     </div>
     <div class="about-scroll"><div class="about-meta-card" id="trackInfoRows"></div></div>
-    <div class="modal-btns"><button type="button" class="btn btn-secondary" id="btnTrackInfoCopyAll" data-en="Copy All">复制全部</button></div>
+    <div class="modal-btns"><button type="button" class="btn btn-secondary" id="btnTrackInfoCopyAll"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-copy"/></svg><span data-en="Copy All">复制全部</span></button></div>
   </div>
 </div>
 
@@ -454,7 +455,7 @@
         <p class="acc-manual-hint qr-status" id="accQrStatus"></p>
       </div>
       <div class="modal-btns" id="vipModalBtns" style="display:none">
-        <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
+        <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-safari"/></svg><span data-en="Open Site">打开官网</span></a>
         <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save">保存</button>
       </div>
     </div>
@@ -500,7 +501,7 @@
       <textarea class="modal-input" id="tfTextInput" rows="5" spellcheck="false" placeholder="粘贴天书或 JSON 导入" data-en-ph="Paste Tianshu or JSON to import"></textarea>
       <p class="acc-manual-hint is-warn" id="tfTextErr" style="display:none"></p>
       <div class="modal-btns">
-        <button type="button" class="btn btn-secondary modal-btn-lead" id="btnTfCopy" data-en="Copy Tianshu">复制天书</button>
+        <button type="button" class="btn btn-secondary modal-btn-lead" id="btnTfCopy"><svg aria-hidden="true" class="ico" width="14" height="14"><use href="#i-copy"/></svg><span data-en="Copy Tianshu">复制天书</span></button>
         <button type="button" class="btn btn-primary" id="btnTfImport" data-en="Import">导入</button>
       </div>
     </div>
