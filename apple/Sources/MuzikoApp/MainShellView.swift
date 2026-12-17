@@ -442,7 +442,11 @@ struct MainShellView: View {
                             MuzikoBrandGlyph(color: pal.accent, size: muzikoNavSide == 40 ? 26 : 24)
                         }
                         .frame(width: muzikoNavSide, height: muzikoNavSide)
-                        .muzikoBadgeDot(state.hasAvailableUpdate, pal: pal, x: 2, y: -2)
+                        .overlay(alignment: .topTrailing) {
+                            if state.hasAvailableUpdate {
+                                Circle().fill(pal.accent).frame(width: 8, height: 8).overlay(Circle().stroke(pal.bg, lineWidth: 1.5)).offset(x: 2, y: -2).allowsHitTesting(false)
+                            }
+                        }
 
                         if showBrandTitle {
                             Text(tr("众乐乐", "Muziko"))
@@ -473,7 +477,7 @@ struct MainShellView: View {
 
                 Spacer(minLength: winW <= 430 ? 6 : 12)
 
-                MuzikoMenuButton(pal: pal, hasBadge: state.hasAvailableUpdate) { headerMenuItems(winW: winW) }
+                MuzikoMenuButton(pal: pal) { headerMenuItems(winW: winW) }
             }
 
             #if os(macOS)
@@ -706,7 +710,7 @@ struct MainShellView: View {
         if !state.features.vipSourceMetas.isEmpty {
             out.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { openVIP() })
         }
-        out.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape", hasBadge: state.hasAvailableUpdate) {
+        out.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape") {
             openSettings()
         })
         return out

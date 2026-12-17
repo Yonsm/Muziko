@@ -72,7 +72,6 @@ class MainWindow {
     std::wstring label;
     std::wstring badge;
     std::function<void()> on_click;
-    bool show_dot = false;
     IconKind icon = IconKind::Count;
   };
   struct PopupMenuState {

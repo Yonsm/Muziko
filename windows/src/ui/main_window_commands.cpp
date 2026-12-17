@@ -17,8 +17,8 @@ void MainWindow::open_header_menu(POINT pt) {
   std::vector<PopupMenuItem> items;
   bool has_top = false;
   auto add = [&](std::wstring lbl, std::function<void()> fn, IconKind icon = IconKind::Count,
-                 bool dis = false, bool danger = false, std::wstring badge = L"", bool dot = false) {
-    menu_add(items, std::move(lbl), std::move(fn), dis, false, danger, std::move(badge), dot, icon);
+                 bool dis = false, bool danger = false) {
+    menu_add(items, std::move(lbl), std::move(fn), dis, false, danger, L"", icon);
   };
 
   if (overlay_ == OverlayMode::Lyrics) {
@@ -201,7 +201,7 @@ void MainWindow::open_header_menu(POINT pt) {
   }
   menu_sep(items);
   if (!summary_.vip_sources().empty()) add(tr(L"平台账号", L"Accounts"), [this]() { on_command(kCmdVipDialog); }, IconKind::User);
-  add(tr(L"偏好设置", L"Settings"), [this]() { on_command(kCmdAbout); }, IconKind::Gear, false, false, L"", has_visible_update());
+  add(tr(L"偏好设置", L"Settings"), [this]() { on_command(kCmdAbout); }, IconKind::Gear);
   open_popup_menu(pt, true, std::move(items));
 }
 

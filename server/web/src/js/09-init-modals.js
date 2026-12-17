@@ -539,7 +539,7 @@
   function syncUpdateIndicators() {
     const show = hasUpdateBadge(), autoBtn = $('btnAutoUpdateToggle'), chkBtn = $('btnCheckUpdate'), on = !!state.autoCheckUpdate;
     const hasNew = hasAvailableUpdate();
-    [$('btnMore'), document.querySelector('.brand-main')].forEach((el) => el?.classList.toggle('has-update-dot', show));
+    document.querySelector('.brand-main')?.classList.toggle('has-update-dot', show);
     syncUpdateSwBar();
     if (autoBtn) Object.assign(autoBtn, { textContent: tr('自动', 'Auto'), title: on ? tr('启动时自动检查更新已开启，点击关闭', 'Auto-check on launch enabled — click to disable') : tr('点击开启启动时自动检查更新', 'Click to enable auto-check on launch') }), autoBtn.classList.toggle('active', on), autoBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (chkBtn) {

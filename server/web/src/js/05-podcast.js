@@ -91,7 +91,7 @@
     };
     options.forEach((item) => {
       if (!item) { frag.appendChild(Object.assign(document.createElement('div'), { className: 'menu-sep' })); return; }
-      const [code, label, danger, icon, badge] = item;
+      const [code, label, danger, icon] = item;
       const isAct = code === cur;
       const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'menu-item' + (isAct ? ' active' : '') });
       if (icon && icon.startsWith('flag:')) {
@@ -101,7 +101,6 @@
         btn.insertAdjacentHTML('beforeend', icon.endsWith('-fill') ? ico(icon.slice(0, -5), 14, 'ico-fill') : ico(icon, 14));
       }
       btn.appendChild(Object.assign(document.createElement('span'), { className: 'menu-item-lbl', textContent: label }));
-      if (badge) btn.appendChild(Object.assign(document.createElement('span'), { className: 'menu-dot', ariaHidden: 'true' }));
       if (danger) btn.style.color = 'var(--danger)';
       btn.onclick = (e) => { e.stopPropagation(); closeRegionPopover(); onPick(code); };
       if (isAct) activeBtn = btn;

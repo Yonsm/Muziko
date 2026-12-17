@@ -144,10 +144,8 @@ struct WebStyleTrackRow: View {
                     .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            MuzikoRowMoreButton(pal: pal, size: actionSide, rowHovered: isHovered) { rowMenuItems() }
+            MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: isHovered) { rowMenuItems() }
         }
-        .padding(.horizontal, isCompact ? 8 : 12)
-        .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(isActive ? pal.accentSoft : (isHovered ? pal.cardHover : Color.clear))
@@ -195,14 +193,6 @@ struct WebStyleTrackRow: View {
             pal.cardHover
         } else {
             pal.card
-        }
-    }
-
-    private var artNumberFallback: some View {
-        ZStack {
-            pal.artBg
-            MuzikoSymbolView(isFeed ? "mic" : track.placeholderSymbol, size: 17, weight: .medium)
-                .foregroundStyle(pal.text3)
         }
     }
 }
@@ -931,7 +921,7 @@ struct MuzikoContextItem: Identifiable {
     let title: String
     var symbol: String? = nil
     var isDivider: Bool = false
-    var isDestructive: Bool = false; var hasBadge: Bool = false
+    var isDestructive: Bool = false
     var action: () -> Void = {}
     static func divider() -> MuzikoContextItem { MuzikoContextItem(title: "", isDivider: true) }
 }
@@ -943,14 +933,14 @@ struct ShellDropdownItem: Identifiable {
     let isDivider: Bool
     var flagCode: String? = nil
     var symbol: String? = nil
-    var isDestructive: Bool = false; var hasBadge: Bool = false
+    var isDestructive: Bool = false
     let action: () -> Void
-    init(id: String? = nil, title: String, active: Bool = false, isDivider: Bool = false, flagCode: String? = nil, symbol: String? = nil, isDestructive: Bool = false, hasBadge: Bool = false, action: @escaping () -> Void = {}) {
+    init(id: String? = nil, title: String, active: Bool = false, isDivider: Bool = false, flagCode: String? = nil, symbol: String? = nil, isDestructive: Bool = false, action: @escaping () -> Void = {}) {
         self.id = id ?? UUID().uuidString; self.title = title; self.active = active; self.isDivider = isDivider
-        self.flagCode = flagCode; self.symbol = symbol; self.isDestructive = isDestructive; self.hasBadge = hasBadge; self.action = action
+        self.flagCode = flagCode; self.symbol = symbol; self.isDestructive = isDestructive; self.action = action
     }
     init(_ c: MuzikoContextItem) {
-        self.init(id: c.id.uuidString, title: c.title, isDivider: c.isDivider, symbol: c.symbol, isDestructive: c.isDestructive, hasBadge: c.hasBadge, action: c.action)
+        self.init(id: c.id.uuidString, title: c.title, isDivider: c.isDivider, symbol: c.symbol, isDestructive: c.isDestructive, action: c.action)
     }
 }
 
@@ -1227,7 +1217,6 @@ private struct ShellDropdownOverlayView: View {
                                             .font(.system(size: 14, weight: it.active ? .semibold : .medium))
                                             .foregroundStyle(fg)
                                             .lineLimit(1)
-                                        if it.hasBadge { Spacer(minLength: 4); Circle().fill(pal.accent).frame(width: 7, height: 7) }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 12)
@@ -1273,7 +1262,7 @@ private struct MuzikoContextMenuBody: View {
                 Divider()
             } else {
                 Button(role: it.isDestructive ? .destructive : nil, action: it.action) {
-                    let t = it.hasBadge ? "\(it.title) ●" : it.title; if let sym = it.symbol { Label(t, systemImage: sym) } else { Text(t) }
+                    if let sym = it.symbol { Label(it.title, systemImage: sym) } else { Text(it.title) }
                 }
             }
         }
@@ -1284,14 +1273,14 @@ private struct MuzikoContextMenuBody: View {
 /// 顶栏与队列通用的三横（☰）圆钮弹出菜单，与左上角返回按钮视觉完全一致
 struct MuzikoMenuButton: View {
     let pal: WebPalette
-    let help: String; var hasBadge: Bool = false
+    let help: String
     let items: @MainActor () -> [MuzikoContextItem]
     #if os(macOS)
     @State private var anchorRef = WeakAnchorRef()
     #endif
 
-    init(pal: WebPalette, help: String = tr("菜单", "Menu"), hasBadge: Bool = false, items: @escaping @MainActor () -> [MuzikoContextItem]) {
-        self.pal = pal; self.help = help; self.hasBadge = hasBadge; self.items = items
+    init(pal: WebPalette, help: String = tr("菜单", "Menu"), items: @escaping @MainActor () -> [MuzikoContextItem]) {
+        self.pal = pal; self.help = help; self.items = items
     }
 
     var body: some View {
@@ -1300,7 +1289,6 @@ struct MuzikoMenuButton: View {
             guard let anchor = anchorRef.view else { return }
             ShellDropdownPresenter.shared.show(anchor: anchor, items: items().map(ShellDropdownItem.init), pal: pal, rightAligned: true)
         }
-        .muzikoBadgeDot(hasBadge, pal: pal)
         .background(ShellDropdownAnchor(ref: anchorRef))
         .help(help)
         #else
@@ -1312,18 +1300,11 @@ struct MuzikoMenuButton: View {
                 .foregroundStyle(pal.text2)
                 .frame(width: muzikoNavSide, height: muzikoNavSide)
                 .background(pal.subtleCircle, in: Circle())
-                .muzikoBadgeDot(hasBadge, pal: pal)
                 .contentShape(Circle())
         }
         .tint(pal.text2)
         .fixedSize()
         #endif
-    }
-}
-
-extension View {
-    @MainActor func muzikoBadgeDot(_ show: Bool, pal: WebPalette, x: CGFloat = -1, y: CGFloat = 1) -> some View {
-        overlay(alignment: .topTrailing) { if show { Circle().fill(pal.accent).frame(width: 8, height: 8).overlay(Circle().stroke(pal.bg, lineWidth: 1.5)).offset(x: x, y: y).allowsHitTesting(false) } }
     }
 }
 
