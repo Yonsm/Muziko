@@ -193,6 +193,8 @@
   :is(.tab-btn, .t-btn, .np-tool-btn).active .ico:not(.ico-fill) { stroke-width: 2.05; }
 
   header {
+    position: relative;
+    z-index: 30;
     overflow-x: clip;
     padding-top: var(--safe-t);
   }

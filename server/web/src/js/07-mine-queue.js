@@ -282,19 +282,25 @@
     const isRadio = !!(cur && cur.kind === 'radio');
     const key = cur ? itemKey(cur) : '';
     const isOn = isRadio ? isRadioSubscribed(cur) : !!(cur && state.favKeys.has(key));
-    [$('sheetFav'), $('btnDockFav')].forEach((btn) => {
+    [$('btnDockFav'), $('embFav')].forEach((btn) => {
       if (!btn) return;
       btn.style.display = '';
       btn.classList.toggle('fav-on', isOn);
-      if (btn.firstElementChild) btn.firstElementChild.classList.toggle('ico-fill', isOn);
+      btn.classList.toggle('active', btn.id === 'embFav' && isOn);
+      const svg = btn.querySelector('svg');
+      if (svg) svg.classList.toggle('ico-fill', isOn);
       btn.title = isOn ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
     });
-    if ($('sheetAddPl')) $('sheetAddPl').style.display = isRadio ? 'none' : '';
+    if ($('embFav')) {
+      const lbl = $('embFav').querySelector('.np-tool-lbl');
+      if (lbl) lbl.textContent = isOn ? tr('已收藏', 'Saved') : tr('收藏', 'Favorite');
+    }
+    if ($('embAddPl')) $('embAddPl').style.display = isRadio ? 'none' : '';
     const canWrite = canDownloadTracks();
     const canDl = !!(canWrite && isDownloadableItem(cur));
     const canDel = !!(canWrite && cur && cur.kind === 'library' && cur.file);
-    if ($('sheetDownload')) $('sheetDownload').style.display = canDl ? '' : 'none';
-    if ($('sheetDelete')) $('sheetDelete').style.display = canDel ? '' : 'none';
+    if ($('embDownload')) $('embDownload').style.display = canDl ? '' : 'none';
+    if ($('embDelete')) $('embDelete').style.display = canDel ? '' : 'none';
     syncTransportStates();
   }
 
@@ -362,9 +368,7 @@
       renderBigMetaTags(item);
       syncTransportStates();
       if (Number.isFinite(saved.time) && saved.time > 1 && item.kind !== 'radio') {
-        const resumed = fmtTime(saved.time);
-        $('curTime').textContent = resumed;
-        if ($('sheetCurTime')) $('sheetCurTime').textContent = resumed;
+        $('curTime').textContent = fmtTime(saved.time);
       }
       if (item.pic) setCover(item.pic);
       const playUrl = resolvedPlayUrl(item, false, state.effectiveQuality);
@@ -394,7 +398,7 @@
 
   let dragFromIdx = -1, dragOverIdx = -1;
   function queueVisible() {
-    return $('sheetBackdrop').classList.contains('open') && $('sheetTabQueue').classList.contains('active');
+    return $('sheetBackdrop').classList.contains('open') && (sheetCols() === 3 || state.sheetMode === 'queue');
   }
   function setQueueRowPlaying(row, on) {
     if (!row) return;
@@ -412,19 +416,20 @@
     }
   }
   const wideSheetMql = window.matchMedia ? window.matchMedia('(min-width: 720px)') : null;
+  const threeColMql = window.matchMedia ? window.matchMedia('(min-width: 1000px)') : null;
   function renderQueue() {
     const total = state.queue.length;
     const countText = total && state.current >= 0 ? (state.current + 1) + '/' + total : total;
     $('sheetTabQueue').textContent = tr('队列', 'Queue') + ' (' + countText + ')';
     syncSheetFav();
-    const qMore = $('btnQueueMore');
-    if (qMore) qMore.style.display = (queueVisible() && total > 0) ? '' : 'none';
     if (!queueVisible()) return;
     const podFeed = total ? queuePodcastFeed() : null;
     if (!podFeed) state.podcastUnheardOnly = false;
-    const body = $('queueBody');
+    const body = $('queueBody'), qBox = body.parentElement;
+    if (qBox) qBox.classList.toggle('is-empty', !total);
     if (!total) {
       clearQueueDrag();
+      if (qBox) qBox.classList.add('is-single');
       renderedQueueVersion = queueVersion;
       renderedQueueCurrent = -1;
       body.innerHTML = '<div class="empty">' + tr('播放队列为空，点击任意曲目即可加入', 'Queue is empty — pick any track to play') + '</div>';
@@ -432,10 +437,14 @@
     }
     const applyUnheardFilter = () => {
       const hidePlayed = !!(podFeed && state.podcastUnheardOnly);
+      let visCount = 0;
       for (let i = 0; i < body.children.length; i++) {
         const it = state.queue[i];
-        body.children[i].style.display = (hidePlayed && i !== state.current && it && it.kind === 'podcast' && podcastEpisodePlayed(it)) ? 'none' : '';
+        const hide = hidePlayed && i !== state.current && it && it.kind === 'podcast' && podcastEpisodePlayed(it);
+        body.children[i].style.display = hide ? 'none' : '';
+        if (!hide) visCount++;
       }
+      if (qBox) qBox.classList.toggle('is-single', visCount <= 1);
     };
     if (renderedQueueVersion === queueVersion && body.children.length === total) {
       if (renderedQueueCurrent !== state.current) {
@@ -468,17 +477,21 @@
       const artHTML = picSrc
         ? '<img loading="lazy" decoding="async" fetchpriority="low" alt="">'
         : coverFallbackSVG(item.kind);
-      const badge = trackBadge(item);
+      const vipTag = item.vipTag || '';
+      const vipSt = vipTag && item.source ? (state.vips || []).find((a) => a.platform === item.source) : null;
+      const vipOn = vipTag ? (!!item.vipPlayable && (!vipSt || (!!vipSt.loggedIn && vipSt.tokenState !== 'invalid'))) : false;
+      const vipHTML = vipTag
+        ? '<span class="vip-pill ' + (vipOn ? 'on' : 'off') + '" title="' + (vipOn ? tr('会员已解锁，可播放', 'Unlocked & playable') : tr('需对应平台会员或数字专辑，当前可能无法播放', 'Requires membership/album')) + '"></span>'
+        : '';
       row.innerHTML =
-        '<button type="button" class="drag-handle" data-act="drag" title="' + tr('拖动排序', 'Drag to reorder') + '">' + SVG_GRIP + '</button>' +
         '<div class="row-art">' + artHTML + (isPlaying ? '<div class="eq-overlay"><span class="eq"><i></i><i></i><i></i></span></div>' : '') + '</div>' +
         '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
-        '<span class="tag"></span>' +
-        '<button class="icon-btn" type="button" data-act="rm" title="' + tr('移出队列', 'Remove') + '">' + ico('minus-circle', 16) + '</button>';
+        vipHTML +
+        '<div class="row-actions"><button type="button" class="drag-handle" data-act="drag" title="' + tr('拖动排序', 'Drag to reorder') + '">' + SVG_GRIP + '</button><button class="icon-btn" type="button" data-act="m" title="' + tr('更多操作', 'More') + '">' + SVG_MORE + '</button></div>';
       if (picSrc) row.querySelector('.row-art img').src = picSrc;
       row.querySelector('.row-title').textContent = item.title;
       row.querySelector('.row-sub').textContent = item.kind === 'podcast' ? podcastEpisodeSub(item) : (item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library')));
-      row.querySelector('.tag').textContent = badge;
+      if (vipTag) row.querySelector('.vip-pill').textContent = vipTag;
       frag.appendChild(row);
     }
     body.appendChild(frag);
@@ -498,8 +511,13 @@
     if (!hit) return;
     const actEl = e.target.closest('[data-act]');
     const act = actEl && actEl.dataset.act;
-    if (act === 'rm') { removeFromQueue(hit.i, e); return; }
+    if (act === 'm') { e.stopPropagation(); openTrackContextMenu(actEl, hit.item, { inQueue: true, onPlay: () => playIndex(hit.i), onRemoveQueue: () => removeFromQueue(hit.i) }); return; }
     if (act === 'drag') { e.stopPropagation(); return; }
+    if (e.target.closest('.row-art')) {
+      e.stopPropagation();
+      if (hit.i === state.current) togglePlay(); else playIndex(hit.i);
+      return;
+    }
     if (hit.i === state.current) {
       if (!audio.paused || state.wantsPlayback) openSheet('np');
       else resumePlayback();
@@ -520,13 +538,14 @@
     if (hit.i === state.current && (!audio.paused || state.wantsPlayback)) openSheet('np');
     else playIndex(hit.i);
   });
-  let dragGhost = null, dragSrcRow = null, dragOverRow = null, dragGrabOffsetY = 0, dragGhostBaseY = 0, dragGhostH = 0;
+  let dragGhost = null, dragSrcRow = null, dragOverRow = null, dragGrabOffsetY = 0, dragGhostBaseY = 0, dragGhostH = 0, dragLastY = 0, dragScrollRaf = 0;
   const startQueueDrag = (srcRow, clientY) => {
     if (!srcRow) return;
     const rect = srcRow.getBoundingClientRect();
     dragGrabOffsetY = clientY - rect.top;
     dragGhostBaseY = rect.top;
     dragGhostH = rect.height;
+    dragLastY = clientY;
     if (dragGhost) dragGhost.remove();
     dragGhost = srcRow.cloneNode(true);
     dragGhost.classList.remove('dragging', 'drag-over', 'drag-after');
@@ -540,8 +559,45 @@
     document.body.appendChild(dragGhost);
     srcRow.classList.add('dragging');
   };
+  function updateQueueDragAt(clientY) {
+    dragLastY = clientY;
+    const box = queueBoxEl.getBoundingClientRect();
+    const probeX = box.left + box.width / 2;
+    const probeY = Math.min(box.bottom - 2, Math.max(box.top + 2, clientY));
+    let hit = queueIndexAt(document.elementFromPoint(probeX, probeY)) || queueIndexAt(document.elementFromPoint(probeX, Math.max(box.top + 2, probeY - 6)));
+    if (!hit) { const vis = [...queueBodyEl.children].filter((r) => r.style.display !== 'none'); hit = queueIndexAt(clientY <= box.top + 12 ? vis[0] : vis[vis.length - 1]); }
+    if (dragGhost) {
+      const y = Math.min(box.bottom - dragGhostH * 0.75, Math.max(box.top - dragGhostH * 0.25, clientY - dragGrabOffsetY));
+      dragGhost.style.transform = 'translate3d(0,' + (y - dragGhostBaseY) + 'px,0) scale(1.01)';
+    }
+    if (dragOverRow && (!hit || dragOverRow !== hit.row)) {
+      dragOverRow.classList.remove('drag-over', 'drag-after');
+      dragOverRow = null;
+    }
+    if (!hit) return;
+    dragOverIdx = hit.i;
+    const over = hit.i !== dragFromIdx;
+    hit.row.classList.toggle('drag-over', over);
+    hit.row.classList.toggle('drag-after', over && dragFromIdx < hit.i);
+    dragOverRow = over ? hit.row : null;
+  }
+  function tickQueueDragScroll() {
+    dragScrollRaf = 0;
+    if (dragFromIdx < 0) return;
+    const box = queueBoxEl.getBoundingClientRect();
+    const edge = 40;
+    let delta = 0;
+    if (dragLastY < box.top + edge) delta = -Math.ceil(((box.top + edge - dragLastY) / edge) * 14);
+    else if (dragLastY > box.bottom - edge) delta = Math.ceil(((dragLastY - (box.bottom - edge)) / edge) * 14);
+    if (!delta) return;
+    const prev = queueBoxEl.scrollTop;
+    queueBoxEl.scrollTop += delta;
+    if (queueBoxEl.scrollTop !== prev) updateQueueDragAt(dragLastY);
+    dragScrollRaf = requestAnimationFrame(tickQueueDragScroll);
+  }
   function clearQueueDrag() {
     dragFromIdx = -1; dragOverIdx = -1; dragActive = false;
+    if (dragScrollRaf) { cancelAnimationFrame(dragScrollRaf); dragScrollRaf = 0; }
     if (dragGhost) { dragGhost.remove(); dragGhost = null; }
     if (dragSrcRow) { dragSrcRow.classList.remove('dragging'); dragSrcRow = null; }
     if (dragOverRow) { dragOverRow.classList.remove('drag-over', 'drag-after'); dragOverRow = null; }
@@ -559,27 +615,11 @@
   window.addEventListener('pointermove', (e) => {
     if (dragFromIdx < 0) return;
     e.preventDefault();
+    updateQueueDragAt(e.clientY);
     const box = queueBoxEl.getBoundingClientRect();
-    const probeX = box.left + box.width / 2;
-    const probeY = Math.min(box.bottom - 2, Math.max(box.top + 2, e.clientY));
-    let hit = queueIndexAt(document.elementFromPoint(probeX, probeY)) || queueIndexAt(document.elementFromPoint(probeX, Math.max(box.top + 2, probeY - 6)));
-    if (!hit) { const vis = [...queueBodyEl.children].filter((r) => r.style.display !== 'none'); hit = queueIndexAt(e.clientY <= box.top + 12 ? vis[0] : vis[vis.length - 1]); }
-    if (dragGhost) {
-      const y = Math.min(box.bottom - dragGhostH * 0.75, Math.max(box.top - dragGhostH * 0.25, e.clientY - dragGrabOffsetY));
-      dragGhost.style.transform = 'translate3d(0,' + (y - dragGhostBaseY) + 'px,0) scale(1.01)';
+    if (!dragScrollRaf && (e.clientY < box.top + 40 || e.clientY > box.bottom - 40)) {
+      dragScrollRaf = requestAnimationFrame(tickQueueDragScroll);
     }
-    if (e.clientY < box.top + 36) queueBoxEl.scrollTop -= 12;
-    else if (e.clientY > box.bottom - 36) queueBoxEl.scrollTop += 12;
-    if (dragOverRow && (!hit || dragOverRow !== hit.row)) {
-      dragOverRow.classList.remove('drag-over', 'drag-after');
-      dragOverRow = null;
-    }
-    if (!hit) return;
-    dragOverIdx = hit.i;
-    const over = hit.i !== dragFromIdx;
-    hit.row.classList.toggle('drag-over', over);
-    hit.row.classList.toggle('drag-after', over && dragFromIdx < hit.i);
-    dragOverRow = over ? hit.row : null;
   });
   queueBoxEl.addEventListener('touchmove', (e) => { if (dragFromIdx >= 0 && dragActive) e.preventDefault(); }, { passive: false });
   window.addEventListener('pointerup', () => {

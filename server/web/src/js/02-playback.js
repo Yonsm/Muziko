@@ -3,9 +3,11 @@
   const tabScroll = {};
   function switchTab(tabName, persist = true) {
     closeRegionPopover();
+    const closedSheet = !!($('sheetBackdrop') && $('sheetBackdrop').classList.contains('open'));
+    if (closedSheet) closeSheet();
     const prevTab = state.activeTab, sameTab = prevTab === tabName;
     if (sameTab) {
-      if (persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (!closedSheet && persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (prevTab) tabScroll[prevTab] = overlayLocked ? overlayScrollY : window.scrollY;
@@ -131,6 +133,7 @@
       if (!saved) { try { saved = localStorage.getItem('tab') || ''; } catch (_) {} }
       switchTab((saved && vis[saved] ? saved : '') || order.find((name) => vis[name]) || 'mine', false);
     }
+    if (typeof syncDockTools === 'function') syncDockTools();
   }
 
   const picUrlCache = new Map();
@@ -182,7 +185,7 @@
   }
 
   function setBuffering(on) {
-    [$('btnPlay'), $('sheetPlay')].forEach((b) => { if (b) b.classList.toggle('loading', !!on); });
+    if ($('btnPlay')) $('btnPlay').classList.toggle('loading', !!on);
   }
 
   const COVER_ICONS = { podcast: 'podcast', radio: 'radio', '': 'music' };
@@ -206,8 +209,6 @@
   function setPlayIcon(playing) {
     $('icoPlay').style.display = playing ? 'none' : 'block';
     $('icoPause').style.display = playing ? 'block' : 'none';
-    $('icoPlayBig').style.display = playing ? 'none' : 'block';
-    $('icoPauseBig').style.display = playing ? 'block' : 'none';
     document.body.classList.toggle('audio-playing', !!playing);
   }
 
@@ -230,20 +231,19 @@
     const hasQueue = state.queue.length > 0;
     const isLive = isLiveTrack(cur);
     if ($('dockProg')) $('dockProg').classList.toggle('is-live', isLive);
-    if ($('sheetProg')) $('sheetProg').classList.toggle('is-live', isLive);
     if ($('btnPlay')) $('btnPlay').title = hasTrack ? tr('播放 / 暂停', 'Play / Pause') : tr('播放当前列表', 'Play current list');
-    [$('sheetPlay'), $('sheetInfo'), $('sheetFav'), $('btnDockFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
-    [$('btnPrev'), $('btnNext'), $('sheetPrev'), $('sheetNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
+    [$('embInfo'), $('embFav'), $('btnDockFav'), $('embAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
+    [$('btnPrev'), $('btnNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
     const canSeek = hasTrack && !isLive && Number.isFinite(audio.duration) && audio.duration > 0;
-    [$('seekBar'), $('sheetSeekBar')].forEach((bar) => { if (bar) bar.disabled = !canSeek; });
+    if ($('seekBar')) $('seekBar').disabled = !canSeek;
     const canLyric = supportsLyrics(cur);
     if ($('btnLyric')) {
       $('btnLyric').disabled = !canLyric;
       $('btnLyric').title = !hasTrack || canLyric ? tr('同步歌词', 'Lyrics') : tr('播客与电台不支持歌词', 'Lyrics unavailable for podcasts & radio');
       if (!canLyric) $('btnLyric').classList.remove('active');
     }
-    if (!canLyric && $('sheetNP')) $('sheetNP').classList.remove('is-lyric');
     applySpeedUI(false);
+    if (typeof syncDockTools === 'function') syncDockTools();
   }
 
   function renderBigMetaTags(item) {

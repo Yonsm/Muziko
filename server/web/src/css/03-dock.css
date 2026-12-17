@@ -96,7 +96,17 @@
     flex: 1;
     min-width: 0;
     cursor: pointer;
+    padding: 3px 6px;
+    margin: 0 -6px;
+    border-radius: 12px;
+    transition: background-color 0.15s ease;
   }
+  @media (hover: hover) {
+    .now-box:hover { background: var(--card-hover); }
+  }
+  body.sheet-embedded .now-box { background: var(--tab-lens); }
+  body.sheet-embedded .now-box .cover-wrap { border-color: var(--accent); }
+  body.sheet-embedded .now-box .now-title { color: var(--accent); }
   .cover-wrap {
     width: 44px;
     height: 44px;
@@ -185,12 +195,14 @@
   .vol-box {
     display: flex;
     align-items: center;
-    gap: 7px;
-    width: 96px;
+    gap: 6px;
+    width: 102px;
     flex-shrink: 0;
     color: var(--text-3);
-    margin-left: 6px;
+    margin-left: 4px;
   }
+  .vol-box.is-mute-only { width: auto; }
+  .vol-box.is-mute-only .muz-range { display: none; }
 
   .tabbar {
     margin-top: var(--dock-gap);
