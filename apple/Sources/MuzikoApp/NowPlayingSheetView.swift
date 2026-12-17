@@ -906,12 +906,25 @@ public struct NowPlayingSheetView: View {
                 if active { player.togglePlayPause() } else { player.playIndex(idx) }
             }
         ) {
-            MuzikoSymbolView("line.3.horizontal", size: 15)
-                .foregroundStyle(isHovered ? pal.text2 : pal.text3)
-                .frame(width: 20, height: 34)
-                .contentShape(Rectangle())
-                .help(tr("拖拽排序", "Drag to reorder"))
-                .highPriorityGesture(dragGesture)
+            HStack(spacing: 0) {
+                MuzikoIconBtn("minus.circle", pal: pal, size: 28, iconSize: 15, tint: pal.text3) {
+                    muzikoHaptic(.light)
+                    state.removeTrackFromQueue(at: idx)
+                }
+                .help(tr("移出队列", "Remove from queue"))
+                MuzikoSymbolView("line.3.horizontal", size: 15)
+                    .foregroundStyle(isHovered ? pal.text2 : pal.text3)
+                    .frame(width: 20, height: 34)
+                    .contentShape(Rectangle())
+                    .help(tr("拖拽排序", "Drag to reorder"))
+                    .highPriorityGesture(dragGesture)
+            }
+            #if os(macOS)
+            .opacity(isHovered || isDragging ? 1 : 0)
+            .allowsHitTesting(isHovered || isDragging)
+            #else
+            .opacity(0.72)
+            #endif
         } coverBackdrop: {
             EmptyView()
         } subtitle: {
@@ -920,23 +933,7 @@ public struct NowPlayingSheetView: View {
                 .foregroundStyle(pal.text2)
                 .lineLimit(1)
         } trailing: {
-            HStack(spacing: 2) {
-                #if os(macOS)
-                if isHovered {
-                    MuzikoIconBtn("minus.circle", pal: pal, size: 36, iconSize: 18, tint: pal.text3) {
-                        state.removeTrackFromQueue(at: idx)
-                    }
-                    .help(tr("移出队列", "Remove from queue"))
-                }
-                #else
-                MuzikoIconBtn("minus.circle", pal: pal, size: 36, iconSize: 18, tint: pal.text3) {
-                    muzikoHaptic(.light)
-                    state.removeTrackFromQueue(at: idx)
-                }
-                .opacity(0.72)
-                #endif
-                MuzikoRowMoreButton(pal: pal, rowHovered: isHovered, items: menuItems)
-            }
+            MuzikoRowMoreButton(pal: pal, rowHovered: isHovered, items: menuItems)
         }
 
         rowContent
