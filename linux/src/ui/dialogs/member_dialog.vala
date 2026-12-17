@@ -382,14 +382,14 @@ namespace Muziko {
             active_login_url = (meta != null) ? meta.login_url : "";
             active_supports_qr = (meta != null && meta.supports_qr);
             if (auth_seg != null) auth_seg.visible = active_supports_qr;
-            if (qr_top_hint != null) qr_top_hint.label = tr (@"请使用 $disp 相关 App 扫描下方二维码并确认登录", @"Scan the QR code below with the $disp app to sign in");
+            if (qr_top_hint != null) qr_top_hint.visible = false;
             if (manual_hint != null) {
                 string h = (meta != null) ? meta.manual_hint : "";
                 manual_hint.label = h;
                 manual_hint.visible = h.length > 0;
             }
             if (btn_open_login != null) {
-                btn_open_login.label = tr (@"打开$disp ↗", @"Open $disp ↗");
+                btn_open_login.label = tr ("打开官网", "Open Site");
                 btn_open_login.visible = active_login_url.length > 0;
             }
             var found = find_vip (pid);
@@ -463,7 +463,7 @@ namespace Muziko {
                         }
                         qr_picture.opacity = 1.0;
                         if (is_refresh) controller.toast_requested (tr ("二维码已刷新", "QR code refreshed"), false);
-                        qr_status.label = tr ("等待扫码…", "Waiting for scan…");
+                        qr_status.label = tr (@"使用 $disp App 扫码并确认登录", @"Scan with the $disp app and confirm");
                         qr_poll_source = Timeout.add_seconds (2, () => {
                             if (!alive || qr_gen != my_gen || !qr_mode || qr_session_id.length == 0) {
                                 qr_poll_source = 0;
@@ -482,17 +482,18 @@ namespace Muziko {
                                             qr_status.label = tr ("已扫码，请在其他设备上确认登录", "Scanned — confirm sign-in on your device");
                                         } else if (pr.status == "expired" || pr.status == "failed") {
                                             stop_qr_poll ();
+                                            qr_picture.opacity = 0.2;
                                             if (pr.status == "failed") qr_status.add_css_class ("error");
                                             qr_status.label = (pr.status == "failed")
-                                                ? (pr.message.length > 0 ? pr.message : tr ("扫码受限，请切换凭据登录", "QR login restricted, try credentials instead"))
-                                                : tr ("二维码已过期，点击二维码刷新", "QR code expired, click to refresh");
+                                                ? (pr.message.length > 0 ? pr.message : tr ("扫码受限，请切换上方其他登录方式", "QR login blocked — switch to another tab above"))
+                                                : tr ("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh");
                                         } else if (pr.status == "ok") {
                                             stop_qr_poll ();
                                             if (pr.vips != null) apply_vips (pr.vips);
                                             else load_vips ();
                                             vips_updated (pr.vips);
-                                            qr_status.label = tr ("登录成功，点击二维码可重新扫码", "Signed in — click QR to re-scan");
                                             controller.toast_requested (tr (@"已登录：$disp", @"Signed in: $disp"), false);
+                                            show_manual_view ();
                                         }
                                         return Source.REMOVE;
                                     });
