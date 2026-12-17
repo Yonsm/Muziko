@@ -136,17 +136,17 @@
     }
   };
   if ($('mineFilter')) $('mineFilter').addEventListener('input', () => renderFavOrHist(true));
-  if ($('sheetDownload')) $('sheetDownload').onclick = () => {
-    const item = currentTrack();
-    if (item) enqueueDownloads([item]);
-  };
-  if ($('sheetInfo')) $('sheetInfo').onclick = () => { const item = currentTrack(); if (item) openTrackInfo(item); };
-  if ($('sheetDelete')) $('sheetDelete').onclick = async (e) => {
+  const dlCurrent = () => { const item = currentTrack(); if (item) enqueueDownloads([item]); };
+  const infoCurrent = () => { const item = currentTrack(); if (item) openTrackInfo(item); };
+  const delCurrent = async (e) => {
     const btn = e.currentTarget, item = currentTrack();
     if (!item || item.kind !== 'library' || !item.file || btn.disabled) return;
     btn.disabled = true;
     try { await deleteLocalTrackItem(item); } finally { btn.disabled = false; }
   };
+  [$('sheetDownload'), $('embDownload')].forEach((b) => { if (b) b.onclick = dlCurrent; });
+  [$('sheetInfo'), $('embInfo')].forEach((b) => { if (b) b.onclick = infoCurrent; });
+  [$('sheetDelete'), $('embDelete')].forEach((b) => { if (b) b.onclick = delCurrent; });
   function suggestedQueuePlaylistName() {
     return (state.queue && state.queue._title) || '';
   }
@@ -511,10 +511,9 @@
     else if (e.key === 'i' || e.key === 'I') { const cur = currentTrack(); if (cur) openTrackInfo(cur); }
     else if ((e.key === 'r' || e.key === 'R') && !sheetOpen) { e.preventDefault(); refreshCurrentTab(); }
     else if (e.key === 'l' || e.key === 'L' || e.key === 'q' || e.key === 'Q') {
-      const wantQ = e.key === 'q' || e.key === 'Q', inQ = $('sheetTabQueue').classList.contains('active');
-      if (sheetOpen && inQ === wantQ) closeSheet();
-      else if (!wantQ && !isWideSheet() && !supportsLyrics(currentTrack())) openSheet('np');
-      else openSheet(wantQ ? 'queue' : 'lyric');
+      const wantQ = e.key === 'q' || e.key === 'Q';
+      if (!wantQ && sheetCols() === 1 && !supportsLyrics(currentTrack())) toggleNowPlayingPanel('cover', false);
+      else toggleNowPlayingPanel(wantQ ? 'queue' : 'lyric', false);
     } else if (e.key >= '1' && e.key <= '5' && (!sheetOpen || isWideSheet())) {
       const btns = [...document.querySelectorAll('.tab-btn')].filter((b) => b.offsetParent !== null);
       const target = btns[Number(e.key) - 1]?.dataset?.tab;
@@ -582,6 +581,7 @@
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = 0;
       closeRegionPopover(); Object.values(chipStrips).forEach(([, sync]) => sync());
+      syncDockTools();
     });
   }, { passive: true });
 
@@ -599,6 +599,7 @@
   });
 
   restoreQueueState();
+  syncDockTools();
   void loadFavoritesAndHistory();
   renderLyricDrawer();
   renderQueue();
