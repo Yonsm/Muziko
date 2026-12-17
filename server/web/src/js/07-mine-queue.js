@@ -284,7 +284,6 @@
     const isOn = isRadio ? isRadioSubscribed(cur) : !!(cur && state.favKeys.has(key));
     [$('btnDockFav'), $('embFav')].forEach((btn) => {
       if (!btn) return;
-      btn.style.display = '';
       btn.classList.toggle('fav-on', isOn);
       btn.classList.toggle('active', btn.id === 'embFav' && isOn);
       const svg = btn.querySelector('svg');
