@@ -1174,9 +1174,10 @@ namespace Muziko {
             return idx < 0 ? "_tab" : id.substring (0, idx);
         }
 
-        private void render_sources_rows (Gtk.Box rows_box, Gtk.ScrolledWindow rows_sc, Gtk.Widget tv_wrap, Gtk.Button btn_sw, bool edit_mode, SourceOpFunc on_op) {
+        private void render_sources_rows (Gtk.Box rows_box, Gtk.ScrolledWindow rows_sc, Gtk.Widget tv_wrap, Gtk.Button btn_tab_sw, Gtk.Button btn_tab_ed, bool edit_mode, SourceOpFunc on_op) {
             rows_sc.visible = !edit_mode; tv_wrap.visible = edit_mode;
-            btn_sw.label = edit_mode ? tr ("开关", "Switches") : tr ("编辑", "Edit");
+            if (edit_mode) { btn_tab_ed.add_css_class ("active"); btn_tab_sw.remove_css_class ("active"); }
+            else { btn_tab_sw.add_css_class ("active"); btn_tab_ed.remove_css_class ("active"); }
             if (cur_sources == null || edit_mode) return;
             double prev_v = rows_sc.vadjustment.value;
             TrackRow.clear_box (rows_box);
@@ -1236,9 +1237,19 @@ namespace Muziko {
             bool dlg_alive = true;
             var parent_win = host ?? this;
             var win = new Gtk.Window () { transient_for = parent_win, modal = true, title = tr ("动态音源", "Sources") };
-            prepare_modal_window (win, parent_win, 580, 560);
+            prepare_modal_window (win, parent_win, 500, 560);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            win.set_titlebar (new ModalHeader (tr ("动态音源", "Sources")));
+            var hdr = new ModalHeader (tr ("动态音源", "Sources"));
+            var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2) { halign = Gtk.Align.CENTER };
+            seg.add_css_class ("mz-modal-seg");
+            var btn_tab_sw = new Gtk.Button.with_label (tr ("开关", "Switches")) { sensitive = false };
+            btn_tab_sw.add_css_class ("mz-chip");
+            var btn_tab_ed = new Gtk.Button.with_label (tr ("编辑", "Edit")) { sensitive = false };
+            btn_tab_ed.add_css_class ("mz-chip");
+            if (edit_mode) btn_tab_ed.add_css_class ("active"); else btn_tab_sw.add_css_class ("active");
+            seg.append (btn_tab_sw); seg.append (btn_tab_ed);
+            hdr.set_center_widget (seg);
+            win.set_titlebar (hdr);
             win.close_request.connect (() => saving);
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { vexpand = true, margin_top = 6, margin_bottom = 16, margin_start = 20, margin_end = 20 };
             var rows_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 6) { margin_end = 8 };
@@ -1261,9 +1272,8 @@ namespace Muziko {
             var btn_cp = new Gtk.Button.with_label (tr ("天书", "Tianshu")) { sensitive = false }; btn_cp.add_css_class ("mz-btn-soft");
             var btn_reset = new Gtk.Button.with_label (tr ("默认", "Default")) { sensitive = false }; btn_reset.add_css_class ("mz-btn-soft");
             var sp = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { hexpand = true };
-            var btn_sw = new Gtk.Button.with_label (edit_mode ? tr ("开关", "Switches") : tr ("编辑", "Edit")) { sensitive = false }; btn_sw.add_css_class ("mz-btn-soft");
             var btn_save = new Gtk.Button.with_label (tr ("保存", "Save")) { sensitive = false }; btn_save.add_css_class ("mz-btn-primary");
-            bar.append (btn_cp); bar.append (btn_reset); bar.append (sp); bar.append (btn_sw); bar.append (btn_save);
+            bar.append (btn_cp); bar.append (btn_reset); bar.append (sp); bar.append (btn_save);
             root.append (rows_sc); root.append (tv_ov); root.append (bar);
             outer.append (root);
             ModalActionCallback? sync_actions = null;
@@ -1286,7 +1296,8 @@ namespace Muziko {
                 bool ready = !loading && !busy && !saving && cur_sources != null;
                 btn_cp.sensitive = ready;
                 btn_reset.sensitive = ready;
-                btn_sw.sensitive = ready;
+                btn_tab_sw.sensitive = ready;
+                btn_tab_ed.sensitive = ready;
                 btn_save.sensitive = ready;
                 rows_box.sensitive = ready;
                 tv.sensitive = ready;
@@ -1306,7 +1317,7 @@ namespace Muziko {
                             cur_sources = res;
                             tv.buffer.text = res.json;
                             if (sync_actions != null) sync_actions ();
-                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, edit_mode, run_op);
                             return Source.REMOVE;
                         });
                     } catch (Error e) {
@@ -1315,7 +1326,7 @@ namespace Muziko {
                             busy = false;
                             if (!dlg_alive || !alive) return Source.REMOVE;
                             if (sync_actions != null) sync_actions ();
-                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, edit_mode, run_op);
                             controller.toast_requested (err.length > 0 ? err : tr ("操作失败", "Operation failed"), true);
                             return Source.REMOVE;
                         });
@@ -1337,7 +1348,7 @@ namespace Muziko {
                             tv.buffer.text = res.json;
                             if (exit_after) edit_mode = false;
                             if (sync_actions != null) sync_actions ();
-                            if (exit_after && run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, false, run_op);
+                            if (exit_after && run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, false, run_op);
                             if (copy_after) {
                                 get_clipboard ().set_text (res.tianshu.length > 0 ? res.tianshu : "{}");
                                 controller.toast_requested (tr ("已复制", "Copied"), false);
@@ -1356,18 +1367,18 @@ namespace Muziko {
                     }
                 });
             };
-            btn_sw.clicked.connect (() => {
-                if (loading || busy || saving || cur_sources == null) return;
-                if (!edit_mode) {
-                    edit_mode = true;
-                    tv.buffer.text = cur_sources.json;
-                    if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, true, run_op);
-                    return;
-                }
+            btn_tab_ed.clicked.connect (() => {
+                if (loading || busy || saving || cur_sources == null || edit_mode) return;
+                edit_mode = true;
+                tv.buffer.text = cur_sources.json;
+                if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, true, run_op);
+            });
+            btn_tab_sw.clicked.connect (() => {
+                if (loading || busy || saving || cur_sources == null || !edit_mode) return;
                 var raw = tv.buffer.text;
                 if (raw == cur_sources.json) {
                     edit_mode = false;
-                    if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, false, run_op);
+                    if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, false, run_op);
                     return;
                 }
                 if (sync_edit != null) sync_edit (raw, true, false);
@@ -1391,7 +1402,7 @@ namespace Muziko {
                             cur_sources = res;
                             tv.buffer.text = res.json;
                             if (sync_actions != null) sync_actions ();
-                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                            if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, edit_mode, run_op);
                             return Source.REMOVE;
                         });
                     } catch (Error e) {
@@ -1446,7 +1457,7 @@ namespace Muziko {
                         cur_sources = res;
                         tv.buffer.text = res.json;
                         if (sync_actions != null) sync_actions ();
-                        if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_sw, edit_mode, run_op);
+                        if (run_op != null) render_sources_rows (rows_box, rows_sc, tv_ov, btn_tab_sw, btn_tab_ed, edit_mode, run_op);
                         if (edit_mode && tv.buffer.text.length > 0) win.set_focus (btn_save);
                         return Source.REMOVE;
                     });

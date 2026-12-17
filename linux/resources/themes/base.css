@@ -179,6 +179,43 @@ window.mz-modal-window .mz-card {
   padding: 11px 12px;
 }
 
+.mz-vip-bar {
+  background-color: @mz_bg;
+  border: 1px solid @mz_line;
+  border-radius: 14px;
+  min-height: 46px;
+  padding: 6px 10px 6px 12px;
+}
+
+.mz-modal-seg-sm {
+  padding: 2px;
+}
+
+.mz-modal-seg-sm .mz-chip {
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.mz-plat-dot {
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 999px;
+  background-color: alpha(@mz_text, 0.25);
+}
+
+.mz-plat-dot.valid {
+  background-color: #16a34a;
+}
+
+.mz-plat-dot.untested {
+  background-color: #2563eb;
+}
+
+.mz-plat-dot.invalid {
+  background-color: @mz_danger;
+}
+
 .mz-cookie-box {
   background-color: @mz_bg;
   border: 1px solid @mz_line_strong;

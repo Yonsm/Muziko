@@ -77,7 +77,7 @@ namespace Muziko {
 
         public static void show_add_track (Gtk.Window parent, PlaybackController ctrl, TrackItem track) {
             var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = tr ("加入歌单", "Add to Playlist") };
-            prepare_modal_window (dlg, parent, 400);
+            prepare_modal_window (dlg, parent, 420);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             dlg.set_titlebar (new ModalHeader (tr ("加入歌单", "Add to Playlist")));
