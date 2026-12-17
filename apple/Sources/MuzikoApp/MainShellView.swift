@@ -1034,7 +1034,7 @@ struct MainShellView: View {
                         let m = shellMetrics(proxy.size)
                         ZStack {
                             pal.bg.ignoresSafeArea()
-                            shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 0, sharedScroll: false)
+                            shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 14, sharedScroll: false)
                         }
                     }
                     .ignoresSafeArea(.keyboard)
@@ -1071,13 +1071,16 @@ struct MainShellView: View {
             let m = shellMetrics(proxy.size)
             #if os(iOS)
             let isUnifiedDock = winW >= 720 || (winW > winH && winH < 500)
-            let bottomPad: CGFloat = isUnifiedDock ? 84 : 132
+            let dockH: CGFloat = isUnifiedDock ? 66 : 120
             let dockBottomInset: CGFloat = max(8, proxy.safeAreaInsets.bottom - 14)
+            let contentH = winH + proxy.safeAreaInsets.bottom
             #else
             let isUnifiedDock = winW >= 720
-            let bottomPad: CGFloat = isUnifiedDock ? 110 : 186
+            let dockH: CGFloat = isUnifiedDock ? 84 : 160
             let dockBottomInset: CGFloat = 12
+            let contentH = winH
             #endif
+            let bottomPad: CGFloat = dockH + dockBottomInset + 14
 
             ScrollViewReader { scrollProxy in
                 ZStack(alignment: .bottom) {
@@ -1107,11 +1110,12 @@ struct MainShellView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .transition(.opacity)
                     } else {
-                        shellScrollContent(tab: selectedTab, winW: winW, winH: winH, m: m, bottomPad: bottomPad, sharedScroll: true)
+                        shellScrollContent(tab: selectedTab, winW: winW, winH: contentH, m: m, bottomPad: bottomPad, sharedScroll: true)
                             .muzikoTabScrollMemory(selectedTab: selectedTab)
                     }
                     #else
-                    shellScrollContent(tab: selectedTab, winW: winW, winH: winH, m: m, bottomPad: bottomPad, sharedScroll: true)
+                    shellScrollContent(tab: selectedTab, winW: winW, winH: contentH, m: m, bottomPad: bottomPad, sharedScroll: true)
+                        .ignoresSafeArea(.container, edges: .bottom)
                         .muzikoTabScrollMemory(selectedTab: selectedTab)
                     #endif
 
