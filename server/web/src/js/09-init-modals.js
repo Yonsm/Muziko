@@ -571,7 +571,7 @@
   function htmlText(value) {
     return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-  const UPDATE_COOLDOWN_MS = 864e5, updateState = { checking: false, info: null, autoScheduled: false };
+  const UPDATE_COOLDOWN_MS = 7 * 864e5, updateState = { checking: false, info: null, autoScheduled: false };
   const normVer = (v) => String(v || '').trim().replace(/^v+/i, ''), sameVer = (a, b) => !!(normVer(a) && normVer(a).toLowerCase() === normVer(b).toLowerCase());
   const safeExtUrl = (s) => { try { const u = new URL(String(s || '').trim()); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch (_) { return ''; } };
   const fmtByteSize = (n) => { const v = Number(n); return !Number.isFinite(v) || v <= 0 ? '' : v >= 1073741824 ? (v / 1073741824).toFixed(2) + ' GB' : v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB' : v >= 1024 ? Math.round(v / 1024) + ' KB' : v + ' B'; };
