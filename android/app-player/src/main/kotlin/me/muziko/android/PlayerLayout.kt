@@ -890,9 +890,12 @@ internal fun PlayerActivity.syncDockLayout() {
     val visTabs = bottomNav.childCount.coerceAtLeast(1)
     val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 43 else 63)) else (screenW - (if (screenW <= 430) 46 else 54))
     var leftDp = playerW - 410
+    val curTrack = playerService?.engine?.currentTrack
+    val curCanFav = curTrack == null || curTrack.kind != "podcast" || curTrack.feedUrl.isNotEmpty()
     for ((v, cost) in listOf(miniFavBtn to 36, miniLoopBtn to 36, miniSpeedBtn to 44, miniSleepBtn to 36)) {
         val ok = leftDp >= cost
-        val vis = if (ok) View.VISIBLE else View.GONE
+        if (v === miniFavBtn) v.tag = ok
+        val vis = if (ok && (v !== miniFavBtn || curCanFav)) View.VISIBLE else View.GONE
         if (v.visibility != vis) v.visibility = vis
         leftDp = if (ok) leftDp - cost else -1
     }
@@ -1110,7 +1113,8 @@ internal fun PlayerActivity.updateMiniPlayer() {
         return
     }
     val canFav = track.kind != "podcast" || track.feedUrl.isNotEmpty()
-    miniFavBtn.visibility = if (canFav) View.VISIBLE else View.GONE
+    val favAllowed = (miniFavBtn.tag as? Boolean) ?: false
+    miniFavBtn.visibility = if (favAllowed && canFav) View.VISIBLE else View.GONE
     val isFav = canFav && isTrackFavorited(track)
     val hasLrc = track.supportsLyrics && eng.lyrics.isNotEmpty()
     val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|${eng.isProxied}|$isFav|$mode|${eng.playbackSpeed}|$sleepMins|$hasLrc|${th.id}"
