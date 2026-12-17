@@ -582,11 +582,10 @@
     };
   });
 
-  $('btnAccBack').onclick = () => { if ($('accList').style.display === 'none') showVipList(); else closeOverlay($('vipModal')); };
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('vipModal').classList.contains('open') && $('accList').style.display === 'none') { showVipList(); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  if ($('accQrBox')) $('accQrBox').onclick = () => { if (qrPlatform) showQrPanel(qrPlatform); };
-  if ($('btnAccTabQr')) $('btnAccTabQr').onclick = () => { if (manualPlatform && $('accQrPanel').style.display === 'none') showQrPanel(manualPlatform); };
-  if ($('btnAccTabManual')) $('btnAccTabManual').onclick = () => { if (qrPlatform && $('accManualPanel').style.display === 'none') showManualPanel(qrPlatform); };
+  if ($('accQrBox')) $('accQrBox').onclick = () => { if (qrPlatform && !qrLoading) void showQrPanel(qrPlatform); };
+  if ($('btnAccTabQr')) $('btnAccTabQr').onclick = () => { if (selectedVipPlatform && vipAuthMode !== 'qr') selectVipPlatform(selectedVipPlatform, 'qr'); };
+  if ($('btnAccTabManual')) $('btnAccTabManual').onclick = () => { if (selectedVipPlatform && vipAuthMode !== 'manual') selectVipPlatform(selectedVipPlatform, 'manual'); };
+  if ($('btnAccLogout')) $('btnAccLogout').onclick = () => { if (selectedVipPlatform) void logoutVip(selectedVipPlatform); };
   $('btnAccSave').onclick = saveManualCookie;
 
   const API_ENDPOINTS = [
@@ -808,7 +807,7 @@
   const setSrcBusy = (on) => {
     srcBusy = on;
     const dis = on || srcSaving || !srcCache;
-    ['btnSrcSave', 'btnSrcCopy', 'btnSrcSwitch', 'btnSrcReset', 'srcText'].forEach((id) => {
+    ['btnSrcSave', 'btnSrcCopy', 'btnSrcTabSwitch', 'btnSrcTabEdit', 'btnSrcReset', 'srcText'].forEach((id) => {
       if ($(id)) $(id).disabled = dis;
     });
     const rowsEl = $('srcRows');
@@ -829,7 +828,8 @@
   };
   const renderSrcModal = () => {
     $('srcRowsWrap').style.display = srcEditMode ? 'none' : ''; $('srcText').style.display = srcEditMode ? '' : 'none';
-    $('btnSrcSwitch').textContent = srcEditMode ? tr('开关', 'Switches') : tr('编辑', 'Edit');
+    $('btnSrcTabSwitch')?.classList.toggle('active', !srcEditMode);
+    $('btnSrcTabEdit')?.classList.toggle('active', srcEditMode);
     if (!srcCache) return;
     if (srcEditMode) { $('srcText').value = srcCache.json || '{}'; return; }
     const wrap = $('srcRowsWrap'), st = wrap ? wrap.scrollTop : 0, box = $('srcRows');
@@ -902,7 +902,8 @@
     }
     afterOk();
   };
-  $('btnSrcSwitch').onclick = () => syncSrcDraft(() => { srcEditMode = !srcEditMode; renderSrcModal(); });
+  if ($('btnSrcTabSwitch')) $('btnSrcTabSwitch').onclick = () => { if (srcEditMode) syncSrcDraft(() => { srcEditMode = false; renderSrcModal(); }); };
+  if ($('btnSrcTabEdit')) $('btnSrcTabEdit').onclick = () => { if (!srcEditMode) syncSrcDraft(() => { srcEditMode = true; renderSrcModal(); }); };
   $('btnSrcCopy').onclick = () => syncSrcDraft(() => {
     if ($('srcModal').classList.contains('open')) copyText(srcCache.tianshu || '{}');
   });

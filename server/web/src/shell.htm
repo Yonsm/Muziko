@@ -460,45 +460,57 @@
 <div class="modal-backdrop" id="vipModal" role="dialog" aria-modal="true" aria-labelledby="vipModalTitle" inert>
   <div class="modal-box">
     <div class="modal-head">
-      <button type="button" class="icon-btn modal-back" id="btnAccBack" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+      <button type="button" class="icon-btn modal-back" id="btnAccBack" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
       <h3 id="vipModalTitle" data-en="Accounts">平台账号</h3>
-      <div class="modal-seg-wrap" id="accAuthTabsWrap" style="display:none">
-        <div class="sheet-seg">
+      <div class="modal-seg-wrap" id="accPlatformSegWrap" style="display:none">
+        <div class="sheet-seg" id="accPlatformSeg"></div>
+      </div>
+    </div>
+    <p id="vipModalHint" style="display:none" data-en="Platform accounts are managed by the primary user">平台账号由主用户统一管理，当前仅可查看登录状态</p>
+    <div class="acc-list" id="accList" style="display:none"></div>
+    <div class="acc-flat-body" id="accFlatBody" style="display:none">
+      <div class="acc-status-bar st-none" id="accStatusBar">
+        <span class="acc-status-dot" id="accStatusDot" aria-hidden="true"></span>
+        <span class="acc-status-text" id="accStatusText"></span>
+        <button type="button" class="btn btn-secondary btn-sm btn-danger" id="btnAccLogout" style="display:none" data-en="Sign out">退出</button>
+        <div class="sheet-seg is-sm" id="accAuthModeSeg" style="display:none">
           <button type="button" class="sheet-seg-btn" id="btnAccTabQr" data-en="Scan">扫码</button>
           <button type="button" class="sheet-seg-btn" id="btnAccTabManual" data-en="Cookie">凭据</button>
         </div>
       </div>
-    </div>
-    <p id="vipModalHint" data-en="Sign in with QR or Cookie to unlock higher quality, cloud playlists, and push">支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送</p>
-    <div class="acc-list" id="accList"></div>
-
-    <div class="text-panel" id="accManualPanel" style="display:none">
-      <p class="acc-manual-hint" id="accManualHint"></p>
-      <textarea class="modal-input" id="accCookieInput" rows="5" spellcheck="false" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
-    </div>
-    <div class="qr-panel" id="accQrPanel" style="display:none">
-      <div class="qr-stage"><div class="qr-box" id="accQrBox" title="点击刷新二维码" data-en-title="Tap to refresh QR"><img id="accQrImg" alt="QR"></div></div>
-      <p class="acc-manual-hint qr-status" id="accQrStatus"></p>
-    </div>
-    <div class="modal-btns" id="vipModalBtns" style="display:none">
-      <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
-      <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save">保存</button>
+      <div class="text-panel" id="accManualPanel" style="display:none">
+        <p class="acc-manual-hint" id="accManualHint"></p>
+        <textarea class="modal-input" id="accCookieInput" rows="5" spellcheck="false" placeholder="粘贴整段 Cookie 或 Copy as cURL" data-en-ph="Paste full Cookie or Copy as cURL"></textarea>
+      </div>
+      <div class="qr-panel" id="accQrPanel" style="display:none">
+        <div class="qr-stage"><div class="qr-box" id="accQrBox" title="点击刷新二维码" data-en-title="Tap to refresh QR"><img id="accQrImg" alt="QR"></div></div>
+        <p class="acc-manual-hint qr-status" id="accQrStatus"></p>
+      </div>
+      <div class="modal-btns" id="vipModalBtns" style="display:none">
+        <a class="btn btn-secondary modal-btn-lead" id="btnAccLogin" target="_blank" rel="noopener" style="display:none" data-en="Open login ↗">打开登录页 ↗</a>
+        <button type="button" class="btn btn-primary" id="btnAccSave" style="display:none" data-en="Save">保存</button>
+      </div>
     </div>
   </div>
 </div>
 
 <div class="modal-backdrop" id="srcModal" role="dialog" aria-modal="true" aria-labelledby="srcModalTitle" inert>
-  <div class="modal-box about-box" style="height:min(620px,88vh)">
+  <div class="modal-box" style="height:min(620px,88vh)">
     <div class="modal-head">
       <button type="button" class="icon-btn modal-back" data-close title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
-      <h3 id="srcModalTitle" data-en="Sources">动态音源</h3>
+      <div class="modal-seg-wrap">
+        <div class="sheet-seg" id="srcModeSeg">
+          <button type="button" class="sheet-seg-btn active" id="btnSrcTabSwitch" data-en="Switches">开关</button>
+          <button type="button" class="sheet-seg-btn" id="btnSrcTabEdit" data-en="Edit">编辑</button>
+        </div>
+      </div>
+      <span id="srcModalTitle" style="display:none" data-en="Sources">动态音源</span>
     </div>
     <div class="about-scroll" id="srcRowsWrap"><div class="about-meta-card" id="srcRows"></div></div>
     <textarea class="modal-input" id="srcText" wrap="off" spellcheck="false" style="display:none;flex:1;min-height:0;max-height:none;resize:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px" placeholder="编辑 muziko.src JSON，或直接粘贴天书 / 配置链接" data-en-ph="Edit muziko.src JSON, or paste Tianshu / URL"></textarea>
     <div class="modal-btns">
       <button type="button" class="btn btn-secondary" id="btnSrcCopy" data-en="Tianshu">天书</button>
       <button type="button" class="btn btn-secondary modal-btn-lead" id="btnSrcReset" data-en="Default">默认</button>
-      <button type="button" class="btn btn-secondary" id="btnSrcSwitch" data-en="Edit">编辑</button>
       <button type="button" class="btn btn-primary" id="btnSrcSave" data-en="Save">保存</button>
     </div>
   </div>
