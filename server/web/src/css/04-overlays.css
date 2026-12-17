@@ -31,8 +31,15 @@
     flex-direction: column;
     overflow: hidden;
     box-shadow: var(--shadow-sm);
-    transform: translateY(8px);
-    transition: transform 0.22s var(--ease);
+    transform: translateY(10px) scale(0.988);
+    transform-origin: center bottom;
+    transition: transform 0.24s var(--ease);
+  }
+  @media (max-width: 719.98px) {
+    .sheet { transform: translateY(16px) scale(0.985); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sheet { transform: none; transition: none; }
   }
   .sheet-backdrop.open .sheet { transform: none; }
   header .header-inner .sheet-seg {
