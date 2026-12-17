@@ -1336,8 +1336,12 @@ enum MacDialogRouter {
         let initialAbout = state.features.isRemote ? [] : ((try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? [])
         show("settings", tr("偏好设置", "Settings"), w: 600, state: state) { _ in SettingsView(onPickMusicFolder: onPickMusicFolder, initialAboutRows: initialAbout).environmentObject(player) }
     }
+    private static func tabbedH(_ h: MacDialogHandle, fill: Bool = false) -> CGFloat {
+        let avail = max(220, h.maxContentHeight - 62)
+        return fill ? avail : min(438, avail)
+    }
     static func presentVIP(state: AppState, player: PlaybackManager) {
-        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(isCompact: h.width < 420, tabHeight: max(220, h.maxContentHeight - 62), onBusyChange: h.setBusy, onClose: h.close) }
+        show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(isCompact: h.width < 420, tabHeight: tabbedH(h), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentAddToPlaylist(track: TrackItem?, pal: WebPalette, state: AppState, onCreated: ((PlaylistInfo) -> Void)? = nil) {
         show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: h.close) }
@@ -1351,10 +1355,10 @@ enum MacDialogRouter {
         show("switch_core", tr("切换核心服务", "Switch Core Service"), w: 460, state: state) { h in SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onBusyChange: h.setBusy, onSuccess: h.close, onClose: h.close) }
     }
     static func presentSources(state: AppState) {
-        show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(tabHeight: max(220, h.maxContentHeight - 62), onBusyChange: h.setBusy, onClose: h.close) }
+        show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(tabHeight: tabbedH(h, fill: true), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentTransfer(kind: String, state: AppState) {
-        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: max(220, h.maxContentHeight - 62), onClose: h.close) }
+        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: tabbedH(h), onClose: h.close) }
     }
     static func presentUpdate(result: UpdateCheckResult, state: AppState) {
         show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 204), onClose: h.close) }
