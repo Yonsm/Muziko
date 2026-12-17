@@ -187,10 +187,17 @@ namespace Muziko {
         }
     }
 
+    /// 获取父窗口有效高度（优先实测高度，回退默认高度与标准桌面高度）。
+    public int modal_parent_height (Gtk.Window? parent) {
+        if (parent != null && parent.get_height () > 0) return parent.get_height ();
+        if (parent != null && parent.default_height > 0) return parent.default_height;
+        return 780;
+    }
+
     /// 统一桌面端弹窗尺寸：按父窗口宽高夹紧，支持自适应、等高与撑满父高三档策略。
     public void clamp_dialog_size (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1, bool fill_height = false) {
         int pw = (parent != null && parent.get_width () > 0) ? parent.get_width () : ((parent != null && parent.default_width > 0) ? parent.default_width : 1180);
-        int ph = (parent != null && parent.get_height () > 0) ? parent.get_height () : ((parent != null && parent.default_height > 0) ? parent.default_height : 780);
+        int ph = modal_parent_height (parent);
         dlg.default_width = int.min (ideal_w, int.max (320, pw - 24));
         int max_h = int.max (260, ph - 48);
         if (fill_height) {
