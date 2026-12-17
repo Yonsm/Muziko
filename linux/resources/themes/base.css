@@ -647,7 +647,7 @@ scrollbar slider:hover {
 
 .mz-queue-grip {
   min-width: 22px;
-  opacity: 0;
+  opacity: 0.28;
   transition: opacity 140ms ease;
 }
 

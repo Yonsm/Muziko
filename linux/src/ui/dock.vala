@@ -360,7 +360,7 @@ namespace Muziko {
                 if (!overlay_open && id == active_tab_id) btn.add_css_class ("active");
                 else btn.remove_css_class ("active");
             });
-            if (overlay_open && !is_dual) now_btn.add_css_class ("active");
+            if (overlay_open && (!is_dual || overlay_pane == "cover")) now_btn.add_css_class ("active");
             else now_btn.remove_css_class ("active");
             if (overlay_open && (overlay_cols == 3 || overlay_pane == "queue")) btn_queue.add_css_class ("active");
             else btn_queue.remove_css_class ("active");
