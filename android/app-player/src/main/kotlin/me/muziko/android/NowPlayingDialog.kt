@@ -53,15 +53,18 @@ class NowPlayingDialog(
     private val queueSortMode: () -> String = { "" },
     private val onSortQueue: ((String) -> Unit)? = null,
     private val onCancelDownload: (() -> Unit)? = null,
+    private val isVipUnlocked: (TrackItem) -> Boolean = { it.vipPlayable },
     private val initialPanel: Int = 0
 ) : Dialog(ctx, android.R.style.Theme_Material_NoActionBar) {
 
     private val isWideLayout: Boolean get() = ctx.resources.configuration.screenWidthDp >= 720
     private val isShortLandscape: Boolean get() = isWideLayout && ctx.resources.configuration.screenHeightDp < 480
     private val hasSplitLyrics: Boolean get() = isWideLayout && !isShortLandscape
+    private val isThreeColLayout: Boolean get() = ctx.resources.configuration.screenWidthDp >= 1000 && !isShortLandscape
+    private val isQueueVisible: Boolean get() = isThreeColLayout || activePanel == 1
+    private val isLyricsVisible: Boolean get() = isThreeColLayout || (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2)
     private var layoutKey: Int = ctx.resources.configuration.let { (it.screenWidthDp shl 16) or it.screenHeightDp }
-    private var activePanel = if (initialPanel == 1) 1 else 0 // 0=播放, 1=队列
-    private var showLyricsInCover = !hasSplitLyrics && initialPanel == 2
+    private var activePanel = when (initialPanel) { 1 -> 1; 2 -> 2; else -> 0 } // 0=封面, 1=队列, 2=歌词
     private var draggingSeek = false
     private var dragQueueIdx = -1
     private var pendingQueuePreDraw: android.view.ViewTreeObserver.OnPreDrawListener? = null
@@ -101,6 +104,7 @@ class NowPlayingDialog(
     private lateinit var rootView: LinearLayout
     private lateinit var segWrap: LinearLayout
     private lateinit var tabNowBtn: TextView
+    private lateinit var tabLyricBtn: TextView
     private lateinit var tabQueueBtn: TextView
     private lateinit var closeBtn: ImageView
     private lateinit var queueMoreBtn: ImageView
@@ -202,10 +206,12 @@ class NowPlayingDialog(
     private var cachedVisibleQueueIndices: List<Int> = emptyList()
     private var cachedPlayedKeys: Set<String> = emptySet()
     private fun rebuildVisibleQueueIndices(podFeed: PodcastFeed?, playedKeys: Set<String>?) {
+        val prevSize = cachedVisibleQueueIndices.size
         cachedPlayedKeys = playedKeys ?: emptySet()
         val hidePlayed = podcastUnheardOnly && podFeed != null
         cachedVisibleQueueIndices = if (!hidePlayed || playedKeys == null) engine.queue.indices.toList()
         else engine.queue.indices.filter { i -> i == engine.currentIndex || engine.queue[i].kind != "podcast" || !playedKeys.contains(engine.queue[i].key) }
+        if (dragQueueIdx >= 0 && cachedVisibleQueueIndices.size != prevSize) clearQueueDrag()
     }
     private val queueAdapter = object : BaseAdapter() {
         override fun getCount(): Int = cachedVisibleQueueIndices.size
@@ -283,7 +289,7 @@ class NowPlayingDialog(
     fun onConfigChanged(themeChanged: Boolean) {
         val key = ctx.resources.configuration.let { (it.screenWidthDp shl 16) or it.screenHeightDp }
         if (key == layoutKey) { if (themeChanged) refreshTheme() else refresh(); return }
-        layoutKey = key; if (hasSplitLyrics) showLyricsInCover = false
+        layoutKey = key
         draggingSeek = false; clearQueueDrag()
         if (::playPauseBtn.isInitialized) syncBreathing(playPauseBtn, false)
         lastMetaSig = ""; lastPlayBtnKey = ""; lastScrolledLyricIdx = -1; renderSigs.clear()
@@ -299,7 +305,7 @@ class NowPlayingDialog(
             setPadding(dp(if (isWideLayout) 26 else 18), dp(if (isShortLandscape) 10 else 16), dp(if (isWideLayout) 26 else 18), dp(if (isShortLandscape) 12 else 20))
         }
 
-        // 顶栏：宽窄屏统一「播放中 | 队列 (N)」+ 右侧关闭按钮
+        // 顶栏：三栏锁死「封面 | 歌词 | 队列」、两栏「歌词 | 队列」、单栏「封面 | 歌词 | 队列」
         val topBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -309,13 +315,19 @@ class NowPlayingDialog(
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(3), dp(3), dp(3), dp(3))
         }
-        tabNowBtn = segButton(tr("播放中", "Now Playing")) {
-            if (activePanel == 0 && !hasSplitLyrics && showLyricsInCover) toggleCoverLyrics(false)
-            else switchPanel(0)
+        tabNowBtn = segButton(tr("封面", "Cover")) {
+            if (isThreeColLayout) playPauseBtn.requestFocus() else switchPanel(0)
         }
-        tabQueueBtn = segButton(tr("队列 (0)", "Queue (0)")) { switchPanel(1) }
+        tabLyricBtn = segButton(tr("歌词", "Lyrics")) {
+            if (isThreeColLayout) scrollToActiveLyric(force = true, instant = false) else switchPanel(2)
+        }
+        tabQueueBtn = segButton(tr("队列 (0)", "Queue (0)")) {
+            if (isThreeColLayout) focusQueueRow() else switchPanel(1)
+        }
         segWrap.addView(tabNowBtn)
+        segWrap.addView(tabLyricBtn)
         segWrap.addView(tabQueueBtn)
+        tabNowBtn.visibility = if (hasSplitLyrics && !isThreeColLayout) View.GONE else View.VISIBLE
         closeBtn = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = tr("返回", "Back")
@@ -354,12 +366,14 @@ class NowPlayingDialog(
         }
         rootView.addView(topBar)
 
-        // 中间切换容器
+        // 中间切换容器（宽屏 2/3 栏内嵌队列，窄屏 1 栏在 bodyFrame 切换）
         bodyFrame = FrameLayout(ctx)
-        nowPlayingPanel = buildNowPlayingPanel()
         queuePanel = buildQueuePanel()
+        nowPlayingPanel = buildNowPlayingPanel()
         bodyFrame.addView(nowPlayingPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        bodyFrame.addView(queuePanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (!hasSplitLyrics) {
+            bodyFrame.addView(queuePanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
         dlBar = buildDownloadBar()
         bodyFrame.addView(dlBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(6) })
         rootView.addView(bodyFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -370,9 +384,9 @@ class NowPlayingDialog(
     private fun buildLyricContainer(): LinearLayout {
         lyricContainer = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = if (hasSplitLyrics || showLyricsInCover) View.VISIBLE else View.GONE
+            visibility = if (isLyricsVisible) View.VISIBLE else View.GONE
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            if (!hasSplitLyrics) setOnClickListener { toggleCoverLyrics(false) }
+            if (!hasSplitLyrics) setOnClickListener { switchPanel(0) }
         }
         lyricList = ListView(ctx).apply {
             divider = null
@@ -390,7 +404,7 @@ class NowPlayingDialog(
                         android.view.MotionEvent.ACTION_UP -> {
                             if (kotlin.math.abs(ev.x - downX) < dp(10) && kotlin.math.abs(ev.y - downY) < dp(10) &&
                                 pointToPosition(ev.x.toInt(), ev.y.toInt()) == android.widget.AdapterView.INVALID_POSITION
-                            ) toggleCoverLyrics(false)
+                            ) switchPanel(0)
                         }
                     }
                     false
@@ -412,7 +426,7 @@ class NowPlayingDialog(
             gravity = Gravity.CENTER
             visibility = View.GONE
             setPadding(dp(20), dp(20), dp(20), dp(20))
-            if (!hasSplitLyrics) setOnClickListener { toggleCoverLyrics(false) }
+            if (!hasSplitLyrics) setOnClickListener { switchPanel(0) }
         }
         lyricEmptyTitle = TextView(ctx).apply {
             textSize = 16f
@@ -633,7 +647,7 @@ class NowPlayingDialog(
         coverBox = FrameLayout(ctx).apply {
             clipToOutline = true
             isFocusable = true
-            setOnClickListener { toggleCoverLyrics(true) }
+            setOnClickListener { switchPanel(2) }
         }
         coverImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         coverBox.addView(coverImg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -657,17 +671,31 @@ class NowPlayingDialog(
                 coverBox = FrameLayout(ctx).apply { clipToOutline = true }
                 coverImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
                 coverBox.addView(coverImg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                val wideCover = minOf(dp(264), (dm.heightPixels - dp(390)).coerceAtLeast(dp(140)))
+                val wideCover = minOf(dp(if (isThreeColLayout) 248 else 264), (dm.heightPixels - dp(390)).coerceAtLeast(dp(140)))
                 coverWrap.addView(coverBox, LinearLayout.LayoutParams(wideCover, wideCover))
                 leftCol.addView(coverWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
             }
             buildControlsBlock(leftCol)
-            split.addView(leftCol, LinearLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(24) })
-            val rightView: View = if (isShortLandscape) {
-                val side = minOf(dp(264), (dm.heightPixels - dp(96)).coerceAtLeast(dp(140)), (dm.widthPixels - dp(420)).coerceAtLeast(dp(140)))
-                buildCoverLyricsStage(side)
-            } else buildLyricContainer()
-            split.addView(rightView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            val leftW = dp(if (isThreeColLayout) 316 else 340)
+            split.addView(leftCol, LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(if (isThreeColLayout) 20 else 24) })
+            when {
+                isThreeColLayout -> {
+                    split.addView(buildLyricContainer(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(20) })
+                    queuePanel.visibility = View.VISIBLE
+                    split.addView(queuePanel, LinearLayout.LayoutParams(dp(316), ViewGroup.LayoutParams.MATCH_PARENT))
+                }
+                hasSplitLyrics -> {
+                    val rightPane = FrameLayout(ctx).apply {
+                        addView(buildLyricContainer(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                        addView(queuePanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    }
+                    split.addView(rightPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                }
+                else -> {
+                    val side = minOf(dp(264), (dm.heightPixels - dp(96)).coerceAtLeast(dp(140)), (dm.widthPixels - dp(420)).coerceAtLeast(dp(140)))
+                    split.addView(buildCoverLyricsStage(side), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                }
+            }
             return split
         }
 
@@ -692,7 +720,7 @@ class NowPlayingDialog(
                 val curVis = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
                 val target = (if (curVis in firstVisiblePosition..lastVisiblePosition) curVis else firstVisiblePosition)
                     .coerceIn(0, (cachedVisibleQueueIndices.lastIndex).coerceAtLeast(0))
-                val mainArea = (getChildAt(target - firstVisiblePosition) as? ViewGroup)?.getChildAt(1)
+                val mainArea = (getChildAt(target - firstVisiblePosition) as? ViewGroup)?.getChildAt(0)
                 if (mainArea != null && mainArea.isFocusable && mainArea.requestFocus()) return true
                 return super.onRequestFocusInDescendants(direction, previouslyFocusedRect)
             }
@@ -731,17 +759,17 @@ class NowPlayingDialog(
     }
 
     private class QueueRowHolder(
-        val dragIv: ImageView,
         val cover: ImageView,
         val t1: TextView,
         val t2: TextView,
-        val badgeTv: TextView,
-        val delBtn: ImageView,
+        val vipTv: TextView,
+        val dragIv: ImageView,
+        val moreBtn: ImageView,
         var rowBg: Int = Int.MIN_VALUE,
         var coverBg: Int = Int.MIN_VALUE,
-        var badgeBg: Int = Int.MIN_VALUE,
+        var vipBg: Int = Int.MIN_VALUE,
         var dragColor: Int = Int.MIN_VALUE,
-        var delColor: Int = Int.MIN_VALUE
+        var moreColor: Int = Int.MIN_VALUE
     )
 
     private fun createQueueRow(): LinearLayout {
@@ -749,15 +777,8 @@ class NowPlayingDialog(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            setPadding(dp(4), dp(8), dp(8), dp(8))
+            setPadding(dp(8), dp(8), dp(6), dp(8))
         }
-        val dragIv = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            isFocusable = true
-            contentDescription = tr("拖动排序", "Drag to reorder")
-        }
-        row.addView(dragIv, LinearLayout.LayoutParams(dp(28), dp(36)).apply { rightMargin = dp(4) })
-
         val cover = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
@@ -769,10 +790,11 @@ class NowPlayingDialog(
             addView(t1)
             addView(t2)
         }
-        val badgeTv = TextView(ctx).apply {
-            textSize = 10.5f
+        val vipTv = TextView(ctx).apply {
+            textSize = 10f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(7), dp(3), dp(7), dp(3))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            visibility = View.GONE
         }
         val mainArea = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -781,17 +803,26 @@ class NowPlayingDialog(
             setPadding(dp(2), dp(2), dp(4), dp(2))
             addView(cover, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(10) })
             addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(badgeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
+            addView(vipTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
         }
-        row.addView(mainArea, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
+        row.addView(mainArea, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(2) })
 
-        val delBtn = ImageView(ctx).apply {
+        val dragIv = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            isFocusable = false
+            alpha = 0.72f
+            contentDescription = tr("拖动排序", "Drag to reorder")
+        }
+        row.addView(dragIv, LinearLayout.LayoutParams(dp(22), dp(36)).apply { rightMargin = dp(2) })
+
+        val moreBtn = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             isFocusable = true
-            contentDescription = tr("移出队列", "Remove from queue")
+            alpha = 0.78f
+            contentDescription = tr("更多操作", "More")
         }
-        row.addView(delBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
-        row.tag = QueueRowHolder(dragIv, cover, t1, t2, badgeTv, delBtn)
+        row.addView(moreBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
+        row.tag = QueueRowHolder(cover, t1, t2, vipTv, dragIv, moreBtn)
         return row
     }
 
@@ -806,30 +837,19 @@ class NowPlayingDialog(
         if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(12)) }
         row.alpha = if (position == dragQueueIdx) 0.28f else 1f
 
-        val mainArea = row.getChildAt(1)
+        val mainArea = row.getChildAt(0)
+        val canDrag = !ctx.isTelevision() && cachedVisibleQueueIndices.size > 1
+        h.dragIv.visibility = if (canDrag) View.VISIBLE else View.GONE
         if (h.dragColor != th.text3) {
             h.dragColor = th.text3
-            h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, th.text3, dp(16)))
-            h.dragIv.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
+            h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, th.text3, dp(15)))
             mainArea.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
-        }
-        h.dragIv.setOnKeyListener { _, code, ev ->
-            if (ev.action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) {
-                val visIdx = cachedVisibleQueueIndices.indexOf(position)
-                val nextVis = visIdx + (if (code == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
-                if (visIdx >= 0 && nextVis in cachedVisibleQueueIndices.indices) {
-                    val to = cachedVisibleQueueIndices[nextVis]
-                    engine.moveQueueItem(position, to)
-                    if (nextVis <= queueList.firstVisiblePosition || nextVis >= queueList.lastVisiblePosition) queueList.setSelection(nextVis)
-                    focusQueueChildBeforeDraw(nextVis, 0)
-                    return@setOnKeyListener true
-                }
-            }
-            false
         }
         mainArea.setOnClickListener {
             if (position == engine.currentIndex) {
-                if (engine.isPlaying || engine.isBuffering) switchPanel(0) else engine.resume()
+                if (engine.isPlaying || engine.isBuffering) {
+                    if (!isThreeColLayout) switchPanel(0)
+                } else engine.resume()
             } else engine.playIndex(position)
         }
         h.dragIv.setOnTouchListener { v, ev ->
@@ -911,20 +931,24 @@ class NowPlayingDialog(
         h.t2.text = if (item.kind == "podcast") listOfNotNull(item.artist.ifEmpty { null }, item.duration.ifEmpty { null }, if (cachedPlayedKeys.contains(item.key)) tr("已听", "Played") else null).joinToString(" · ") else item.artist.ifEmpty { if (item.kind == "radio") tr("网络电台", "Radio") else tr("曲库", "Lib") }
         h.t2.setTextColor(th.text2)
 
-        h.badgeTv.text = item.sourceLabel
-        h.badgeTv.setTextColor(th.text2)
-        if (h.badgeBg != th.cardHover) { h.badgeBg = th.cardHover; h.badgeTv.background = roundRect(th.cardHover, dp(8)) }
-
-        if (h.delColor != th.text3) {
-            h.delColor = th.text3
-            h.delBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MINUS_CIRCLE, th.text3, dp(18)))
-            h.delBtn.background = focusRingBg(Color.TRANSPARENT, dp(20), th.accent)
+        if (item.vipTag.isNotEmpty()) {
+            val unlocked = isVipUnlocked(item)
+            h.vipTv.visibility = View.VISIBLE
+            h.vipTv.text = item.vipTag
+            val vipBg = if (unlocked) Color.argb(40, 245, 158, 11) else th.line
+            h.vipTv.setTextColor(if (unlocked) Color.parseColor(if (th.isDark) "#FBBF24" else "#B45309") else th.text3)
+            if (h.vipBg != vipBg) { h.vipBg = vipBg; h.vipTv.background = roundRect(vipBg, dp(6)) }
+        } else {
+            h.vipTv.visibility = View.GONE
         }
-        h.delBtn.setOnClickListener {
-            val keepFocus = h.delBtn.hasFocus() && (!rootView.isInTouchMode || ctx.isTelevision())
-            val visIdx = cachedVisibleQueueIndices.indexOf(position)
-            (onRemoveFromQueue ?: engine::removeFromQueue)(position)
-            if (keepFocus) focusQueueChildBeforeDraw(visIdx.coerceAtMost(cachedVisibleQueueIndices.lastIndex), 2)
+
+        if (h.moreColor != th.text3) {
+            h.moreColor = th.text3
+            h.moreBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MORE, th.text3, dp(16)))
+            h.moreBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), th.accent)
+        }
+        h.moreBtn.setOnClickListener {
+            onQueueItemLongClick?.invoke(it, position) ?: (onRemoveFromQueue ?: engine::removeFromQueue)(position)
         }
     }
 
@@ -949,26 +973,14 @@ class NowPlayingDialog(
         vto.addOnPreDrawListener(listener)
     }
 
-    private fun toggleCoverLyrics(show: Boolean) {
-        if (hasSplitLyrics) return
-        if (show && (engine.currentTrack?.supportsLyrics != true || engine.lyrics.isEmpty())) return
-        showLyricsInCover = show
-        updateLyricsVisibility()
-        if (show) {
-            activeLyricIdx = engine.activeLyricIndex()
-            lyricAdapter.notifyDataSetChanged()
-            scrollToActiveLyric(force = true, instant = true)
-        }
-    }
-
     private fun updateLyricsVisibility() {
-        val lyricsVisible = activePanel == 0 && (hasSplitLyrics || showLyricsInCover)
+        val lyricsVisible = isLyricsVisible
         if (!hasSplitLyrics) {
-            coverBox.visibility = if (showLyricsInCover) View.GONE else View.VISIBLE
-            lyricContainer.visibility = if (showLyricsInCover) View.VISIBLE else View.GONE
+            coverBox.visibility = if (activePanel == 2) View.GONE else View.VISIBLE
+            lyricContainer.visibility = if (activePanel == 2) View.VISIBLE else View.GONE
         } else {
             coverBox.visibility = View.VISIBLE
-            lyricContainer.visibility = View.VISIBLE
+            lyricContainer.visibility = if (lyricsVisible) View.VISIBLE else View.GONE
         }
         if (lyricsVisible) {
             val empty = engine.lyrics.isEmpty()
@@ -1003,8 +1015,7 @@ class NowPlayingDialog(
     }
 
     private fun scrollToActiveLyric(force: Boolean = false, instant: Boolean = false) {
-        val lyricsVisible = activePanel == 0 && (hasSplitLyrics || showLyricsInCover)
-        if (!lyricsVisible || engine.lyrics.isEmpty()) return
+        if (!isLyricsVisible || engine.lyrics.isEmpty()) return
         val idx = engine.activeLyricIndex()
         if (idx < 0) return
         if (!force && idx == lastScrolledLyricIdx) return
@@ -1025,38 +1036,53 @@ class NowPlayingDialog(
         val row = if (last >= first && target in first..last) queueList.getChildAt(target - first) as? ViewGroup else null
         val fullyVisible = row != null && queueList.height > 0 &&
             row.top >= queueList.paddingTop && row.bottom <= queueList.height - queueList.paddingBottom
-        val child = if (fullyVisible) row?.getChildAt(1) else null
+        val child = if (fullyVisible) row?.getChildAt(0) else null
         if (child != null && child.isAttachedToWindow) child.requestFocus()
         else {
             if (!fullyVisible) queueList.setSelection(target)
-            focusQueueChildBeforeDraw(target, 1)
+            focusQueueChildBeforeDraw(target, 0)
         }
     }
 
     private fun focusActivePanel() {
-        if (activePanel == 0) playPauseBtn.requestFocus() else focusQueueRow()
+        if (!isThreeColLayout && activePanel == 1) focusQueueRow() else playPauseBtn.requestFocus()
     }
 
     private fun switchPanel(idx: Int, animate: Boolean = true) {
         clearQueueDrag()
-        val clamped = if (idx == 1) 1 else 0
+        val clamped = when (idx) { 1 -> 1; 2 -> 2; else -> 0 }
         val changed = clamped != activePanel
-        val focusInHidden = (clamped == 0 && queuePanel.hasFocus()) || (clamped == 1 && nowPlayingPanel.hasFocus())
+        val focusInHidden = (!hasSplitLyrics && clamped != 1 && queuePanel.hasFocus()) || (!hasSplitLyrics && clamped == 1 && nowPlayingPanel.hasFocus())
         activePanel = clamped
-        if (animate && changed && ::bodyFrame.isInitialized) {
+        if (animate && changed && ::bodyFrame.isInitialized && !isThreeColLayout) {
             TransitionManager.beginDelayedTransition(bodyFrame, Fade().apply {
                 duration = 160L
                 addTarget(nowPlayingPanel)
                 addTarget(queuePanel)
+                addTarget(lyricContainer)
             })
         }
-        nowPlayingPanel.visibility = if (clamped == 0) View.VISIBLE else View.GONE
-        queuePanel.visibility = if (clamped == 1) View.VISIBLE else View.GONE
-        if (clamped == 0 && (hasSplitLyrics || showLyricsInCover)) lastScrolledLyricIdx = engine.activeLyricIndex()
+        when {
+            isThreeColLayout -> {
+                nowPlayingPanel.visibility = View.VISIBLE
+                lyricContainer.visibility = View.VISIBLE
+                queuePanel.visibility = View.VISIBLE
+            }
+            hasSplitLyrics -> {
+                nowPlayingPanel.visibility = View.VISIBLE
+                lyricContainer.visibility = if (clamped != 1) View.VISIBLE else View.GONE
+                queuePanel.visibility = if (clamped == 1) View.VISIBLE else View.GONE
+            }
+            else -> {
+                nowPlayingPanel.visibility = if (clamped != 1) View.VISIBLE else View.GONE
+                queuePanel.visibility = if (clamped == 1) View.VISIBLE else View.GONE
+            }
+        }
+        if (isLyricsVisible) lastScrolledLyricIdx = engine.activeLyricIndex()
         applyTheme()
         refresh()
         if (focusInHidden) focusActivePanel()
-        if (clamped == 0 && (hasSplitLyrics || showLyricsInCover)) {
+        if (isLyricsVisible) {
             scrollToActiveLyric(force = true, instant = true)
         }
     }
@@ -1069,8 +1095,9 @@ class NowPlayingDialog(
             intArrayOf(t.card, t.bg)
         )
         segWrap.background = roundRect(t.line, dp(20))
-        styleSegBtn(tabNowBtn, activePanel == 0, t)
-        styleSegBtn(tabQueueBtn, activePanel == 1, t)
+        styleSegBtn(tabNowBtn, isThreeColLayout || (!hasSplitLyrics && activePanel == 0), t)
+        styleSegBtn(tabLyricBtn, isThreeColLayout || (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t)
+        styleSegBtn(tabQueueBtn, isThreeColLayout || activePanel == 1, t)
 
         closeBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BACK, t.text2, dp(18)))
         closeBtn.background = focusRingBg(t.subtleCircleColor(), dp(20), t.accent)
@@ -1257,7 +1284,6 @@ class NowPlayingDialog(
         infoBtn.visibility = if (onShowTrackInfo != null && t != null) View.VISIBLE else View.GONE
 
         val live = t?.isLive == true
-        if (showLyricsInCover && t?.supportsLyrics != true) toggleCoverLyrics(false)
         val liveVis = if (live) View.VISIBLE else View.GONE
         val progVis = if (live) View.GONE else View.VISIBLE
         if (liveBadgeRow.visibility != liveVis) liveBadgeRow.visibility = liveVis
@@ -1337,7 +1363,7 @@ class NowPlayingDialog(
         // 队列栏
         val qSize = engine.queue.size
         if (qSize == 0 && queuePanel.hasFocus()) tabQueueBtn.requestFocus()
-        queueMoreBtn.visibility = if (activePanel == 1 && qSize > 0) View.VISIBLE else View.INVISIBLE
+        queueMoreBtn.visibility = if (isQueueVisible && qSize > 0) View.VISIBLE else View.INVISIBLE
         if (qSize > 0) {
             val store = UserStore.get(ctx)
             val podFeed = queuePodcastFeed()
@@ -1351,14 +1377,14 @@ class NowPlayingDialog(
         queueList.visibility = if (qSize == 0) View.GONE else View.VISIBLE
 
         updateLyricsVisibility()
-        if (activePanel == 0 && (hasSplitLyrics || showLyricsInCover)) {
+        if (isLyricsVisible) {
             activeLyricIdx = engine.activeLyricIndex()
             ifChanged("lyric", "${engine.playSeq}|${engine.lyrics.size}|$activeLyricIdx|${th.accent}|${th.text}|${th.text2}") {
                 lyricAdapter.notifyDataSetChanged()
                 scrollToActiveLyric()
             }
         }
-        if (activePanel == 1) {
+        if (isQueueVisible) {
             val favVer = UserStore.get(ctx).playlistVersion
             ifChanged("queue", "${engine.queueVersion}|${engine.currentIndex}|${engine.isPlaying}|${engine.isBuffering}|$podcastUnheardOnly|$favVer|${th.accent}|${th.card}|${th.text}") {
                 queueAdapter.notifyDataSetChanged()
@@ -1485,9 +1511,9 @@ class NowPlayingDialog(
     private fun dp(v: Int): Int = ctx.dp(v)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && activePanel == 1 && cachedVisibleQueueIndices.isNotEmpty()) {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isQueueVisible && !isThreeColLayout && cachedVisibleQueueIndices.isNotEmpty()) {
             val cur = currentFocus
-            if (cur === closeBtn || cur === tabNowBtn || cur === tabQueueBtn || cur === queueMoreBtn) {
+            if (cur === closeBtn || cur === tabNowBtn || cur === tabLyricBtn || cur === tabQueueBtn || cur === queueMoreBtn) {
                 focusQueueRow()
                 return true
             }
@@ -1517,8 +1543,8 @@ class NowPlayingDialog(
             if (!shift && event.repeatCount == 0) when (keyCode) {
                 KeyEvent.KEYCODE_SPACE -> { engine.togglePlayPause(); return true }
                 KeyEvent.KEYCODE_F -> { engine.currentTrack?.let { onToggleFavorite(it) }; return true }
-                KeyEvent.KEYCODE_L -> { if (activePanel != 1) dismiss() else { showLyricsInCover = !hasSplitLyrics && engine.currentTrack?.supportsLyrics == true; switchPanel(0) }; return true }
-                KeyEvent.KEYCODE_Q -> { if (activePanel == 1) dismiss() else switchPanel(1); return true }
+                KeyEvent.KEYCODE_L -> { if (isLyricsVisible) dismiss() else switchPanel(2); return true }
+                KeyEvent.KEYCODE_Q -> { if (isQueueVisible) dismiss() else switchPanel(1); return true }
             }
         }
         return super.onKeyDown(keyCode, event)
