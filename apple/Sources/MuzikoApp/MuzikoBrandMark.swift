@@ -987,13 +987,11 @@ struct MuzikoTextEditorCard: View {
         .frame(minHeight: minHeight, maxHeight: .infinity)
         .overlay(alignment: .top) {
             LinearGradient(colors: [pal.bg, pal.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 12)
-                .allowsHitTesting(false)
+                .frame(height: 12).opacity(text.isEmpty ? 0 : 1).allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) {
             LinearGradient(colors: [pal.bg.opacity(0), pal.bg], startPoint: .top, endPoint: .bottom)
-                .frame(height: 12)
-                .allowsHitTesting(false)
+                .frame(height: 12).opacity(text.isEmpty ? 0 : 1).allowsHitTesting(false)
         }
         .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
@@ -1057,30 +1055,23 @@ private struct MuzikoNoWrapTextView: NSViewRepresentable {
 
 private struct MuzikoVerticalEdgeFadeModifier: ViewModifier {
     let height: CGFloat
-    @State private var canUp = false
-    @State private var canDown = false
+    @State private var edges: UInt8 = 0
 
     func body(content: Content) -> some View {
         if #available(macOS 15.0, iOS 18.0, *) {
             content
-                .onScrollGeometryChange(for: SIMD2<Int>.self) { geo in
-                    let maxY = geo.contentSize.height - geo.containerSize.height
+                .onScrollGeometryChange(for: UInt8.self) { geo in
+                    let maxY = geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom - geo.containerSize.height
                     let y = geo.contentOffset.y + geo.contentInsets.top
-                    return SIMD2(maxY > 2 && y > 2 ? 1 : 0, maxY > 2 && y < maxY - 2 ? 1 : 0)
+                    return (maxY > 2 && y > 2 ? 1 : 0) | (maxY > 2 && y < maxY - 2 ? 2 : 0)
                 } action: { _, v in
-                    let u = v.x != 0, d = v.y != 0
-                    if canUp != u { canUp = u }
-                    if canDown != d { canDown = d }
+                    if edges != v { edges = v }
                 }
                 .mask {
                     VStack(spacing: 0) {
-                        if canUp {
-                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: height)
-                        }
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: (edges & 1) != 0 ? height : 0)
                         Color.black
-                        if canDown {
-                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: height)
-                        }
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: (edges & 2) != 0 ? height : 0)
                     }
                 }
         } else {

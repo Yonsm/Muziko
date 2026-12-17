@@ -253,7 +253,7 @@ public struct AppleVIPSheet: View {
                     Task {
                         await state.deleteVip(platform: targetID)
                         isDeleting = false
-                        if selectedID == targetID { cookieInput = "" }
+                        if selectedID == targetID, !(vipMap[targetID]?.loggedIn ?? false) { cookieInput = "" }
                     }
                 }
                 .disabled(isBusy).fixedSize(horizontal: true, vertical: false)
@@ -323,7 +323,7 @@ public struct AppleVIPSheet: View {
                         MuzikoBtn(tr("打开官网", "Open Site"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(url) }
                     }
                     Spacer(minLength: 4)
-                    MuzikoBtn(isSaving ? tr("保存中…", "Saving…") : tr("保存", "Save"), pal: pal, variant: .primary, size: .md) {
+                    MuzikoBtn(tr("保存", "Save"), pal: pal, variant: .primary, size: .md, loading: isSaving) {
                         let raw = trimmedCookie, targetID = pf.id
                         guard !raw.isEmpty, !isBusy else { return }
                         isCookieFocused = false; isSaving = true
@@ -340,13 +340,8 @@ public struct AppleVIPSheet: View {
     }
 
     private func statusSummary(for vip: VIPStatus, state: VIPTokenState) -> String {
-        let stateText: String = switch state {
-        case .valid: tr("有效", "Valid")
-        case .invalid: tr("已失效", "Expired")
-        case .untested: tr("待验证", "Unverified")
-        case .none: tr("已登录", "Signed in")
-        }
-        return [vip.vipLabel, stateText, vip.nickname, vip.tokenReason].filter { !$0.isEmpty }.joined(separator: " · ")
+        let tag = state == .invalid ? tr("已失效", "Expired") : (state == .untested ? tr("待验证", "Unverified") : (vip.nickname.isEmpty && vip.vipLabel.isEmpty ? tr("已登录", "Signed in") : ""))
+        return [vip.nickname, vip.vipLabel, tag, vip.tokenReason].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func statusColor(_ st: VIPTokenState) -> Color {
