@@ -204,8 +204,10 @@
             }
           } else if (r.status === 'ok') {
             stopQrPoll();
-            if (st) st.textContent = tr('登录成功，可点击二维码重新扫码', 'Signed in — tap QR to rescan');
             await finishVipChange(r.vips, tr('已登录：', 'Signed in: ') + vipLabel(platform));
+            if ($('vipModal') && $('vipModal').classList.contains('open') && selectedVipPlatform === platform) {
+              showManualPanel(platform);
+            }
           }
         } catch (_) {} finally {
           qrPolling = false;
@@ -230,7 +232,7 @@
     if (loginBtn) {
       if (url) {
         loginBtn.href = url;
-        loginBtn.textContent = tr('打开' + label + ' ↗', 'Open ' + label + ' ↗');
+        loginBtn.textContent = tr('打开官网 ↗', 'Open Site ↗');
         loginBtn.style.display = '';
       } else {
         loginBtn.removeAttribute('href');
