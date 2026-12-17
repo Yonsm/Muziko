@@ -3340,7 +3340,7 @@ struct SourcesDialogState : DialogBase {
   MuzikoClient::SourcesResult res, pending_res;
   std::string pending_err, pending_keep_id;
   bool pending_exit_edit = false, pending_is_save = false, pending_is_init = false, pending_copy_after = false;
-  RECT tab_seg_rc{}, list_rc{};
+  RECT tab_seg_rc{}, list_rc{}, edit_card_rc{};
   HWND ed_hint = nullptr, ed = nullptr;
   HWND btn_tab_sw = nullptr, btn_tab_ed = nullptr;
   HWND btn_cp = nullptr, btn_reset = nullptr, btn_save = nullptr;
@@ -3478,9 +3478,16 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       st->list_rc = {pad, body_top, pad + body_w, body_top + body_h};
       st->sb_on_scroll = [s = st.get()](HWND h, int ny) { if (!s->edit_mode) s->scroll_to(h, ny, true); };
       st->ed_hint = mk_static(hwnd, *st, tr(L"编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", L"Edit muziko.src JSON, or paste Tianshu / config URL"), pad, body_top, body_w, hint_h, st->font, false, true);
-      st->ed = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, pad, body_top + hint_h + hint_gap, body_w, body_h - hint_h - hint_gap, hwnd, nullptr, nullptr, nullptr);
+      int ed_top = body_top + hint_h + hint_gap, ed_h = body_h - hint_h - hint_gap, ep = S(10);
+      st->edit_card_rc = {pad, ed_top, pad + body_w, ed_top + ed_h};
+      st->ed = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN,
+                               st->edit_card_rc.left + ep, st->edit_card_rc.top + ep,
+                               (st->edit_card_rc.right - st->edit_card_rc.left) - ep * 2,
+                               (st->edit_card_rc.bottom - st->edit_card_rc.top) - ep * 2, hwnd, nullptr, nullptr, nullptr);
       SetWindowTheme(st->ed, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
       SendMessageW(st->ed, WM_SETFONT, reinterpret_cast<WPARAM>(mono_font ? mono_font : st->font), TRUE); SendMessageW(st->ed, EM_SETLIMITTEXT, 0, 0);
+      attach_multiline_placeholder(st->ed, tr(L"输入 JSON，或粘贴天书 / 配置链接", L"Enter JSON, or paste Tianshu / config URL"),
+                                   mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);
       int by = rc.bottom - pad - bh;
       st->btn_cp = mk_btn(hwnd, tr(L"天书", L"Tianshu"), pad, by, bw, bh, kIdSrcCopy, st->font);
       st->btn_reset = mk_btn(hwnd, tr(L"默认", L"Default"), pad + bw + gap, by, bw, bh, kIdSrcReset, st->font);
@@ -3494,6 +3501,10 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       HDC hdc = bp.dc();
       auto S = [&](int d) { return st->S(d); };
       draw_round_box(hdc, st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
+      if (st->edit_mode && st->edit_card_rc.right > st->edit_card_rc.left) {
+        bool focused = (GetFocus() == st->ed);
+        draw_round_box(hdc, st->edit_card_rc, S(12), st->tg.surface, focused ? st->tg.accent : st->tg.border, 1);
+      }
       if (!st->edit_mode) {
         draw_round_box(hdc, st->list_rc, S(16), st->tg.card, st->tg.border, 1);
         int saved = SaveDC(hdc);
