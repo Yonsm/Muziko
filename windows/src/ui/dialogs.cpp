@@ -2587,8 +2587,8 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
                (st->edit_card_rc.bottom - st->edit_card_rc.top) - ep * 2, FALSE);
     EnableWindow(st->edit_cookie, !busy);
     if (!meta.login_url.empty()) {
-      SetWindowTextW(st->btn_open_url, tr(L"打开官网", L"Open Site"));
-      MoveWindow(st->btn_open_url, pad, fby, S(100), fbh, FALSE);
+      SetWindowTextW(st->btn_open_url, tr(L"打开官网 ↗", L"Open Site ↗"));
+      MoveWindow(st->btn_open_url, pad, fby, S(110), fbh, FALSE);
       EnableWindow(st->btn_open_url, !busy);
       ShowWindow(st->btn_open_url, SW_SHOW);
     }
@@ -2647,7 +2647,7 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
                                 pad, S(140), cw - pad * 2, S(240), st->f_mono ? st->f_mono : st->f_body, kIdVipEdit);
       attach_multiline_placeholder(st->edit_cookie, tr(L"粘贴整段 Cookie 或 Copy as cURL", L"Paste full Cookie or Copy as cURL"),
                                    mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);
-      st->btn_open_url = mk_btn(hwnd, tr(L"打开官网", L"Open Site"), pad, 0, S(100), S(34), kIdVipOpenUrl, st->f_small);
+      st->btn_open_url = mk_btn(hwnd, tr(L"打开官网 ↗", L"Open Site ↗"), pad, 0, S(110), S(34), kIdVipOpenUrl, st->f_small);
       st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), 0, 0, S(88), S(34), kIdVipSave, st->f_body);
       size_t init_idx = 0;
       for (size_t i = 0; i < st->sources.size(); ++i) {
@@ -3176,7 +3176,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       st->tab_seg_rc = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
       st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), seg_x + pad_x, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabQr, font);
       st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), seg_x + pad_x + tab_w + tab_gap, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabText, font);
-      int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(116) : S(156);
+      int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(124) : S(168);
       int stage_h = (std::max)(S(200), by - S(12) - content_top);
       int status_h = S(24), gap_s = S(12);
       int qr_sz = std::clamp(stage_h - status_h - gap_s - S(12), S(160), S(264));
@@ -3184,7 +3184,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       int qr_x = (cw - qr_sz) / 2;
       st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
       st->hwnd_qr_status = mk_static(hwnd, *st, tr(L"正在准备…", L"Preparing…"), pad, qr_y + qr_sz + gap_s, cw - pad * 2, status_h, st->f_small, false, true, SS_CENTER);
-      st->btn_open_url = mk_btn(hwnd, tr(L"打开迁移页", L"Open Transfer Page"), (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl, font);
+      st->btn_open_url = mk_btn(hwnd, tr(L"打开迁移页 ↗", L"Open Transfer Page ↗"), (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl, font);
       const wchar_t* thint = (st->kind == "vip") ? tr(L"复制平台账号天书，或粘贴导入（含凭据，请勿泄露）", L"Copy account Tianshu, or paste to import (contains credentials)")
                            : (st->kind == "sources" ? tr(L"复制动态音源天书，或粘贴天书 / JSON / 链接导入", L"Copy sources Tianshu, or paste Tianshu / JSON / URL")
                                                     : tr(L"复制用户数据天书，或粘贴天书 / JSON 导入", L"Copy user data Tianshu, or paste Tianshu / JSON"));
