@@ -345,7 +345,7 @@ public struct NowPlayingSheetView: View {
         let reserve = infoHeightReserve(size: size)
         if cols >= 2 {
             let rightIsQueue = (selectedPanel == 1)
-            let colW = max(240, (size.width - 44 - CGFloat(cols - 1) * 24) / CGFloat(cols))
+            let colW = max(240, (size.width - 28 - CGFloat(cols - 1) * 24) / CGFloat(cols))
             let coverSide = min(colW - (cols == 3 ? 16 : 24), 300, max(140, size.height - reserve))
             let coverTap: (() -> Void)? = cols == 2 ? { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = rightIsQueue ? 2 : 1 } } : nil
             HStack(alignment: .center, spacing: 24) {
@@ -360,7 +360,7 @@ public struct NowPlayingSheetView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if selectedPanel == 1 {
@@ -783,7 +783,7 @@ public struct NowPlayingSheetView: View {
                                     queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
                                 }
                             }
-                            .padding(.leading, 6).padding(.trailing, 10)
+                            .padding(.leading, 4).padding(.trailing, 8)
                             .frame(minHeight: inColumn ? max(0, listGeo.size.height - 28) : nil, alignment: .center)
                             .padding(.vertical, 14)
                         }
