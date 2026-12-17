@@ -31,7 +31,6 @@ public struct SettingsView: View {
     @State private var aboutRows: [[String]] = []
     @State private var aboutSeq: Int = 0
     #if os(macOS)
-    @State private var hoveredQuality: AudioQuality? = nil
     @State private var hoveredRemoteAddr: Bool = false
     #endif
 
@@ -173,40 +172,15 @@ public struct SettingsView: View {
                     )
                 }
                 kvRow(tr("播放音质", "Quality")) {
-                    HStack(spacing: 2) {
-                        ForEach(AudioQuality.allCases) { q in
-                            let active = (player.audioQuality == q)
-                            #if os(macOS)
-                            let isHovered = (hoveredQuality == q && !active)
-                            let fg = active ? pal.chipActiveFg : (isHovered ? pal.text : pal.text2)
-                            let bg = active ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear)
-                            #else
-                            let fg = active ? pal.chipActiveFg : pal.text2
-                            let bg = active ? pal.chipActiveBg : Color.clear
-                            #endif
-                            Button {
+                    MuzikoSegmentBar(
+                        items: AudioQuality.allCases.map { q in
+                            (q.label, player.audioQuality == q, {
                                 player.audioQuality = q
                                 state.showToast(tr("音质已切换：\(q.label)", "Quality: \(q.label)"))
-                            } label: {
-                                Text(q.label)
-                                    .font(.system(size: MuzikoBtnSize.sm.fontSize, weight: .medium))
-                                    .foregroundStyle(fg)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 11)
-                                    .frame(height: MuzikoBtnSize.sm.height - 6)
-                                    .background(bg, in: Capsule())
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(.muzikoPlain)
-                            #if os(macOS)
-                            .onHover { hoveredQuality = $0 ? q : (hoveredQuality == q ? nil : hoveredQuality) }
-                            #endif
-                        }
-                    }
-                    .padding(3)
-                    .frame(height: MuzikoBtnSize.sm.height)
-                    .background(pal.card, in: Capsule())
-                    .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                            })
+                        },
+                        pal: pal, style: .chip
+                    )
                 }
                 kvRow(tr("动态音源", "Sources")) {
                     HStack(spacing: 6) {
@@ -309,8 +283,7 @@ public struct SettingsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .muzikoInsetCard(pal: pal, radius: 16)
         }
     }
 
@@ -334,8 +307,7 @@ public struct SettingsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .muzikoInsetCard(pal: pal, radius: 16)
         }
     }
 
@@ -478,7 +450,6 @@ struct UpdateSheet: View {
         let t: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let cur = AppState.normalizedVersion(result.currentVersion), latest = AppState.normalizedVersion(result.latestVersion)
         let date = String(t(result.publishedAt).prefix(10)), notes = t(result.releaseNotes), pageURL = URL(string: t(result.releaseUrl)), dlURL = URL(string: t(result.downloadUrl))
-        let box = RoundedRectangle(cornerRadius: 14, style: .continuous)
         #if os(macOS)
         let primaryURL = dlURL ?? pageURL, primaryTitle = tr("下载更新", "Download Update"), primaryIcon = "arrow.down.circle", assetMeta = [result.assetName, result.assetSize > 0 ? ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
         #else
@@ -499,13 +470,13 @@ struct UpdateSheet: View {
                 #if os(macOS)
                 if !assetMeta.isEmpty { Text(assetMeta).font(.system(size: 12, design: .monospaced)).foregroundStyle(pal.text3).lineLimit(1).truncationMode(.middle) }
                 #endif
-            }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1))
+            }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).muzikoInsetCard(pal: pal)
             VStack(alignment: .leading, spacing: 6) {
                 Text(tr("更新内容", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
                 MuzikoAutoScroll {
                     Group { if notes.isEmpty { Text(tr("暂无更新说明", "No release notes provided.")).font(.system(size: 13)).foregroundStyle(pal.text3) } else { releaseNotesView(notes) } }
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
-                }.background(pal.bg, in: box).overlay(box.stroke(pal.line, lineWidth: 1)).clipShape(box)
+                }.muzikoInsetCard(pal: pal).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             HStack(spacing: 8) {
                 MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }
@@ -922,8 +893,7 @@ struct SourcesManageSheet: View {
                                 }
                             }
                             .padding(.horizontal, 14).padding(.vertical, 6)
-                            .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
+                            .muzikoInsetCard(pal: pal, radius: 16)
                         }
                     }
                 }
@@ -990,6 +960,7 @@ struct DataTransferSheet: View {
     @State private var localUrl: String = ""
     @State private var qrStatusText: String = ""
     @State private var qrFailed: Bool = false
+    @State private var qrExpired: Bool = false
     @State private var pollTask: Task<Void, Never>? = nil
     #if os(iOS)
     @State private var safariItem: IdentifiableURL? = nil
@@ -1045,6 +1016,7 @@ struct DataTransferSheet: View {
         pollTask = nil
         sessionID = ""
         qrRefreshing = false
+        qrExpired = false
     }
 
     private func startQR() {
@@ -1052,6 +1024,7 @@ struct DataTransferSheet: View {
         pollTask = nil
         let isRefresh = (qrImageData != nil)
         qrFailed = false
+        qrExpired = false
         if isRefresh {
             qrRefreshing = true
         } else {
@@ -1085,6 +1058,7 @@ struct DataTransferSheet: View {
                     }
                     if st.status == "expired" {
                         sessionID = ""
+                        qrExpired = true
                         qrStatusText = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
                         return
                     }
@@ -1192,7 +1166,7 @@ struct DataTransferSheet: View {
 
     private var qrBody: some View {
         VStack(spacing: 12) {
-            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, showStage: hasLan, pal: pal) { startQR() }
+            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, showStage: hasLan, pal: pal) { startQR() }
 
             Spacer(minLength: 4)
 
@@ -1216,48 +1190,80 @@ struct DataTransferSheet: View {
     }
 }
 
-/// 账号登录与数据迁移共用的二维码展示区与状态条（统一尺寸、点击刷新与报错样式）。
+/// 账号登录与数据迁移共用的二维码展示区与状态条（统一尺寸、点击刷新、加载/过期/悬停反馈与报错样式）。
 struct MuzikoQRStageView: View {
     let imageData: Data?
     let refreshing: Bool
     let statusText: String
     let failed: Bool
+    var expired: Bool = false
     var showStage: Bool = true
+    var cardSize: CGFloat = 264
     let pal: WebPalette
     let onRefresh: () -> Void
+    #if os(macOS)
+    @State private var hovered: Bool = false
+    #endif
 
     var body: some View {
+        let hasImage = !(imageData?.isEmpty ?? true)
+        let needPrompt = !refreshing && (failed || expired)
+        let imgSize = cardSize - 24
         Group {
             if showStage {
+                let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
                 ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white)
-                        .frame(width: 264, height: 264)
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
+                    card.fill(Color.white)
+                        .frame(width: cardSize, height: cardSize)
+                        .overlay(card.stroke(pal.line, lineWidth: 1))
                     if let data = imageData, !data.isEmpty {
                         #if os(macOS)
                         if let img = NSImage(data: data) {
                             Image(nsImage: img).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: 240, height: 240)
-                                .opacity(refreshing ? 0.35 : 1)
+                                .frame(width: imgSize, height: imgSize)
+                                .opacity(refreshing ? 0.25 : (needPrompt ? 0.2 : 1))
                         }
                         #else
                         if let img = UIImage(data: data) {
                             Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: 240, height: 240)
-                                .opacity(refreshing ? 0.35 : 1)
+                                .frame(width: imgSize, height: imgSize)
+                                .opacity(refreshing ? 0.25 : (needPrompt ? 0.2 : 1))
                         }
                         #endif
-                    } else {
+                    }
+                    if refreshing || (!hasImage && !failed) {
                         ProgressView()
+                            .tint(Color(white: 0.25))
+                    } else if needPrompt {
+                        Label(tr("点击刷新", "Tap to refresh"), systemImage: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Color.black.opacity(0.76), in: Capsule())
+                    } else {
+                        #if os(macOS)
+                        if hovered {
+                            Label(tr("点击刷新", "Click to refresh"), systemImage: "arrow.clockwise")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11).padding(.vertical, 5)
+                                .background(Color.black.opacity(0.72), in: Capsule())
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                                .padding(.bottom, 12)
+                                .transition(.opacity)
+                        }
+                        #endif
                     }
                 }
+                .frame(width: cardSize, height: cardSize)
+                .clipShape(card)
                 .fixedSize()
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
                 .contentShape(Rectangle())
-                .onTapGesture { onRefresh() }
+                .onTapGesture { if !refreshing { onRefresh() } }
                 #if os(macOS)
+                .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovered = h } }
                 .help(tr("点击刷新二维码", "Click to refresh QR"))
                 #endif
             } else {
