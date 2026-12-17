@@ -118,11 +118,8 @@
 
   if ($('btnLoadMore')) $('btnLoadMore').onclick = loadMoreBoard;
   $('btnPlay').onclick = togglePlay;
-  $('sheetPlay').onclick = togglePlay;
   $('btnPrev').onclick = playPrev;
-  $('sheetPrev').onclick = playPrev;
   $('btnNext').onclick = () => playNext(false);
-  $('sheetNext').onclick = () => playNext(false);
 
 
   if ($('mineFilterForm')) $('mineFilterForm').onsubmit = (e) => {
@@ -144,9 +141,9 @@
     btn.disabled = true;
     try { await deleteLocalTrackItem(item); } finally { btn.disabled = false; }
   };
-  [$('sheetDownload'), $('embDownload')].forEach((b) => { if (b) b.onclick = dlCurrent; });
-  [$('sheetInfo'), $('embInfo')].forEach((b) => { if (b) b.onclick = infoCurrent; });
-  [$('sheetDelete'), $('embDelete')].forEach((b) => { if (b) b.onclick = delCurrent; });
+  if ($('embDownload')) $('embDownload').onclick = dlCurrent;
+  if ($('embInfo')) $('embInfo').onclick = infoCurrent;
+  if ($('embDelete')) $('embDelete').onclick = delCurrent;
   function suggestedQueuePlaylistName() {
     return (state.queue && state.queue._title) || '';
   }
@@ -169,8 +166,8 @@
     timeUI.cur = timeUI.tot = '00:00';
     timeUI.val = timeUI.buf = -1;
     timeUI.live = false;
-    [elCurTime, elTotTime, elSheetCurTime, elSheetTotTime].forEach((el) => { if (el) el.textContent = '00:00'; });
-    [$('seekBar'), $('sheetSeekBar')].forEach((bar) => { if (bar) { bar.value = '0'; bar.style.setProperty('--buf', '0%'); } });
+    [elCurTime, elTotTime].forEach((el) => { if (el) el.textContent = '00:00'; });
+    if ($('seekBar')) { $('seekBar').value = '0'; $('seekBar').style.setProperty('--buf', '0%'); }
     updateSeekVisual(0);
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = null;
@@ -198,28 +195,22 @@
 
   function updateSeekVisual(pct) {
     $('seekBar').style.setProperty('--pct', pct + '%');
-    if ($('sheetSeekBar')) $('sheetSeekBar').style.setProperty('--pct', pct + '%');
   }
-  [$('seekBar'), $('sheetSeekBar')].forEach((bar) => {
-    if (!bar) return;
+  if ($('seekBar')) {
+    const bar = $('seekBar');
     bar.addEventListener('input', () => {
       state.seeking = true;
-      const v = bar.value;
-      $('seekBar').value = v;
-      if ($('sheetSeekBar')) $('sheetSeekBar').value = v;
-      const pct = parseInt(v, 10) / 10;
+      const pct = parseInt(bar.value, 10) / 10;
       updateSeekVisual(pct);
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        const t = fmtTime((pct / 100) * audio.duration);
-        $('curTime').textContent = t;
-        if ($('sheetCurTime')) $('sheetCurTime').textContent = t;
+        $('curTime').textContent = fmtTime((pct / 100) * audio.duration);
       }
     });
     bar.addEventListener('change', () => {
       seekPlayback((parseInt(bar.value, 10) / 1000) * audio.duration);
       state.seeking = false;
     });
-  });
+  }
   [$('volBar'), $('sheetVolBar')].forEach((bar) => {
     if (bar) bar.addEventListener('input', () => setVolumeUI(parseFloat(bar.value)));
   });
@@ -403,16 +394,14 @@
     if (pct === timeUI.buf) return;
     timeUI.buf = pct;
     $('seekBar').style.setProperty('--buf', pct + '%');
-    if ($('sheetSeekBar')) $('sheetSeekBar').style.setProperty('--buf', pct + '%');
   });
-  const elCurTime = $('curTime'), elTotTime = $('totTime'), elSheetCurTime = $('sheetCurTime'), elSheetTotTime = $('sheetTotTime');
+  const elCurTime = $('curTime'), elTotTime = $('totTime');
   function paintTimeUI() {
     if (!state.mediaItem) return;
     if (isLiveTrack(state.mediaItem)) {
       if (!timeUI.live) {
         timeUI.live = true;
         $('seekBar').value = '0';
-        if ($('sheetSeekBar')) $('sheetSeekBar').value = '0';
         updateSeekVisual(0);
       }
       return;
@@ -423,7 +412,6 @@
     if (cur !== timeUI.cur) {
       timeUI.cur = cur;
       elCurTime.textContent = cur;
-      if (elSheetCurTime) elSheetCurTime.textContent = cur;
     }
     if (dur > 0) {
       if (timeUI.live) { timeUI.live = false; timeUI.tot = ''; timeUI.val = -1; }
@@ -431,21 +419,17 @@
       if (tot !== timeUI.tot) {
         timeUI.tot = tot;
         elTotTime.textContent = tot;
-        if (elSheetTotTime) elSheetTotTime.textContent = tot;
       }
       const val = Math.round((t / dur) * 1000);
       if (val === timeUI.val) return;
       timeUI.val = val;
       $('seekBar').value = String(val);
-      if ($('sheetSeekBar')) $('sheetSeekBar').value = String(val);
       updateSeekVisual(val / 10);
     } else if (!timeUI.live) {
       timeUI.live = true;
       timeUI.tot = '00:00';
       elTotTime.textContent = '00:00';
-      if (elSheetTotTime) elSheetTotTime.textContent = '00:00';
       $('seekBar').value = '0';
-      if ($('sheetSeekBar')) $('sheetSeekBar').value = '0';
       updateSeekVisual(0);
     }
   }
@@ -514,7 +498,7 @@
       const wantQ = e.key === 'q' || e.key === 'Q';
       if (!wantQ && sheetCols() === 1 && !supportsLyrics(currentTrack())) toggleNowPlayingPanel('cover', false);
       else toggleNowPlayingPanel(wantQ ? 'queue' : 'lyric', false);
-    } else if (e.key >= '1' && e.key <= '5' && (!sheetOpen || isWideSheet())) {
+    } else if (e.key >= '1' && e.key <= '5') {
       const btns = [...document.querySelectorAll('.tab-btn')].filter((b) => b.offsetParent !== null);
       const target = btns[Number(e.key) - 1]?.dataset?.tab;
       if (target) { e.preventDefault(); switchTab(target); }

@@ -734,7 +734,7 @@
     e.stopPropagation();
     const items = [];
     const sheetOpen = !!($('sheetBackdrop') && $('sheetBackdrop').classList.contains('open'));
-    const embedded = sheetOpen && isWideSheet();
+    const embedded = sheetOpen;
     const tab = state.activeTab, isCloud = tab === 'mine' && String(state.mineId).startsWith('cloud:');
     let playable = [], dlSrc = [], curDir = localDir || '*', favItems = [], hasAllLib = false, canPushLib = false, canPushFav = false, shufList = [];
     if (embedded) {

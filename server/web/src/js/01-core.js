@@ -390,11 +390,10 @@
   }
   let overlayLocked = false, overlayScrollY = 0, lastOverlayTop, lastEmbeddedSheet = false;
   const sheetCols = () => (window.innerWidth >= 1000 ? 3 : (window.innerWidth >= 720 ? 2 : 1));
-  const isWideSheet = () => sheetCols() >= 2;
   function syncOverlayLock() {
     const top = topOverlay();
     const locked = !!top;
-    const embedded = top === $('sheetBackdrop') && isWideSheet();
+    const embedded = top === $('sheetBackdrop');
     document.body.classList.toggle('sheet-embedded', embedded);
     if (locked !== overlayLocked) {
       overlayLocked = locked;
@@ -418,7 +417,7 @@
       if (mainEl) mainEl.inert = locked;
       document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
     }
-    if (typeof syncSheetSegMount === 'function') syncSheetSegMount();
+    if (typeof syncSheetDockActive === 'function') syncSheetDockActive();
     syncToastPos();
     return top;
   }
