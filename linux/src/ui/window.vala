@@ -63,6 +63,7 @@ namespace Muziko {
                 default_width: ctrl.config.window_w,
                 default_height: ctrl.config.window_h
             );
+            set_size_request (360, 360);
             if (ctrl.config.window_max) maximize ();
             this.controller = ctrl;
             this.client = new MuzikoClient ();
@@ -128,18 +129,25 @@ namespace Muziko {
             });
             now_playing_sheet.delete_local_requested.connect (confirm_delete_local_track);
             now_playing_sheet.open_state_changed.connect ((open) => { sync_np_embed (); });
-            now_playing_sheet.mode_changed.connect ((q) => { dock.set_overlay_mode (now_playing_sheet.is_open (), q); });
+            now_playing_sheet.mode_changed.connect ((pane, cols) => { dock.set_overlay_mode (now_playing_sheet.is_open (), pane, cols); });
             page_overlay.add_overlay (now_playing_sheet);
 
             dock = new FloatingDock (ctrl);
             dock.tab_selected.connect (switch_tab);
-            dock.open_now_playing.connect ((q, lrc) => {
+            dock.overflow_changed.connect (() => {
+                now_playing_sheet.set_dock_overflow (dock.loop_hidden, dock.speed_hidden, dock.sleep_hidden, dock.vol_slider_hidden);
+            });
+            dock.open_now_playing.connect ((target) => {
                 if (now_playing_sheet.is_open ()) {
-                    bool wide = last_layout_width >= 720;
-                    if (q && now_playing_sheet.is_queue_open ()) { now_playing_sheet.close_sheet (); return; }
-                    if (!q && !now_playing_sheet.is_queue_open () && (wide || !lrc || now_playing_sheet.is_lyrics_in_cover ())) { now_playing_sheet.close_sheet (); return; }
+                    int cols = now_playing_sheet.layout_cols;
+                    if (cols == 3) { now_playing_sheet.close_sheet (); return; }
+                    if (cols == 2) {
+                        if (target == "cover" || now_playing_sheet.active_pane == target) { now_playing_sheet.close_sheet (); return; }
+                    } else if (now_playing_sheet.active_pane == target) {
+                        now_playing_sheet.close_sheet (); return;
+                    }
                 }
-                open_now_playing_dialog (q, lrc);
+                open_now_playing_dialog (target);
             });
             dock.play_current_requested.connect (trigger_play_or_fallback);
             page_overlay.add_overlay (dock);
@@ -291,11 +299,11 @@ namespace Muziko {
             controller.quit_requested.connect (() => {
                 if (application != null) application.quit ();
             });
-            controller.open_now_playing_requested.connect (() => open_now_playing_dialog (false));
-            controller.open_queue_requested.connect (() => open_now_playing_dialog (true));
+            controller.open_now_playing_requested.connect (() => open_now_playing_dialog ("cover"));
+            controller.open_queue_requested.connect (() => open_now_playing_dialog ("queue"));
 
             discover_page.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
-            discover_page.open_queue_requested.connect (() => open_now_playing_dialog (true));
+            discover_page.open_queue_requested.connect (() => open_now_playing_dialog ("queue"));
             library_page.dir_context_requested.connect ((dir, anchor, x, y) => {
                 Gtk.Box box;
                 var pop = TrackRow.make_popover (anchor, out box, x, y);
@@ -321,13 +329,13 @@ namespace Muziko {
 
             mine_page.download_tracks_requested.connect ((ts) => start_batch_download (ts));
             mine_page.open_podcast_requested.connect ((feed) => podcast_page.open_feed (feed, true));
-            mine_page.open_queue_requested.connect (() => open_now_playing_dialog (true));
+            mine_page.open_queue_requested.connect (() => open_now_playing_dialog ("queue"));
             mine_page.playlist_context_requested.connect ((pl, anchor, x, y) => show_playlist_menu (anchor, pl, x, y));
             mine_page.online_playlist_context_requested.connect ((pl, anchor, x, y) => discover_page.show_online_playlist_menu (anchor, pl, x, y));
             discover_page.populate_online_playlist_menu.connect ((box, pop, pl) => {
                 append_push_menu_items (box, pop, pl.title, null, "", pl.source, pl.rid);
             });
-            podcast_page.open_queue_requested.connect (() => open_now_playing_dialog (true));
+            podcast_page.open_queue_requested.connect (() => open_now_playing_dialog ("queue"));
         }
 
         private bool focus_active_search () {
@@ -388,15 +396,15 @@ namespace Muziko {
                     case Gdk.Key.f: case Gdk.Key.F: { var cur = controller.current_track (); if (cur != null) controller.toggle_favorite (cur); return true; }
                     case Gdk.Key.i: case Gdk.Key.I: { var cur = controller.current_track (); if (cur != null) TrackRow.show_track_info_dialog (this, cur.copy (), controller); return true; }
                     case Gdk.Key.l: case Gdk.Key.L:
-                        if (now_playing_sheet.is_open () && !now_playing_sheet.is_queue_open ()) now_playing_sheet.close_sheet ();
+                        if (now_playing_sheet.is_open () && (now_playing_sheet.layout_cols == 3 || now_playing_sheet.active_pane == "lyric")) now_playing_sheet.close_sheet ();
                         else {
                             var cur = controller.current_track ();
-                            if (cur != null && cur.supports_lyrics ()) open_now_playing_dialog (false, true);
+                            if (cur != null && cur.supports_lyrics ()) open_now_playing_dialog ("lyric");
                         }
                         return true;
                     case Gdk.Key.q: case Gdk.Key.Q:
-                        if (now_playing_sheet.is_queue_open ()) now_playing_sheet.close_sheet ();
-                        else open_now_playing_dialog (true);
+                        if (now_playing_sheet.is_queue_visible ()) now_playing_sheet.close_sheet ();
+                        else open_now_playing_dialog ("queue");
                         return true;
                     case Gdk.Key.slash: return focus_active_search ();
                     default: return false;
@@ -461,11 +469,12 @@ namespace Muziko {
             if (w <= 0) w = default_width;
             int h = get_height ();
             if (h <= 0) h = default_height;
-            if (!maximized && !fullscreened && w >= 420 && h >= 420) { controller.config.window_w = w; controller.config.window_h = h; }
+            if (!maximized && !fullscreened && w >= 360 && h >= 360) { controller.config.window_w = w; controller.config.window_h = h; }
             now_playing_sheet.set_layout_width (w, h);
             if (w == last_layout_width) return;
             last_layout_width = w;
             dock.set_layout_width (w);
+            now_playing_sheet.set_dock_overflow (dock.loop_hidden, dock.speed_hidden, dock.sleep_hidden, dock.vol_slider_hidden);
 
             int hpad = w <= 430 ? 12 : 16;
             int bpad = w < 720 ? 184 : 112;
@@ -495,7 +504,7 @@ namespace Muziko {
             header_overlay.visible = !open || wide;
             dock.visible = !open || wide;
             lbl_slogan.visible = !embedded && last_layout_width >= 800;
-            dock.set_overlay_mode (open, now_playing_sheet.is_queue_open ());
+            dock.set_overlay_mode (open, now_playing_sheet.active_pane, now_playing_sheet.layout_cols);
             dl_bar.margin_top = open ? 54 : 10;
             var seg = now_playing_sheet.segment_widget ();
             if (embedded) {
@@ -1092,11 +1101,11 @@ namespace Muziko {
             });
         }
 
-        private void open_now_playing_dialog (bool show_queue, bool show_lyrics = false) {
+        private void open_now_playing_dialog (string target_pane = "cover") {
             int w = get_width (); if (w <= 0) w = default_width;
             int h = get_height (); if (h <= 0) h = default_height;
             now_playing_sheet.set_layout_width (w, h);
-            now_playing_sheet.open_sheet (show_queue, show_lyrics);
+            now_playing_sheet.open_sheet (target_pane);
         }
 
         private void open_member_dialog (Gtk.Window? host = null) {
