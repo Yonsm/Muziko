@@ -427,11 +427,32 @@
     const target = emptyInput || (kbdNav ? (preferred || box.querySelector('button:not(:disabled), input, textarea, select, [tabindex="0"]')) : null);
     if (target) target.focus({ preventScroll: true });
   }
+  const EDGE_SEL = '.lrc-wrap, .queue-box, .acc-list, .pl-pick-list, .dl-err-list, .about-scroll';
+  const edgePending = new Set();
+  let edgeRaf = 0;
+  function syncScrollEdges(el) {
+    if (!el) return;
+    const max = el.scrollHeight - el.clientHeight;
+    el.classList.toggle('edge-t', max > 2 && el.scrollTop > 2);
+    el.classList.toggle('edge-b', max > 2 && el.scrollTop < max - 2);
+  }
+  function queueScrollEdge(el) {
+    if (!el) return;
+    edgePending.add(el);
+    if (!edgeRaf) edgeRaf = requestAnimationFrame(() => { edgeRaf = 0; edgePending.forEach(syncScrollEdges); edgePending.clear(); });
+  }
+  const edgeRO = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => { entries.forEach((e) => queueScrollEdge(e.target)); }) : null;
+  document.querySelectorAll(EDGE_SEL).forEach((el) => {
+    el.addEventListener('scroll', () => syncScrollEdges(el), { passive: true });
+    if (edgeRO) edgeRO.observe(el);
+    new MutationObserver(() => queueScrollEdge(el)).observe(el, { childList: true, subtree: true });
+  });
   function openOverlay(box, preferred) {
     if (box.classList.contains('open')) return;
     overlayFocus.set(box, kbdNav ? document.activeElement : null);
     box.classList.add('open');
     box.querySelectorAll('.about-scroll, .acc-list, .pl-pick-list').forEach((el) => { el.scrollTop = 0; });
+    box.querySelectorAll(EDGE_SEL).forEach(queueScrollEdge);
     if (syncOverlayLock() === box) focusOverlay(box, preferred);
   }
   function closeOverlay(box) {
