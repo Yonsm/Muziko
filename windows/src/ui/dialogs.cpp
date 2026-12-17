@@ -2500,6 +2500,12 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       if (wp != 0) {
         st->vip_list = std::move(fresh);
         if (st->on_updated) st->on_updated(st->vip_list, false, "", false);
+        if (!st->is_qr && !has_non_space(read_edit_text(st->edit_cookie))) {
+          const VIPStatus* cur_v = st->find_vip(st->cur_meta().id);
+          if (cur_v && !cur_v->cookie.empty()) {
+            SetWindowTextW(st->edit_cookie, utf8_to_wide(cur_v->cookie).c_str());
+          }
+        }
         vip_flat_layout(hwnd, st);
       }
       return 0;
