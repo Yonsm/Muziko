@@ -783,7 +783,7 @@ public struct NowPlayingSheetView: View {
                             LazyVStack(spacing: 2) {
                                 ForEach(Array(visibleIndices.enumerated()), id: \.element) { visIdx, idx in
                                     let item = player.queue[idx]
-                                    queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
+                                    queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, inColumn: inColumn, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportSize: listGeo.size)
                                 }
                             }
                             .padding(.leading, 4).padding(.trailing, 8)
@@ -837,7 +837,7 @@ public struct NowPlayingSheetView: View {
     }
 
     @ViewBuilder
-    private func queueRow(item: TrackItem, idx: Int, visIdx: Int, visibleIndices: [Int], cols: Int, inColumn: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
+    private func queueRow(item: TrackItem, idx: Int, visIdx: Int, visibleIndices: [Int], cols: Int, inColumn: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportSize: CGSize) -> some View {
         let active = (idx == player.currentIndex)
         let isHovered = (hoveredQueueIndex == idx && draggingQueueIndex == nil)
         let isDragging = (draggingQueueIndex == idx)
@@ -861,7 +861,7 @@ public struct NowPlayingSheetView: View {
                 if draggingQueueIndex == nil { draggingQueueIndex = idx }
                 let maxVis = max(0, visibleIndices.count - 1)
                 let delta = Int((val.translation.height / rowStep).rounded())
-                let edgeDir = val.location.y < 36 ? -1 : (val.location.y > viewportH - 36 ? 1 : 0)
+                let edgeDir = val.location.y < 36 ? -1 : (val.location.y > viewportSize.height - 36 ? 1 : 0)
                 dragOffsetY = val.translation.height + CGFloat(dragScrollDelta) * rowStep
                 if edgeDir != dragAutoScrollDir {
                     dragAutoScrollTask?.cancel()
@@ -896,7 +896,7 @@ public struct NowPlayingSheetView: View {
             .onEnded { val in
                 let from = draggingQueueIndex, to = dragTargetIndex
                 let landed = to ?? from
-                let insideViewport = val.location.y >= 0 && val.location.y <= viewportH
+                let insideViewport = val.location.x >= 0 && val.location.x <= viewportSize.width && val.location.y >= 0 && val.location.y <= viewportSize.height
                 resetQueueDrag()
                 if let from, let to, from != to, from < player.queue.count, to < player.queue.count {
                     withAnimation(.easeInOut(duration: 0.16)) { player.moveQueueItem(fromIndex: from, toIndex: to) }
