@@ -724,11 +724,15 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     var sessionId = ""
     var polling = false
     var qrLoading = false
-    var selectedPf = vipMetas.firstOrNull { it.id == initialPlatform }?.id ?: vipMetas.first().id
-    fun defaultMode(m: SourceMeta): String {
+    fun needsLogin(m: SourceMeta): Boolean {
         val v = vips.firstOrNull { it.platform == m.id }
-        return if (m.supportsQr && !(v?.loggedIn == true && v.tokenState == "valid")) "qr" else "manual"
+        return v == null || !v.loggedIn || v.tokenState == "invalid"
     }
+    var selectedPf = vipMetas.firstOrNull { it.id == initialPlatform }?.id
+        ?: vipMetas.firstOrNull { needsLogin(it) }?.id
+        ?: vipMetas.first().id
+    fun defaultMode(m: SourceMeta): String =
+        if (m.supportsQr && needsLogin(m)) "qr" else "manual"
     var mode = defaultMode(vipMetas.first { it.id == selectedPf })
 
     fun stopQr() {
