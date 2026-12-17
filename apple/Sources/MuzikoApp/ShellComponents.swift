@@ -13,68 +13,9 @@ func dismissMuzikoKeyboard() {
     #endif
 }
 
-/// 曲目列表与播放队列共用的轻量行内核（封面按钮与播放/悬停蒙层 + 标题/副标题排版 + VIP 标签 + 尾部插槽）。
-struct MuzikoTrackRowCore<CoverBackdrop: View, Subtitle: View, Trailing: View>: View {
-    let pal: WebPalette; let track: TrackItem
-    var coverSide: CGFloat = 50; var placeholderSymbol: String? = nil
-    let isActive: Bool; let isHovered: Bool; let isPlaying: Bool; var isLoading: Bool = false
-    let spacing: CGFloat; let hPad: CGFloat; var vPad: CGFloat = 10
-    let coverHelp: String; let onCoverTap: () -> Void
-    @ViewBuilder let coverBackdrop: () -> CoverBackdrop
-    @ViewBuilder let subtitle: () -> Subtitle
-    @ViewBuilder let trailing: () -> Trailing
+let muzikoRowCornerRadius: CGFloat = 16
 
-    var body: some View {
-        let radius: CGFloat = coverSide < 50 ? 12 : 13
-        HStack(spacing: spacing) {
-            Button(action: onCoverTap) {
-                ZStack {
-                    pal.artBg
-                    if !track.pic.isEmpty, let url = URL(string: track.pic) {
-                        CoverImage(url: url) { if case .success(let img) = $0 { img.resizable().scaledToFill() } else { artFallback } }
-                    } else {
-                        artFallback
-                    }
-                    if isLoading {
-                        Color.black.opacity(0.44); ProgressView().controlSize(.small).tint(.white)
-                    } else if isActive || isHovered {
-                        let icon = isHovered ? (isActive && isPlaying ? "pause.fill" : "play.fill") : (isPlaying ? "waveform" : "pause.fill")
-                        Color.black.opacity(0.42)
-                        Image(systemName: icon).font(.system(size: coverSide < 50 ? 14 : 15, weight: .bold)).foregroundStyle(.white)
-                    }
-                }
-                .frame(width: coverSide, height: coverSide)
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75))
-                .background(alignment: .top, content: coverBackdrop)
-            }
-            .buttonStyle(.muzikoIcon)
-            .help(coverHelp)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(track.title)
-                    .font(.system(size: 15, weight: isActive ? .medium : .regular))
-                    .foregroundStyle(isActive ? pal.accent : pal.text)
-                    .lineLimit(1)
-                subtitle()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !track.vipTag.isEmpty { MuzikoVIPBadge(track: track, pal: pal) }
-            trailing()
-        }
-        .padding(.leading, hPad).padding(.trailing, max(4, hPad - 6)).padding(.vertical, vPad)
-    }
-
-    private var artFallback: some View {
-        ZStack {
-            pal.artBg
-            MuzikoSymbolView(placeholderSymbol ?? track.placeholderSymbol, size: coverSide < 50 ? 16 : 17, weight: .medium).foregroundStyle(pal.text3)
-        }
-    }
-}
-
-// MARK: - Web-Style Track Row (matches Web .row inside .list.grid-2: ♡ + ▶/bars ⋯)
+// MARK: - Unified Track Row (shared by Tab lists and Now Playing Queue)
 
 struct WebStyleTrackRow: View {
     @EnvironmentObject private var state: AppState
@@ -89,8 +30,13 @@ struct WebStyleTrackRow: View {
     var onDeleteLocal: (() -> Void)? = nil
     var onAddToPlaylist: () -> Void = {}
     var onShowTrackInfo: () -> Void = {}
-    var customMenu: (() -> [MuzikoContextItem])? = nil
+    var customMenu: (@MainActor () -> [MuzikoContextItem])? = nil
     var isCompact: Bool = false
+    var isActiveOverride: Bool? = nil
+    var subtitleSuffix: String = ""
+    var isDragging: Bool = false
+    var onTapOverride: (() -> Void)? = nil
+    var trailingAccessory: ((Bool) -> AnyView)? = nil
 
     @State private var isHovered: Bool = false
 
@@ -99,6 +45,7 @@ struct WebStyleTrackRow: View {
     private var isColl: Bool { isPl || isFeed }
     private var plKey: String { "\(track.source):\(track.rid)" }
     private var isActive: Bool {
+        if let isActiveOverride { return isActiveOverride }
         if isFeed { return player.currentTrack?.kind == "podcast" && !track.url.isEmpty && player.currentTrack?.feedUrl == track.url }
         return isPl ? (!plKey.isEmpty && state.activePlaylistQueueKey == plKey && !player.queue.isEmpty) : (player.currentTrack?.key == track.key)
     }
@@ -106,50 +53,85 @@ struct WebStyleTrackRow: View {
     private var resumeSeconds: TimeInterval { isColl ? 0 : (state.progressMap[track.key] ?? 0) }
 
     var body: some View {
-        MuzikoTrackRowCore(
-            pal: pal, track: track, placeholderSymbol: isFeed ? "mic" : nil,
-            isActive: isActive, isHovered: isHovered, isPlaying: player.isPlayingOrLoading, isLoading: isLoadingColl,
-            spacing: isCompact ? 10 : 12, hPad: isCompact ? 8 : 12,
-            coverHelp: isActive && player.isPlayingOrLoading ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")),
-            onCoverTap: {
+        let hPad: CGFloat = isCompact ? 8 : 12
+        let isPlaying = player.isPlayingOrLoading
+        HStack(spacing: isCompact ? 10 : 12) {
+            Button {
                 muzikoHaptic(.light)
                 if let onCoverPlay { onCoverPlay() } else if isActive { player.togglePlayPause() } else { state.playInsertNext(track) }
-            }
-        ) {
-            if isColl {
-                ZStack(alignment: .top) {
-                    ZStack { rowBaseFill; pal.text2.opacity(0.20) }
-                        .frame(width: 34, height: 14)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .offset(y: -7.5)
-                    rowBaseFill
-                        .frame(width: 34, height: 14)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .offset(y: -5.5)
-                    ZStack { rowBaseFill; pal.text2.opacity(0.36) }
-                        .frame(width: 42, height: 16)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .offset(y: -4.2)
-                    rowBaseFill
-                        .frame(width: 42, height: 16)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .offset(y: -1.8)
+            } label: {
+                ZStack {
+                    pal.artBg
+                    if !track.pic.isEmpty, let url = URL(string: track.pic) {
+                        CoverImage(url: url) { if case .success(let img) = $0 { img.resizable().scaledToFill() } else { artFallback } }
+                    } else {
+                        artFallback
+                    }
+                    if isLoadingColl {
+                        Color.black.opacity(0.44); ProgressView().controlSize(.small).tint(.white)
+                    } else if isActive || isHovered {
+                        let icon = isHovered ? (isActive && isPlaying ? "pause.fill" : "play.fill") : (isPlaying ? "waveform" : "pause.fill")
+                        Color.black.opacity(0.42)
+                        Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 50, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75))
+                .background(alignment: .top) {
+                    if isColl {
+                        ZStack(alignment: .top) {
+                            ZStack { rowBaseFill; pal.text2.opacity(0.20) }
+                                .frame(width: 34, height: 14)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .offset(y: -7.5)
+                            rowBaseFill
+                                .frame(width: 34, height: 14)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .offset(y: -5.5)
+                            ZStack { rowBaseFill; pal.text2.opacity(0.36) }
+                                .frame(width: 42, height: 16)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .offset(y: -4.2)
+                            rowBaseFill
+                                .frame(width: 42, height: 16)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .offset(y: -1.8)
+                        }
+                    }
                 }
             }
-        } subtitle: {
-            HStack(spacing: 5) {
-                Text(track.subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(pal.text2)
+            .buttonStyle(.muzikoIcon)
+            .help(isActive && isPlaying ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title)
+                    .font(.system(size: 15, weight: isActive ? .medium : .regular))
+                    .foregroundStyle(isActive ? pal.accent : pal.text)
                     .lineLimit(1)
-                if resumeSeconds > 5 {
-                    Text(tr("· 续播 \(AppState.formatTime(resumeSeconds))", "· Resume \(AppState.formatTime(resumeSeconds))"))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(pal.accent)
+                HStack(spacing: 5) {
+                    Text(track.subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(pal.text2)
                         .lineLimit(1)
+                    if !subtitleSuffix.isEmpty {
+                        Text("· \(subtitleSuffix)")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(pal.text3)
+                            .lineLimit(1)
+                    }
+                    if resumeSeconds > 5 {
+                        Text(tr("· 续播 \(AppState.formatTime(resumeSeconds))", "· Resume \(AppState.formatTime(resumeSeconds))"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(pal.accent)
+                            .lineLimit(1)
+                    }
                 }
             }
-        } trailing: {
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !track.vipTag.isEmpty { MuzikoVIPBadge(track: track, pal: pal) }
+
             if !badgeText.isEmpty {
                 Text(badgeText)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -159,14 +141,16 @@ struct WebStyleTrackRow: View {
                     .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: isHovered) { rowMenuItems() }
+            HStack(spacing: 0) {
+                if let trailingAccessory { trailingAccessory(isHovered) }
+                MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: isHovered) { rowMenuItems() }
+            }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isActive ? pal.accentSoft : (isHovered ? pal.cardHover : Color.clear))
-        )
+        .padding(.leading, hPad).padding(.trailing, max(4, hPad - 6)).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous).fill((isActive && !isDragging) ? pal.accentSoft : ((isDragging || isHovered) ? pal.cardHover : Color.clear)))
         .contentShape(Rectangle())
         .onTapGesture {
+            if let onTapOverride { onTapOverride(); return }
             dismissMuzikoKeyboard()
             if isColl { onPlay(); return }
             if isActive {
@@ -177,6 +161,13 @@ struct WebStyleTrackRow: View {
         }
         .onHover { hovering in isHovered = hovering }
         .muzikoContextMenu(pal: pal) { rowMenuItems() }
+    }
+
+    private var artFallback: some View {
+        ZStack {
+            pal.artBg
+            MuzikoSymbolView(isFeed ? "mic" : track.placeholderSymbol, size: 17, weight: .medium).foregroundStyle(pal.text3)
+        }
     }
 
     @MainActor
@@ -439,6 +430,39 @@ extension EnvironmentValues {
     }
 }
 
+let muzikoContentGap: CGFloat = 14
+let muzikoColumnGap: CGFloat = 18
+
+extension View {
+    /// 全端统一的内容卡片表面（Tab 列表与播放队列共用）
+    func muzikoSurfaceCard(pal: WebPalette, minHeight: CGFloat? = nil, alignment: Alignment = .topLeading) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return self
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: alignment)
+            .background(pal.card, in: shape)
+            .clipShape(shape)
+            .overlay(shape.stroke(LinearGradient(colors: [pal.theme.isDark ? Color.white.opacity(0.14) : pal.line, pal.line], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            .shadow(color: pal.shadowColor, radius: 14, y: 4)
+    }
+
+    /// 全端统一的底部滚动留白（iOS 26 TabView 走系统 contentMargins，其余走滚动条底边距）
+    @ViewBuilder
+    func muzikoScrollBottomMargin(_ bottomInset: CGFloat, usesSystemSafeArea: Bool) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *), usesSystemSafeArea {
+            self.contentMargins(.bottom, bottomInset, for: .scrollContent)
+        } else if #available(iOS 17.0, *) {
+            self.contentMargins(.bottom, bottomInset, for: .scrollIndicators)
+        } else {
+            self
+        }
+        #else
+        self.contentMargins(.bottom, bottomInset, for: .scrollIndicators)
+        #endif
+    }
+}
+
 /// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化 + 铺满剩余视口高度
 struct ShellListSurfaceContainer<Content: View>: View {
     @Environment(\.muzikoListSurfaceMinHeight) private var surfaceMinHeight
@@ -456,7 +480,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
         let showSkeleton = isLoading && !hasContent
         VStack(alignment: .leading, spacing: 8) {
             if showSkeleton {
-                let cols = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
+                let cols = Array(repeating: GridItem(.flexible(), spacing: muzikoColumnGap, alignment: .top), count: max(1, colCount))
                 LazyVGrid(columns: cols, spacing: 4) {
                     ForEach(0..<6, id: \.self) { _ in
                         HStack(spacing: 12) {
@@ -477,22 +501,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
                     .allowsHitTesting(!(showDim && hasContent))
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: surfaceMinHeight, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
-        .background(pal.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [pal.theme.isDark ? Color.white.opacity(0.14) : pal.line, pal.line],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-        )
-        .shadow(color: pal.shadowColor, radius: 14, y: 4)
+        .muzikoSurfaceCard(pal: pal, minHeight: surfaceMinHeight, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
         .task(id: "\(tabKey)|\(isLoading)") {
             guard isLoading else {
                 showDim = false
