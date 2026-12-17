@@ -701,6 +701,7 @@ namespace Muziko {
 
         private Gtk.Box build_queue_pane () {
             queue_pane = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            queue_pane.add_css_class ("mz-card");
             queue_pane.hexpand = true;
             queue_pane.vexpand = true;
 
@@ -1238,14 +1239,14 @@ namespace Muziko {
                 var item = q[idx];
                 bool is_cur = idx == cur_idx;
 
-                var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+                var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
                 row.add_css_class ("mz-row");
                 if (is_cur) row.add_css_class ("playing");
 
-                var cover = new CoverImage (item.pic, 40, false, item.kind);
+                var cover = new CoverImage (item.pic, 46, false, item.kind);
                 row.append (cover);
 
-                var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 1);
+                var info = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
                 info.hexpand = true;
                 info.valign = Gtk.Align.CENTER;
 
