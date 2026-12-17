@@ -650,6 +650,7 @@ private fun PlayerActivity.vipSummaryText(vip: VIPStatus?, readOnly: Boolean): S
 internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     val vipMetas = features.sourceMeta.filter { it.supportsVip }
     if (vipMetas.isEmpty()) return
+    vipCleanup?.invoke(); vipCleanup = null; vipRefreshUi = null
     val th = currentTheme
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -671,33 +672,48 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             textSize = 12.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(10))
         })
         val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val vipMap = vips.associateBy { it.platform }
-        for (meta in vipMetas) {
-            val vip = vipMap[meta.id]
-            val logged = vip?.loggedIn == true
-            val tint = if (logged) vipDotColor(vip, th) else th.text3
-            val pfName = vip?.name ?: meta.name.ifEmpty { TrackItem.providerName(meta.id) }
-            val rawShort = meta.short.ifEmpty { pfName.take(2) }
-            val badge = TextView(this).apply {
-                text = rawShort; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(tint); gravity = Gravity.CENTER
-                background = if (logged) roundRect(alphaColor(tint, 0.14f), dp(12)) else cardBorderBg(th.card, th.line, dp(12))
+        fun renderReadOnlyRows() {
+            rowsBox.removeAllViews()
+            val vipMap = vips.associateBy { it.platform }
+            for (meta in vipMetas) {
+                val vip = vipMap[meta.id]
+                val logged = vip?.loggedIn == true
+                val tint = if (logged) vipDotColor(vip, th) else th.text3
+                val pfName = vip?.name ?: meta.name.ifEmpty { TrackItem.providerName(meta.id) }
+                val rawShort = meta.short.ifEmpty { pfName.take(2) }
+                val badge = TextView(this).apply {
+                    text = rawShort; textSize = 12.5f; setTypeface(null, Typeface.BOLD); setTextColor(tint); gravity = Gravity.CENTER
+                    background = if (logged) roundRect(alphaColor(tint, 0.14f), dp(12)) else cardBorderBg(th.card, th.line, dp(12))
+                }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    background = cardBorderBg(th.bg, th.line, dp(14)); setPadding(dp(12), dp(10), dp(12), dp(10))
+                    addView(badge, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
+                    addView(TextView(this@showVipDialog).apply {
+                        text = vipSummaryText(vip, readOnly = true); textSize = 12.5f; typeface = MUZIKO_MEDIUM_TYPEFACE
+                        setTextColor(tint); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                rowsBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
             }
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = cardBorderBg(th.bg, th.line, dp(14)); setPadding(dp(12), dp(10), dp(12), dp(10))
-                addView(badge, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
-                addView(TextView(this@showVipDialog).apply {
-                    text = vipSummaryText(vip, readOnly = true); textSize = 12.5f; typeface = MUZIKO_MEDIUM_TYPEFACE
-                    setTextColor(tint); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            }
-            rowsBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
+        renderReadOnlyRows()
+        vipRefreshUi = { if (vipDialog?.isShowing == true) renderReadOnlyRows() }
         card.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(rowsBox) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val existing = vipDialog?.takeIf { it.isShowing }
-        if (existing != null) existing.replaceContent(card, maxWidthDp = 500, sheetBgColor = th.card)
-        else vipDialog = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) { vipDialog = null }
+        if (existing != null) {
+            existing.replaceContent(card, maxWidthDp = 500, sheetBgColor = th.card)
+            existing.setOnDismissListener { vipRefreshUi = null; if (vipDialog === existing) vipDialog = null }
+        } else {
+            var dlgRef: MuzikoCardDialog? = null
+            val dlg = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) {
+                vipRefreshUi = null
+                if (vipDialog === dlgRef) vipDialog = null
+            }
+            dlgRef = dlg
+            vipDialog = dlg
+        }
         return
     }
 
@@ -761,10 +777,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         setPadding(dp(11), 0, dp(11), 0); setOnClickListener { onClick() }
     }
 
-    renderAll = {
-        stopQr()
-        hideIme()
-        activeInput = null
+    fun syncHeaderAndStatus() {
         val vipMap = vips.associateBy { it.platform }
         val meta = vipMetas.firstOrNull { it.id == selectedPf } ?: vipMetas.first()
         selectedPf = meta.id
@@ -773,7 +786,6 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         val logged = vip?.loggedIn == true
         val pfName = vip?.name ?: meta.name.ifEmpty { TrackItem.providerName(selectedPf) }
 
-        // 重建平台分段按钮（带状态圆点）
         segBar.removeAllViews()
         for (m in vipMetas) {
             val on = m.id == selectedPf
@@ -801,14 +813,16 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             segBar.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
         }
 
-        // 状态条
         val tint = if (logged) vipDotColor(vip, th) else th.text3
         statusDot.background = roundRect(vipDotColor(vip, th), dp(4))
         statusSummaryTv.text = vipSummaryText(vip, readOnly = false)
         statusSummaryTv.setTextColor(tint)
         statusActions.removeAllViews()
         if (logged) {
-            statusActions.addView(makeMiniPill(tr("退出", "Sign out"), destructive = true) {
+            var logoutBtn: TextView? = null
+            logoutBtn = makeMiniPill(tr("退出", "Sign out"), destructive = true) {
+                logoutBtn?.isEnabled = false
+                logoutBtn?.alpha = 0.45f
                 runIo {
                     try {
                         val updated = client.deleteVip(selectedPf)
@@ -819,10 +833,15 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                             renderAll()
                         }
                     } catch (e: Throwable) {
-                        main.post { toast(e.message ?: tr("退出失败", "Sign out failed"), isError = true) }
+                        main.post {
+                            logoutBtn?.isEnabled = true
+                            logoutBtn?.alpha = 1f
+                            toast(e.message ?: tr("退出失败", "Sign out failed"), isError = true)
+                        }
                     }
                 }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(6) })
+            }
+            statusActions.addView(logoutBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(6) })
         }
         if (meta.supportsWebLogin) {
             statusActions.addView(makeMiniPill(tr("网页", "Web")) {
@@ -835,6 +854,18 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 renderAll()
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
         }
+    }
+
+    renderAll = {
+        stopQr()
+        hideIme()
+        activeInput = null
+        syncHeaderAndStatus()
+        val vipMap = vips.associateBy { it.platform }
+        val meta = vipMetas.firstOrNull { it.id == selectedPf } ?: vipMetas.first()
+        val vip = vipMap[selectedPf]
+        val logged = vip?.loggedIn == true
+        val pfName = vip?.name ?: meta.name.ifEmpty { TrackItem.providerName(selectedPf) }
 
         // 主体：扫码 vs 凭据
         bodyFrame.removeAllViews()
@@ -989,15 +1020,29 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         }
     }
 
+    vipCleanup = { alive = false; stopQr(); hideIme() }
+    vipRefreshUi = {
+        if (alive && vipDialog?.isShowing == true) {
+            syncHeaderAndStatus()
+            val fresh = vips.firstOrNull { it.platform == selectedPf }?.cookie.orEmpty()
+            val inp = activeInput
+            if (mode == "manual" && inp != null && inp.text.isEmpty() && fresh.isNotEmpty()) {
+                inp.setText(fresh)
+            }
+        }
+    }
     renderAll()
     val existing = vipDialog?.takeIf { it.isShowing }
     if (existing != null) {
         existing.replaceContent(card, maxWidthDp = 500, sheetBgColor = th.card, autoFocusEmptyInput = false)
-        existing.setOnDismissListener { alive = false; stopQr(); hideIme(); if (vipDialog === existing) vipDialog = null }
+        existing.setOnDismissListener {
+            vipCleanup?.invoke(); vipCleanup = null; vipRefreshUi = null
+            if (vipDialog === existing) vipDialog = null
+        }
     } else {
         var dlgRef: MuzikoCardDialog? = null
         val dlg = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false) {
-            alive = false; stopQr(); hideIme()
+            vipCleanup?.invoke(); vipCleanup = null; vipRefreshUi = null
             if (vipDialog === dlgRef) vipDialog = null
         }
         dlgRef = dlg
@@ -1281,6 +1326,7 @@ private fun PlayerActivity.applyVips(updated: List<VIPStatus>, refreshOnline: Bo
     vips = updated
     cloudPlaylists.clear()
     updateHeaderActions()
+    vipRefreshUi?.invoke()
     notifyAdapterPreservingFocus(trackAdapter)
     if (activeTab == "mine") {
         if (mineMode.startsWith("cloud:")) loadCloudPlaylists(mineMode.removePrefix("cloud:"))

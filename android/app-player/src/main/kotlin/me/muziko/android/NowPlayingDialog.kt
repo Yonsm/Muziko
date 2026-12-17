@@ -1050,7 +1050,11 @@ class NowPlayingDialog(
 
     private fun switchPanel(idx: Int, animate: Boolean = true) {
         clearQueueDrag()
-        val clamped = when (idx) { 1 -> 1; 2 -> 2; else -> 0 }
+        val clamped = when {
+            isThreeColLayout -> 0
+            hasSplitLyrics -> if (idx == 1) 1 else 2
+            else -> when (idx) { 1 -> 1; 2 -> 2; else -> 0 }
+        }
         val changed = clamped != activePanel
         val focusInHidden = (!hasSplitLyrics && clamped != 1 && queuePanel.hasFocus()) || (!hasSplitLyrics && clamped == 1 && nowPlayingPanel.hasFocus())
         activePanel = clamped

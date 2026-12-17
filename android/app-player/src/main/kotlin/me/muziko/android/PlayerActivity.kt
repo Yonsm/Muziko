@@ -89,6 +89,8 @@ class PlayerActivity : Activity() {
     internal var aboutDialog: MuzikoCardDialog? = null
     internal var updateDialog: MuzikoCardDialog? = null
     internal var vipDialog: MuzikoCardDialog? = null
+    internal var vipCleanup: (() -> Unit)? = null
+    internal var vipRefreshUi: (() -> Unit)? = null
     internal var vipSubDialog: MuzikoCardDialog? = null
     internal var vipSubCleanup: (() -> Unit)? = null
 
@@ -837,6 +839,9 @@ class PlayerActivity : Activity() {
         activeDropdown?.dismiss()
         updateDialog?.dismissImmediate()
         aboutDialog?.dismissImmediate()
+        vipSubCleanup?.invoke(); vipSubCleanup = null
+        vipCleanup?.invoke(); vipCleanup = null
+        vipRefreshUi = null
         vipSubDialog?.dismissImmediate()
         vipDialog?.dismissImmediate()
         nowPlayingDialog?.dismissImmediate()
