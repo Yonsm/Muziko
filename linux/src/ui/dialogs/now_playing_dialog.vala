@@ -692,6 +692,7 @@ namespace Muziko {
             queue_pane.vexpand = true;
 
             queue_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
+            queue_box.margin_end = 10;
             queue_scroller = new Gtk.ScrolledWindow ();
             queue_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
             queue_scroller.propagate_natural_width = false;
@@ -1208,22 +1209,25 @@ namespace Muziko {
                 queue_box.append (empty);
                 return;
             }
+            var vis_indices = new GenericArray<int> ();
             for (int i = 0; i < q.length; i++) {
                 var item = q[i];
-                int idx = i;
                 bool is_cur = i == cur_idx;
                 if (hide_played && !is_cur && item.kind == "podcast") {
                     var prog = controller.user_store.progress.lookup (item.canonical_key ());
                     if (prog != null && prog.played) continue;
                 }
+                vis_indices.add (i);
+            }
+            bool show_grip = vis_indices.length > 1;
+            for (int vi = 0; vi < vis_indices.length; vi++) {
+                int idx = vis_indices[vi];
+                var item = q[idx];
+                bool is_cur = idx == cur_idx;
 
                 var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
                 row.add_css_class ("mz-row");
                 if (is_cur) row.add_css_class ("playing");
-
-                var grip = new Gtk.Image.from_icon_name ("mz-grip-symbolic");
-                grip.add_css_class ("mz-muted");
-                row.append (grip);
 
                 var cover = new CoverImage (item.pic, 40, false, item.kind);
                 row.append (cover);
@@ -1255,17 +1259,62 @@ namespace Muziko {
                 info.append (s_lbl);
                 row.append (info);
 
+                if (item.vip_tag.length > 0) {
+                    bool unlocked = controller.is_vip_playable (item);
+                    var vip = new Gtk.Label (item.vip_tag);
+                    vip.valign = Gtk.Align.CENTER;
+                    vip.add_css_class (unlocked ? "mz-vip-on" : "mz-vip-off");
+                    row.append (vip);
+                }
+
                 var tag = new Gtk.Label (item.source_badge ());
                 tag.valign = Gtk.Align.CENTER;
                 tag.add_css_class ("mz-tag");
                 row.append (tag);
 
-                var rm_btn = new Gtk.Button.from_icon_name ("mz-minus-circle-symbolic");
-                rm_btn.add_css_class ("mz-icon-btn");
-                rm_btn.valign = Gtk.Align.CENTER;
-                rm_btn.tooltip_text = tr ("移出队列", "Remove from Queue");
-                rm_btn.clicked.connect (() => controller.remove_from_queue (idx));
-                row.append (rm_btn);
+                var q_item = item.copy ();
+                if (show_grip) {
+                    var grip = new Gtk.Image.from_icon_name ("mz-grip-symbolic");
+                    grip.valign = Gtk.Align.CENTER;
+                    grip.add_css_class ("mz-muted");
+                    grip.add_css_class ("mz-queue-grip");
+                    grip.cursor = new Gdk.Cursor.from_name ("grab", null);
+                    grip.tooltip_text = tr ("拖拽排序", "Drag to reorder");
+                    var drag = new Gtk.DragSource ();
+                    drag.actions = Gdk.DragAction.MOVE;
+                    drag.prepare.connect (() => {
+                        var val = Value (typeof (int));
+                        val.set_int (idx);
+                        return new Gdk.ContentProvider.for_value (val);
+                    });
+                    drag.drag_begin.connect ((gdk_drag) => {
+                        drag_from_idx = idx;
+                        var paintable = new Gtk.WidgetPaintable (row).get_current_image ();
+                        drag.set_icon (paintable, 24, row.get_height () / 2);
+                        row.add_css_class ("dragging");
+                    });
+                    drag.drag_end.connect ((gdk_drag, delete_data) => {
+                        row.remove_css_class ("dragging");
+                        drag_from_idx = -1;
+                    });
+                    grip.add_controller (drag);
+                    row.append (grip);
+                }
+
+                var more_btn = new Gtk.Button.from_icon_name ("mz-more-symbolic");
+                more_btn.add_css_class ("mz-icon-btn");
+                more_btn.valign = Gtk.Align.CENTER;
+                more_btn.tooltip_text = tr ("更多操作", "More");
+                more_btn.clicked.connect (() => {
+                    TrackRow.show_track_menu (
+                        more_btn, -1, -1, q_item, controller,
+                        () => controller.play_index (idx),
+                        null,
+                        () => controller.remove_from_queue (idx),
+                        () => add_to_playlist_requested (q_item.copy ())
+                    );
+                });
+                row.append (more_btn);
 
                 var click = new Gtk.GestureClick ();
                 click.button = Gdk.BUTTON_PRIMARY;
@@ -1293,7 +1342,6 @@ namespace Muziko {
                 });
                 cover.add_controller (cover_click);
 
-                var q_item = item.copy ();
                 var q_rclick = new Gtk.GestureClick ();
                 q_rclick.button = Gdk.BUTTON_SECONDARY;
                 q_rclick.pressed.connect ((n_press, x, y) => {
@@ -1306,25 +1354,6 @@ namespace Muziko {
                     );
                 });
                 row.add_controller (q_rclick);
-
-                var drag = new Gtk.DragSource ();
-                drag.actions = Gdk.DragAction.MOVE;
-                drag.prepare.connect (() => {
-                    var val = Value (typeof (int));
-                    val.set_int (idx);
-                    return new Gdk.ContentProvider.for_value (val);
-                });
-                drag.drag_begin.connect ((gdk_drag) => {
-                    drag_from_idx = idx;
-                    var paintable = new Gtk.WidgetPaintable (row).get_current_image ();
-                    drag.set_icon (paintable, 24, row.get_height () / 2);
-                    row.add_css_class ("dragging");
-                });
-                drag.drag_end.connect ((gdk_drag, delete_data) => {
-                    row.remove_css_class ("dragging");
-                    drag_from_idx = -1;
-                });
-                grip.add_controller (drag);
 
                 var drop = new Gtk.DropTarget (typeof (int), Gdk.DragAction.MOVE);
                 drop.enter.connect ((x, y) => {
