@@ -13,6 +13,7 @@ public struct NowPlayingSheetView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedPanel: Int
     #if os(iOS)
@@ -99,6 +100,7 @@ public struct NowPlayingSheetView: View {
         if scrolledMask != next { scrolledMask = next }
     }
     private func setLyricsScrolled(_ on: Bool) { setScrolled(bit: 2, on) }
+    private func setPanel(_ next: Int) { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { selectedPanel = next } }
 
     public var body: some View {
         GeometryReader { geo in
@@ -234,21 +236,23 @@ public struct NowPlayingSheetView: View {
         selectedPanel: Int,
         player: PlaybackManager,
         pal: WebPalette,
+        reduceMotion: Bool = false,
         onSelect: @escaping (Int) -> Void
     ) -> some View {
         let qLabel = queueTabLabel(for: player)
+        let anim: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.16)
         if cols == 2 {
             let rightIsQueue = (selectedPanel == 1)
             MuzikoSegmentBar(items: [
-                (tr("歌词", "Lyrics"), !rightIsQueue, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(2) } }),
-                (qLabel, rightIsQueue, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(1) } })
+                (tr("歌词", "Lyrics"), !rightIsQueue, { withAnimation(anim) { onSelect(2) } }),
+                (qLabel, rightIsQueue, { withAnimation(anim) { onSelect(1) } })
             ], pal: pal)
         } else {
             let locked = (cols >= 3)
             MuzikoSegmentBar(items: [
-                (tr("封面", "Cover"), !locked && selectedPanel == 0, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(0) } }),
-                (tr("歌词", "Lyrics"), !locked && selectedPanel == 2, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(2) } }),
-                (qLabel, !locked && selectedPanel == 1, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(1) } })
+                (tr("封面", "Cover"), !locked && selectedPanel == 0, { withAnimation(anim) { onSelect(0) } }),
+                (tr("歌词", "Lyrics"), !locked && selectedPanel == 2, { withAnimation(anim) { onSelect(2) } }),
+                (qLabel, !locked && selectedPanel == 1, { withAnimation(anim) { onSelect(1) } })
             ], pal: pal)
             .disabled(locked)
         }
@@ -291,37 +295,52 @@ public struct NowPlayingSheetView: View {
             let colW = max(240, (size.width - hPad * 2 - CGFloat(cols - 1) * muzikoColumnGap) / CGFloat(cols))
             let tightH = usableH < 320
             let coverSide = min(colW - (cols == 3 ? 16 : 24), 300, max(tightH ? 64 : 140, usableH - reserve))
-            let coverTap: (() -> Void)? = cols == 2 ? { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = rightIsQueue ? 2 : 1 } } : nil
+            let coverTap: (() -> Void)? = cols == 2 ? { setPanel(rightIsQueue ? 2 : 1) } : nil
             HStack(alignment: .center, spacing: muzikoColumnGap) {
                 npInfoColumn(coverSize: coverSide, compactHeight: tightH, onCoverTap: coverTap)
                     .padding(.bottom, bottomInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if cols == 3 || !rightIsQueue {
+                if cols == 3 {
                     NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset, usesSystemBottomInset: usesSystemBottomInset, onScrollPastTop: setLyricsScrolled)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                if cols == 3 || rightIsQueue {
                     queueBody(cols: cols, inColumn: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ZStack {
+                        if rightIsQueue {
+                            queueBody(cols: cols, inColumn: true)
+                                .transition(.opacity)
+                        } else {
+                            NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset, usesSystemBottomInset: usesSystemBottomInset, onScrollPastTop: setLyricsScrolled)
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            }
-            .padding(.horizontal, hPad)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if selectedPanel == 1 {
-            queueBody(cols: cols, inColumn: false)
-        } else if selectedPanel == 2 {
-            NowPlayingLyricsPanel(pal: pal, centered: true, bottomInset: bottomInset, usesSystemBottomInset: usesSystemBottomInset, onScrollPastTop: setLyricsScrolled) {
-                withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 0 }
             }
             .padding(.horizontal, hPad)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            let coverSide = min(296, (size.width - hPad * 2) * 0.78, max(120, usableH - reserve))
-            npInfoColumn(coverSize: coverSide, onCoverTap: { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 2 } })
-                .frame(maxWidth: 380, maxHeight: .infinity)
-                .padding(.horizontal, hPad)
-                .padding(.bottom, bottomInset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                if selectedPanel == 1 {
+                    queueBody(cols: cols, inColumn: false)
+                        .transition(.opacity)
+                } else if selectedPanel == 2 {
+                    NowPlayingLyricsPanel(pal: pal, centered: true, bottomInset: bottomInset, usesSystemBottomInset: usesSystemBottomInset, onScrollPastTop: setLyricsScrolled) {
+                        setPanel(0)
+                    }
+                    .padding(.horizontal, hPad)
+                    .transition(.opacity)
+                } else {
+                    let coverSide = min(296, (size.width - hPad * 2) * 0.78, max(120, usableH - reserve))
+                    npInfoColumn(coverSize: coverSide, onCoverTap: { setPanel(2) })
+                        .frame(maxWidth: 380, maxHeight: .infinity)
+                        .padding(.horizontal, hPad)
+                        .padding(.bottom, bottomInset)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -804,8 +823,8 @@ public struct NowPlayingSheetView: View {
                 guard draggingQueueIndex == nil else { return }
                 dismissMuzikoKeyboard()
                 if active && player.isPlayingOrLoading {
-                    if cols == 1 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 0 } }
-                    else if cols == 2 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 2 } }
+                    if cols == 1 { setPanel(0) }
+                    else if cols == 2 { setPanel(2) }
                     else { player.togglePlayPause() }
                 } else if active {
                     player.togglePlayPause()
