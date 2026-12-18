@@ -743,7 +743,7 @@ public struct NowPlayingSheetView: View {
             }
 
         let cardShape = RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous)
-        let gripIcon = MuzikoSymbolView("muziko.grip", size: 15, weight: .medium).foregroundStyle(pal.text3).frame(width: 30, height: 36)
+        let gripIcon = MuzikoSymbolView("muziko.grip", size: 15, weight: .medium).foregroundStyle(isDragging ? pal.accent : pal.text3).frame(width: 36, height: 36)
         return queueTrackRow(item: item, idx: idx, cols: cols, active: active, isDragging: isDragging, playedSuffix: playedSuffix, menuItems: menuItems) {
             canReorder ? { rowHovered in
                 AnyView(
@@ -751,10 +751,11 @@ public struct NowPlayingSheetView: View {
                         .contentShape(Rectangle())
                         .highPriorityGesture(dragGesture)
                         #if os(macOS)
-                        .opacity(rowHovered || isDragging ? 1.0 : 0.45)
+                        .opacity(rowHovered || isDragging ? 0.92 : 0.0)
+                        .animation(.easeOut(duration: 0.15), value: rowHovered)
                         .help(tr("拖拽排序", "Drag to reorder"))
                         #else
-                        .opacity(isDragging ? 1.0 : 0.65)
+                        .opacity(isDragging ? 1.0 : 0.72)
                         #endif
                 )
             } : nil
@@ -776,7 +777,7 @@ public struct NowPlayingSheetView: View {
         }
         .zIndex(isDragging ? 1 : 0)
         .overlay(alignment: dropEdge ?? .top) {
-            if dropEdge != nil { RoundedRectangle(cornerRadius: 1.5).fill(pal.accent).frame(height: 2.5) }
+            if dropEdge != nil { Capsule().fill(pal.accent).frame(height: 2.5).padding(.horizontal, 12) }
         }
     }
 
@@ -1476,6 +1477,7 @@ struct TrackInfoSheet: View {
         .frame(maxWidth: .infinity, alignment: .top)
         .background(pal.card)
         #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(pal.card.ignoresSafeArea())
         #endif
         .task(id: track.key) {
