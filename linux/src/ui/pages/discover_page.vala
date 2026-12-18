@@ -700,8 +700,8 @@ namespace Muziko {
             rendered_coll_rows.remove_all ();
             var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
             wrap.halign = Gtk.Align.CENTER;
-            wrap.margin_top = 48;
-            wrap.margin_bottom = 48;
+            wrap.margin_top = 25;
+            wrap.margin_bottom = 25;
 
             var lbl = new Gtk.Label (text);
             lbl.add_css_class ("mz-muted");

@@ -385,7 +385,7 @@ namespace Muziko {
                 } else if (!remote_mode && active_query.length == 0 && filter_entry.text.length == 0 && active_dir.length == 0) {
                     var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
                     box.halign = Gtk.Align.CENTER;
-                    box.margin_top = 48; box.margin_bottom = 48;
+                    box.margin_top = 25; box.margin_bottom = 25;
                     var lbl = new Gtk.Label (tr ("暂无本地音频", "No local audio files"));
                     lbl.add_css_class ("mz-muted");
                     var btn = new Gtk.Button.with_label (tr ("选择目录", "Choose Folder"));
@@ -422,8 +422,8 @@ namespace Muziko {
             rendered_coll_rows.remove_all ();
             var lbl = new Gtk.Label (msg);
             lbl.add_css_class ("mz-muted");
-            lbl.margin_top = 48;
-            lbl.margin_bottom = 48;
+            lbl.margin_top = 25;
+            lbl.margin_bottom = 25;
             list_box.append (lbl);
         }
 

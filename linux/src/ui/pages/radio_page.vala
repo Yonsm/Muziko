@@ -678,8 +678,8 @@ namespace Muziko {
             rendered_rows = new GenericArray<TrackRow> ();
             var lbl = new Gtk.Label (msg);
             lbl.add_css_class ("mz-muted");
-            lbl.margin_top = 48;
-            lbl.margin_bottom = 48;
+            lbl.margin_top = 25;
+            lbl.margin_bottom = 25;
             list_box.append (lbl);
         }
 
