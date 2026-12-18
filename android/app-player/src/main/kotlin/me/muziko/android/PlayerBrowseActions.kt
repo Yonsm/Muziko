@@ -745,12 +745,23 @@ private fun PlayerActivity.sortQueue(mode: String) {
     }
 }
 
+internal fun PlayerActivity.toggleNowPlayingPanel(panel: Int, fromMiniInfo: Boolean = false) {
+    val dlg = nowPlayingDialog?.takeIf { it.isShowing }
+    if (dlg != null) {
+        val cur = if (dlg.hasSplit && !dlg.isThreeCol && dlg.currentPanel != 1) 2 else dlg.currentPanel
+        if (dlg.isThreeCol || cur == panel || (fromMiniInfo && dlg.hasSplit)) dlg.dismiss() else dlg.switchPanelPublic(panel)
+        return
+    }
+    openNowPlaying(panel)
+}
+
 internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
     val eng = playerService?.engine ?: return
     if (eng.currentTrack == null && eng.queue.isEmpty()) return
-    nowPlayingDialog?.dismiss()
+    nowPlayingDialog?.dismissImmediate()
     val prevFocus = currentFocus
     nowPlayingDialog = NowPlayingDialog(
+        host = nowPlayingHost,
         ctx = this,
         engine = eng,
         themeProvider = { currentTheme },
@@ -776,14 +787,12 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
         initialPanel = initialPanel
     ).also {
         it.setOnDismissListener {
+            listCardWrap.visibility = View.VISIBLE; updateTabStyles(); syncBackCallback()
             restoreListFocusPending = true
-            if (prevFocus != null && prevFocus.isAttachedToWindow && prevFocus.isFocusable) {
-                prevFocus.post { prevFocus.requestFocus() }
-            } else {
-                restoreFocusAfterRefresh()
-            }
+            if (prevFocus != null && prevFocus.isAttachedToWindow && prevFocus.isFocusable) prevFocus.post { prevFocus.requestFocus() } else restoreFocusAfterRefresh()
         }
-        it.show()
+        listCardWrap.visibility = View.INVISIBLE
+        it.show(); updateTabStyles(); syncBackCallback()
         if (downloadRunning) syncNowPlayingDownloadBar()
     }
 }

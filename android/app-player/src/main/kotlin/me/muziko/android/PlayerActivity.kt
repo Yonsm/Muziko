@@ -253,6 +253,7 @@ class PlayerActivity : Activity() {
     }
 
     internal lateinit var listCardWrap: FrameLayout
+    internal lateinit var nowPlayingHost: FrameLayout
     internal lateinit var listScanBar: View
     internal lateinit var trackListView: ListView
     internal var pendingPinHeader: Runnable? = null
@@ -519,6 +520,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event != null && nowPlayingDialog?.isShowing == true && nowPlayingDialog?.handleKeyDown(keyCode, event) == true) return true
         val eng = playerService?.engine
         when (keyCode) {
             KeyEvent.KEYCODE_MENU -> {
@@ -593,6 +595,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (nowPlayingDialog?.isShowing == true) return if (nowPlayingDialog?.handleDispatchKeyEvent(event) == true) true else super.dispatchKeyEvent(event)
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val code = event.keyCode
         val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
@@ -1320,7 +1323,6 @@ class PlayerActivity : Activity() {
             vipDialog?.takeIf { it.isShowing }?.window?.decorView,
             updateDialog?.takeIf { it.isShowing }?.window?.decorView,
             aboutDialog?.takeIf { it.isShowing }?.window?.decorView,
-            nowPlayingDialog?.takeIf { it.isShowing }?.window?.decorView,
             window?.decorView
         ).firstOrNull { it.windowToken != null }
         if (anchor == null) {

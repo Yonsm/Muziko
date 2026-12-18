@@ -105,10 +105,67 @@ internal fun PlayerActivity.backfillListPic(key: String, pic: String) {
 }
 
 internal fun PlayerActivity.buildMainLayout(): View {
-    rootLayout = FrameLayout(this).apply {
-        fitsSystemWindows = true
-        isFocusable = false
-        isFocusableInTouchMode = false
+    if (android.os.Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+    else @Suppress("DEPRECATION") { window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION }
+    rootLayout = object : FrameLayout(this) {
+        private val contentNode = if (android.os.Build.VERSION.SDK_INT >= 31) android.graphics.RenderNode("dockSrc") else null
+        private val blurNode = if (android.os.Build.VERSION.SDK_INT >= 31) android.graphics.RenderNode("dockBlur").apply {
+            val r = dp(20).toFloat()
+            val sat = android.graphics.ColorMatrix().apply { setSaturation(1.35f) }
+            setRenderEffect(android.graphics.RenderEffect.createChainEffect(
+                android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP),
+                android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(sat))
+            ))
+        } else null
+        private val blurClip = android.graphics.Path()
+        private val blurRect = android.graphics.RectF()
+        private val blurRadius = dp(22).toFloat()
+        override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            val cn = contentNode; val bn = blurNode
+            if (android.os.Build.VERSION.SDK_INT < 31 || cn == null || bn == null || !canvas.isHardwareAccelerated || width <= 0 || height <= 0) {
+                super.dispatchDraw(canvas); return
+            }
+            val dt = drawingTime
+            cn.setPosition(0, 0, width, height)
+            val rc = cn.beginRecording()
+            rc.drawColor(currentTheme.bg)
+            if (listCardWrap.visibility == View.VISIBLE) drawChild(rc, listCardWrap, dt)
+            if (nowPlayingHost.visibility == View.VISIBLE) drawChild(rc, nowPlayingHost, dt)
+            cn.endRecording()
+            canvas.drawRenderNode(cn)
+            if (dockWrap.visibility == View.VISIBLE && dockWrap.height > 0) {
+                val bTop = (dockWrap.top - dp(24)).coerceAtLeast(0)
+                bn.setPosition(0, bTop, width, height)
+                val bc = bn.beginRecording()
+                bc.translate(0f, -bTop.toFloat())
+                bc.drawRenderNode(cn)
+                bn.endRecording()
+                fun drawBlurCard(c: View) {
+                    if (c.visibility != View.VISIBLE || c.width <= 0 || c.height <= 0) return
+                    var l = c.left.toFloat(); var t = c.top.toFloat(); var p = c.parent as? View
+                    while (p != null && p !== this) { l += p.left; t += p.top; p = p.parent as? View }
+                    blurRect.set(l, t, l + c.width, t + c.height)
+                    blurClip.reset()
+                    blurClip.addRoundRect(blurRect, blurRadius, blurRadius, android.graphics.Path.Direction.CW)
+                    canvas.save(); canvas.clipPath(blurClip); canvas.drawRenderNode(bn); canvas.restore()
+                }
+                if (dockMainRow.orientation == LinearLayout.HORIZONTAL) drawBlurCard(dockMainRow)
+                else { drawBlurCard(miniBar); drawBlurCard(bottomNav) }
+            }
+            for (i in 0 until childCount) {
+                val ch = getChildAt(i)
+                if (ch !== listCardWrap && ch !== nowPlayingHost && ch.visibility == View.VISIBLE) drawChild(canvas, ch, dt)
+            }
+        }
+    }.apply {
+        isFocusable = false; isFocusableInTouchMode = false
+        setOnApplyWindowInsetsListener { v, ins ->
+            val (l, t, r, b) = if (android.os.Build.VERSION.SDK_INT >= 30) ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()).let { intArrayOf(it.left, it.top, it.right, it.bottom) }
+            else @Suppress("DEPRECATION") intArrayOf(ins.systemWindowInsetLeft, ins.systemWindowInsetTop, ins.systemWindowInsetRight, ins.systemWindowInsetBottom)
+            v.setPadding(l, t, r, 0)
+            if (dockWrap.tag != b) { dockWrap.tag = b; syncDockLayout() }
+            ins
+        }
     }
     val listHeaderBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -320,6 +377,25 @@ internal fun PlayerActivity.buildMainLayout(): View {
         private val pullStartSlop = (android.view.ViewConfiguration.get(this@buildMainLayout).scaledTouchSlop * 0.6f).coerceAtLeast(dp(4).toFloat())
         private val pullThreshold = dp(64).toFloat()
         private val maxPullShift = dp(44).toFloat()
+        private val cardFill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val cardStroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
+        private val cardRect = android.graphics.RectF()
+        override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            val cnt = currentListAdapter()?.count ?: 0
+            if (cnt > 0 && childCount > 0) {
+                val first = firstVisiblePosition; val h = headerViewsCount; val last = h + cnt - 1
+                val fIdx = (h - first).coerceAtLeast(0); val lIdx = (last - first).coerceAtMost(childCount - 1)
+                if (fIdx <= lIdx) {
+                    val r = dp(22).toFloat()
+                    val top = if (first < h) getChildAt(fIdx).top.toFloat() - dp(6) else -r - dp(4)
+                    val bot = if (first + childCount - 1 >= last) getChildAt(lIdx).bottom.toFloat() + dp(6) else height + r + dp(4)
+                    cardRect.set(paddingLeft.toFloat(), top, (width - paddingRight).toFloat(), bot)
+                    cardFill.color = currentTheme.card; cardStroke.color = currentTheme.line
+                    canvas.drawRoundRect(cardRect, r, r, cardFill); canvas.drawRoundRect(cardRect, r, r, cardStroke)
+                }
+            }
+            super.dispatchDraw(canvas)
+        }
 
         private fun isAtTop(): Boolean = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop - 2)
 
@@ -485,9 +561,9 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     listCardWrap.addView(pullIndicatorTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
     listCardWrap.addView(trackListView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+    listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { leftMargin = dp(12); rightMargin = dp(12) })
 
-    // 底部不透明悬浮 Dock（与上方列表严格垂直分区，无重叠遮挡与穿透缝隙）
+    // 底部毛玻璃悬浮 Dock（对齐 iOS，内容穿透并实时高斯模糊）
     dockWrap = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(8), dp(12), dp(12))
@@ -520,14 +596,14 @@ internal fun PlayerActivity.buildMainLayout(): View {
             textSize = 11.5f
             typeface = MUZIKO_MEDIUM_TYPEFACE
             gravity = Gravity.CENTER
-            maxLines = 1
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val itemBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             isFocusable = true
             contentDescription = label
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(2), dp(4), dp(2), dp(4))
             addView(iconIv, LinearLayout.LayoutParams(dp(20), dp(20)))
             addView(labelTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
             setOnClickListener { switchTab(key) }
@@ -541,12 +617,16 @@ internal fun PlayerActivity.buildMainLayout(): View {
     dockMainRow.addView(bottomNav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)))
     dockWrap.addView(dockMainRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-    val mainCol = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(listCardWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(dockWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    nowPlayingHost = FrameLayout(this).apply { visibility = View.GONE; isClickable = true; isFocusable = false }
+    rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    rootLayout.addView(nowPlayingHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+    dockWrap.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
+        if (b - t != ob - ot) {
+            trackListView.setPadding(dp(12), dp(4), dp(12), (b - t) + dp(8))
+            (nowPlayingHost.layoutParams as FrameLayout.LayoutParams).let { lp -> lp.bottomMargin = b - t; nowPlayingHost.layoutParams = lp }
+        }
     }
-    rootLayout.addView(mainCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
     // 顶部流光扫描条（固定于安全区最顶边）
     rootLayout.addView(listScanBar, FrameLayout.LayoutParams(dp(120), dp(2), Gravity.TOP))
@@ -670,7 +750,7 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     val openCurrentNowPlaying = {
         val track = playerService?.engine?.currentTrack
         val hasCover = !track?.pic.isNullOrBlank()
-        openNowPlaying(initialPanel = if (hasCover || track?.supportsLyrics != true) 0 else 2)
+        toggleNowPlayingPanel(if (hasCover || track?.supportsLyrics != true) 0 else 2, fromMiniInfo = true)
     }
     val bar = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -740,9 +820,9 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
         updateMiniPlayer()
     }
     miniLyricBtn = dockIcon(tr("同步歌词", "Lyrics"), opt = true) {
-        if (playerService?.engine?.currentTrack?.supportsLyrics == true) openNowPlaying(initialPanel = 2)
+        if (playerService?.engine?.currentTrack?.supportsLyrics == true) toggleNowPlayingPanel(2)
     }
-    miniQueueBtn = dockIcon(tr("播放队列", "Queue")) { openNowPlaying(initialPanel = 1) }
+    miniQueueBtn = dockIcon(tr("播放队列", "Queue")) { toggleNowPlayingPanel(1) }
     bar.addView(miniLyricBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
     bar.addView(miniQueueBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
     bar.addView(miniPrevBtn, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
@@ -758,7 +838,7 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
 
 internal fun PlayerActivity.applyTheme() {
     val th = currentTheme
-    window.applySystemBars(th.bg, th.bg, th.isDark)
+    window.applySystemBars(Color.TRANSPARENT, Color.TRANSPARENT, th.isDark)
 
     rootLayout.setBackgroundColor(th.bg)
     headerBar.setBackgroundColor(Color.TRANSPARENT)
@@ -794,6 +874,7 @@ internal fun PlayerActivity.applyTheme() {
     listCardWrap.setBackgroundColor(Color.TRANSPARENT)
     listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
     trackListView.selector = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
+    emptyHintBox.background = cardBorderBg(th.card, th.line, dp(22))
     emptyHintIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.ALERT, th.danger, dp(32)))
     emptyHintTv.setTextColor(th.text3)
     emptyActionBtn.setTextColor(th.accentFg)
@@ -870,13 +951,15 @@ internal fun PlayerActivity.applyCompactLayoutForOrientation() {
 
 internal fun PlayerActivity.syncDockLayout() {
     val th = currentTheme
-    val dockCardBg = th.card
+    val hasBlur = android.os.Build.VERSION.SDK_INT >= 31
+    val dockCardBg = alphaColor(th.card, if (hasBlur) (if (th.isDark) 0.62f else 0.58f) else (if (th.isDark) 0.86f else 0.88f))
     val screenW = resources.configuration.screenWidthDp
     val compactH = resources.configuration.screenHeightDp in 1..480
     val unified = isWideScreen() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val hasMini = miniBar.visibility == View.VISIBLE
     val hPad = dp(if (screenW <= 430) 12 else 16)
-    dockWrap.setPadding(hPad, dp(if (compactH) 4 else 8), hPad, dp(if (compactH) 6 else 12))
+    val navB = (dockWrap.tag as? Int) ?: 0
+    dockWrap.setPadding(hPad, dp(if (compactH) 4 else 8), hPad, dp(if (compactH) 6 else 12) + navB)
 
     val wantOrient = if (unified) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
     val wantFirst: View = if (unified) bottomNav else miniBar
@@ -902,7 +985,7 @@ internal fun PlayerActivity.syncDockLayout() {
     val lrcVis = if (screenW <= 430) View.GONE else View.VISIBLE
     if (miniLyricBtn.visibility != lrcVis) miniLyricBtn.visibility = lrcVis
     val compactWide = screenW < 1120
-    val tabDp = if (compactWide) 52 else 66
+    val tabDp = if (compactWide) 58 else 66
     val visTabs = (0 until bottomNav.childCount).count { bottomNav.getChildAt(it).visibility == View.VISIBLE }.coerceAtLeast(1)
     val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 45 else 65)) else (screenW - (if (screenW <= 430) 46 else 54))
     var leftDp = playerW - 410
@@ -1172,7 +1255,6 @@ internal fun PlayerActivity.updateMiniPlayer() {
         }
         ImageLoader.loadWithFallback(track.pic, miniCover, { MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)) })
     }
-    if (nowPlayingDialog?.isShowing == true) return
     if (!track.isLive && miniProgressRow.tag != true) {
         val posSec = (eng.currentPositionMs / 1000).coerceAtLeast(0)
         val durSec = if (eng.durationMs > 0) eng.durationMs / 1000 else -1

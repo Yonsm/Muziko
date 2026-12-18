@@ -18,7 +18,7 @@ private fun PlayerActivity.isInSearchMode(): Boolean = when (activeTab) {
 
 internal fun PlayerActivity.syncBackCallback(unregister: Boolean = false) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    val need = !unregister && (isTv || activeDropdown != null || isInSearchMode())
+    val need = !unregister && (isTv || activeDropdown != null || isInSearchMode() || nowPlayingDialog?.isShowing == true)
     if (need && backInvokedCallback == null) {
         val cb = android.window.OnBackInvokedCallback { if (!handleBackAction()) finish() }
         onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
@@ -31,6 +31,7 @@ internal fun PlayerActivity.syncBackCallback(unregister: Boolean = false) {
 
 internal fun PlayerActivity.handleBackAction(): Boolean {
     if (activeDropdown != null) { activeDropdown?.dismiss(); activeDropdown = null; syncBackCallback(); return true }
+    if (nowPlayingDialog?.isShowing == true) { nowPlayingDialog?.dismiss(); return true }
     if (isInSearchMode()) {
         onlineSearchMode = false; podcastSearchMode = false; podcastSearchResults = emptyList(); radioSearchMode = false
         when (activeTab) {
