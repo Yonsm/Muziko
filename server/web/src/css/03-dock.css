@@ -104,7 +104,6 @@
     .now-box:hover { background: var(--card-hover); }
   }
   body.sheet-embedded .now-box .cover-wrap { border-color: var(--accent); }
-  body.sheet-embedded .now-box .now-title { color: var(--accent); }
   .cover-wrap {
     width: 44px;
     height: 44px;
