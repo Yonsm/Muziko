@@ -229,8 +229,8 @@ bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) 
   }
   return make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 12.0f, true, false, fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 11.5f, true, false, tab_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.5f, false, true, left_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 11.5f, false, true, sub_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 14.5f, false, true, left_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 12.0f, false, true, sub_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 11.0f, false, true, time_fmt_);
 }
 
