@@ -14,6 +14,7 @@ namespace Muziko {
         private Gtk.Box seg_box;
         private Gtk.Box np_columns;
         private Gtk.Box np_left;
+        private Gtk.ScrolledWindow np_left_scroller;
         private Gtk.Box cover_slot;
         private Gtk.Overlay lrc_overlay;
         private Gtk.Box queue_pane;
@@ -24,7 +25,6 @@ namespace Muziko {
         public int layout_cols { get; private set; default = 2; }
         public string active_pane { get; private set; default = "cover"; }
         private bool is_embedded = false;
-        private int embedded_bottom = 0;
         private int cur_cw = 900;
         private int cur_ch = 620;
         private bool dock_loop_hidden = false;
@@ -143,7 +143,15 @@ namespace Muziko {
             np_columns.vexpand = true;
             np_columns.hexpand = true;
 
-            np_columns.append (build_left_column ());
+            np_left_scroller = new Gtk.ScrolledWindow ();
+            np_left_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
+            np_left_scroller.vscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
+            np_left_scroller.propagate_natural_width = false;
+            np_left_scroller.propagate_natural_height = false;
+            np_left_scroller.hexpand = true;
+            np_left_scroller.vexpand = true;
+            np_left_scroller.child = build_left_column ();
+            np_columns.append (np_left_scroller);
             np_columns.append (build_lyrics_column ());
             np_columns.append (build_queue_pane ());
             sheet.append (np_columns);
@@ -189,9 +197,8 @@ namespace Muziko {
             repack_embedded_deck ();
         }
 
-        public void set_embedded (bool on, int bottom_pad = 108) {
+        public void set_embedded (bool on) {
             is_embedded = on;
-            embedded_bottom = on ? bottom_pad : 0;
             if (on) { add_css_class ("mz-embedded"); sheet.add_css_class ("mz-sheet-embedded"); }
             else { remove_css_class ("mz-embedded"); sheet.remove_css_class ("mz-sheet-embedded"); }
             top_bar.visible = !on;
@@ -200,7 +207,6 @@ namespace Muziko {
                 if (p is Gtk.Box) ((Gtk.Box) p).remove (seg_box);
                 top_bar.center_widget = seg_box;
             }
-            sheet.margin_bottom = embedded_bottom;
             sync_embedded_controls ();
         }
 
@@ -240,7 +246,7 @@ namespace Muziko {
             layout_cols = next_cols;
             int cw = int.max (300, w);
             int ch = h > 0 ? int.max (360, h) : 620;
-            int eff_ch = is_embedded ? int.max (300, ch - embedded_bottom - 52) : ch;
+            int eff_ch = is_embedded ? int.max (240, ch - (w < 720 ? 228 : 156)) : ch;
             cur_cw = cw;
             cur_ch = eff_ch;
             toast_host.overlay.margin_start = 0;
@@ -294,38 +300,38 @@ namespace Muziko {
         }
 
         private void apply_responsive_np () {
-            if (np_columns == null || np_left == null || lrc_overlay == null || queue_pane == null) return;
+            if (np_columns == null || np_left_scroller == null || lrc_overlay == null || queue_pane == null) return;
             if (layout_cols == 3) {
                 np_columns.homogeneous = true;
                 np_columns.spacing = 24;
                 np_columns.margin_start = 14;
                 np_columns.margin_end = 14;
-                np_left.visible = true;
+                np_left_scroller.visible = true;
                 lrc_overlay.visible = true;
                 queue_pane.visible = true;
                 int col_w = int.max (220, (cur_cw - 28 - 48) / 3);
-                int cov_sz = int.min (260, int.max (120, int.min (col_w - 24, cur_ch - 220)));
+                int cov_sz = int.min (260, int.max (88, int.min (col_w - 24, cur_ch - 220)));
                 big_cover.set_box_size (cov_sz);
             } else if (layout_cols == 2) {
                 np_columns.homogeneous = true;
                 np_columns.spacing = 28;
                 np_columns.margin_start = 14;
                 np_columns.margin_end = 14;
-                np_left.visible = true;
+                np_left_scroller.visible = true;
                 lrc_overlay.visible = (active_pane != "queue");
                 queue_pane.visible = (active_pane == "queue");
                 int col_w = int.max (240, (cur_cw - 28 - 28) / 2);
-                int cov_sz = int.min (260, int.max (120, int.min (col_w - 36, cur_ch - 220)));
+                int cov_sz = int.min (260, int.max (88, int.min (col_w - 36, cur_ch - 220)));
                 big_cover.set_box_size (cov_sz);
             } else {
                 np_columns.homogeneous = false;
                 np_columns.spacing = 0;
                 np_columns.margin_start = 18;
                 np_columns.margin_end = 18;
-                np_left.visible = (active_pane == "cover");
+                np_left_scroller.visible = (active_pane == "cover");
                 lrc_overlay.visible = (active_pane == "lyric");
                 queue_pane.visible = (active_pane == "queue");
-                int cov_sz = int.min (240, int.max (120, int.min (cur_cw - 72, cur_ch - 210)));
+                int cov_sz = int.min (240, int.max (88, int.min (cur_cw - 72, cur_ch - 210)));
                 big_cover.set_box_size (cov_sz);
             }
             set_queue_more_visible (is_queue_visible () && controller.user_store.queue.length > 0);
@@ -804,12 +810,12 @@ namespace Muziko {
                 return;
             }
             active_pane = norm;
-            np_left.remove_css_class ("mz-pane-in");
+            np_left_scroller.remove_css_class ("mz-pane-in");
             lrc_overlay.remove_css_class ("mz-pane-in");
             queue_pane.remove_css_class ("mz-pane-in");
             apply_responsive_np ();
             if (!from_open && layout_cols < 3) {
-                Gtk.Widget pane = active_pane == "queue" ? (Gtk.Widget) queue_pane : (active_pane == "lyric" ? (Gtk.Widget) lrc_overlay : (Gtk.Widget) np_left);
+                Gtk.Widget pane = active_pane == "queue" ? (Gtk.Widget) queue_pane : (active_pane == "lyric" ? (Gtk.Widget) lrc_overlay : (Gtk.Widget) np_left_scroller);
                 pane.add_css_class ("mz-pane-in");
             }
             sync_segment_bar ();
