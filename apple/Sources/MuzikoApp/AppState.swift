@@ -707,11 +707,9 @@ public final class AppState: ObservableObject {
     }
 
     // MARK: - 应用更新检查
-    public static func normalizedVersion(_ raw: String) -> String { String(raw.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "v" || $0 == "V" }) }
     public var hasAvailableUpdate: Bool {
         guard let r = updateResult, r.hasUpdate, !r.latestVersion.isEmpty else { return false }
-        let ig = Self.normalizedVersion(ignoredUpdateVersion)
-        return ig.isEmpty || Self.normalizedVersion(r.latestVersion).caseInsensitiveCompare(ig) != .orderedSame
+        return ignoredUpdateVersion.isEmpty || r.latestVersion != ignoredUpdateVersion
     }
     public func setAutoCheckUpdate(_ on: Bool) {
         guard autoCheckUpdate != on else { return }; autoCheckUpdate = on; userStore.autoCheckUpdate = on
@@ -737,7 +735,7 @@ public final class AppState: ObservableObject {
         guard !isCheckingUpdate else { return nil }; isCheckingUpdate = true; defer { isCheckingUpdate = false }
         do {
             let res = try await performUpdateCheck(force: true)
-            if res.hasUpdate && !res.latestVersion.isEmpty && Self.normalizedVersion(ignoredUpdateVersion).caseInsensitiveCompare(Self.normalizedVersion(res.latestVersion)) == .orderedSame {
+            if res.hasUpdate && !res.latestVersion.isEmpty && ignoredUpdateVersion == res.latestVersion {
                 ignoredUpdateVersion = ""; userStore.ignoredUpdateVersion = ""
             }
             if !res.hasUpdate { showToast(tr("当前已是最新版本", "You're up to date")) }; return res

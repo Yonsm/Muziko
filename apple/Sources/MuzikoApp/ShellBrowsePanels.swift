@@ -87,12 +87,27 @@ extension MainShellView {
     }
 
     var chipSkeletonRow: some View {
-        ForEach([64, 82, 68, 76, 60], id: \.self) { w in
-            Capsule()
-                .fill(pal.card.opacity(0.65))
-                .overlay(Capsule().stroke(pal.line, lineWidth: 1))
-                .frame(width: CGFloat(w), height: 36)
-        }
+        let widths: [CGFloat] = [64, 82, 68, 76, 60]
+        return Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .overlay(alignment: .leading) {
+                HStack(spacing: 9) {
+                    ForEach(0..<32, id: \.self) { i in
+                        Capsule()
+                            .fill(pal.card.opacity(0.65))
+                            .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                            .frame(width: widths[i % widths.count], height: 36)
+                    }
+                }
+            }
+            .clipped()
+            .mask(HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+            })
+            .allowsHitTesting(false)
+            .padding(.vertical, -2)
     }
 
     @ViewBuilder
@@ -173,21 +188,20 @@ extension MainShellView {
     var boardTabsBar: some View {
         let boards = state.filteredBoards
         let busy = state.onlineLoading || (state.isLoading && !state.isConnected)
-        if state.onlineSearchMode || !boards.isEmpty || busy {
+        if boards.isEmpty && busy && !state.onlineSearchMode {
+            chipSkeletonRow
+                .transition(.opacity)
+        } else if state.onlineSearchMode || !boards.isEmpty {
             ShellHScrollChips(pal: pal) {
                 if state.onlineSearchMode {
                     webChip(tr("搜索结果 · \(state.searchTracks.count)", "Results · \(state.searchTracks.count)"), active: true) {}
                 }
-                if boards.isEmpty && busy && !state.onlineSearchMode {
-                    chipSkeletonRow
-                } else {
-                    ForEach(boards) { board in
-                        let active = !state.onlineSearchMode && state.activeBoardID == board.id
-                        webChip(board.name, active: active) {
-                            guard !active || activeOnlineTracks.isEmpty || state.onlineError != nil else { return }
-                            state.onlineSearchMode = false
-                            Task { await state.loadBoard(board.id) }
-                        }
+                ForEach(boards) { board in
+                    let active = !state.onlineSearchMode && state.activeBoardID == board.id
+                    webChip(board.name, active: active) {
+                        guard !active || activeOnlineTracks.isEmpty || state.onlineError != nil else { return }
+                        state.onlineSearchMode = false
+                        Task { await state.loadBoard(board.id) }
                     }
                 }
             }
@@ -403,21 +417,20 @@ extension MainShellView {
             .animation(.snappy(duration: 0.2), value: collapsePlainPod)
 
             let podBusy = state.podcastLoading || (state.isLoading && !state.isConnected)
-            if state.podcastSearchMode || (isPodRemote && (!state.podcastBoards.isEmpty || podBusy)) {
+            if isPodRemote && state.podcastBoards.isEmpty && podBusy && !state.podcastSearchMode {
+                chipSkeletonRow
+                    .transition(.opacity)
+            } else if state.podcastSearchMode || (isPodRemote && !state.podcastBoards.isEmpty) {
                 ShellHScrollChips(pal: pal) {
                     if state.podcastSearchMode {
                         webChip(tr("搜索结果 · \(state.podcastSearchResults.count)", "Results · \(state.podcastSearchResults.count)"), active: true) {}
                     }
                     if isPodRemote {
-                        if state.podcastBoards.isEmpty && podBusy && !state.podcastSearchMode {
-                            chipSkeletonRow
-                        } else {
-                            ForEach(state.podcastBoards) { board in
-                                let active = !state.podcastSearchMode && state.activePodcastGenre == board.id
-                                webChip(board.name, active: active) {
-                                    guard !active || state.podcastFeeds.isEmpty || state.podcastError != nil else { return }
-                                    Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
-                                }
+                        ForEach(state.podcastBoards) { board in
+                            let active = !state.podcastSearchMode && state.activePodcastGenre == board.id
+                            webChip(board.name, active: active) {
+                                guard !active || state.podcastFeeds.isEmpty || state.podcastError != nil else { return }
+                                Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
                             }
                         }
                     }
@@ -563,21 +576,20 @@ extension MainShellView {
 
             let isRadioRemote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
             let radioBusy = state.radioLoading || (state.isLoading && !state.isConnected)
-            if state.radioSearchMode || (isRadioRemote && (!state.radioBoards.isEmpty || radioBusy)) || (!isRadioRemote && !state.radios.isEmpty) {
+            if isRadioRemote && state.radioBoards.isEmpty && radioBusy && !state.radioSearchMode {
+                chipSkeletonRow
+                    .transition(.opacity)
+            } else if state.radioSearchMode || (isRadioRemote && !state.radioBoards.isEmpty) || (!isRadioRemote && !state.radios.isEmpty) {
                 ShellHScrollChips(pal: pal) {
                     if state.radioSearchMode {
                         webChip(tr("搜索结果 · \(state.radioSearchResults.count)", "Results · \(state.radioSearchResults.count)"), active: true) {}
                     }
                     if isRadioRemote {
-                        if state.radioBoards.isEmpty && radioBusy && !state.radioSearchMode {
-                            chipSkeletonRow
-                        } else {
-                            ForEach(state.radioBoards) { b in
-                                let active = !state.radioSearchMode && state.activeRadioBoard == b.id
-                                webChip(b.name, active: active) {
-                                    guard !active || state.radios.isEmpty || state.radioError != nil else { return }
-                                    Task { await state.loadRadioBoard(b.id) }
-                                }
+                        ForEach(state.radioBoards) { b in
+                            let active = !state.radioSearchMode && state.activeRadioBoard == b.id
+                            webChip(b.name, active: active) {
+                                guard !active || state.radios.isEmpty || state.radioError != nil else { return }
+                                Task { await state.loadRadioBoard(b.id) }
                             }
                         }
                     } else if !state.radioSearchMode {

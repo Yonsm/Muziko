@@ -349,24 +349,7 @@ struct MainShellView: View {
             Text(tr("将当前队列中的音乐曲目存为新歌单", "Save music tracks from the current queue as a new playlist"))
         }
         #if os(iOS)
-        .fullScreenCover(item: $addToPlaylistTrack) { track in
-            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
-                .environmentObject(state)
-        }
-        .fullScreenCover(item: $trackInfoTarget) { track in
-            TrackInfoSheet(
-                pal: pal,
-                track: track,
-                playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
-                isProxied: player.currentTrack?.key == track.key && player.isProxied,
-                quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
-                onCopy: { state.showToast(tr("已复制", "Copied")) },
-                onClose: { trackInfoTarget = nil }
-            )
-            .environmentObject(state)
-            .preferredColorScheme(state.resolvedPreferredColorScheme)
-            .tint(pal.accent)
-        }
+        .muzikoTrackModals(pal: pal, addToPlaylistTrack: $addToPlaylistTrack, trackInfoTarget: $trackInfoTarget)
         #endif
 
         #if os(iOS)
@@ -1149,6 +1132,7 @@ struct MainShellView: View {
             let topPad: CGFloat = 6
             #endif
 
+            let playerW = dockPlayerWidth(winW: winW, isUnified: isUnifiedDock)
             ScrollViewReader { scrollProxy in
                 ZStack {
                     shellScrollContent(tab: selectedTab, winW: winW, m: m, sharedScroll: true)
@@ -1164,7 +1148,7 @@ struct MainShellView: View {
                             isCompact: m.isCompact,
                             topPad: topPad,
                             bottomPad: muzikoContentGap,
-                            dockPlayerWidth: dockPlayerWidth(winW: winW, isUnified: isUnifiedDock),
+                            dockPlayerWidth: playerW,
                             dockHasProgress: true
                         )
                         .zIndex(1)
@@ -1172,7 +1156,7 @@ struct MainShellView: View {
                 }
                 .animation(npTransitionAnimation, value: showNowPlaying)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    floatingDock(winW: winW, isUnified: isUnifiedDock) {
+                    floatingDock(winW: winW, isUnified: isUnifiedDock, playerW: playerW) {
                         withAnimation(.easeOut(duration: 0.25)) {
                             scrollProxy.scrollTo("__top__", anchor: .top)
                         }
@@ -1181,7 +1165,7 @@ struct MainShellView: View {
                     .padding(.horizontal, m.hPad)
                     .padding(.bottom, dockBottomInset)
                     .animation(.snappy(duration: 0.22), value: isUnifiedDock)
-                    .animation(.snappy(duration: 0.2), value: winW < 1024)
+                    .animation(.snappy(duration: 0.2), value: winW < Self.dockCompactWideBreak)
                 }
                 .background(pal.bg.ignoresSafeArea())
                 .onValueChange(of: selectedTab) { _ in

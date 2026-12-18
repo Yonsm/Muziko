@@ -492,7 +492,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
                     .allowsHitTesting(!(showDim && hasContent))
             }
         }
-        .muzikoSurfaceCard(pal: pal, minHeight: (!showSkeleton && !hasContent) ? 160 : nil, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
+        .muzikoSurfaceCard(pal: pal, minHeight: (!showSkeleton && !hasContent) ? 98 : nil, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
         .task(id: "\(tabKey)|\(isLoading)") {
             guard isLoading else {
                 showDim = false

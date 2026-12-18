@@ -7,7 +7,8 @@ import UIKit
 #endif
 
 extension MainShellView {
-    // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <760pt 自动拆为上下同宽双条）
+    // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <720pt 自动拆为上下同宽双条）
+    static let dockCompactWideBreak: CGFloat = 1120
 
     func playPodcastFeed(_ feed: PodcastFeed, openQueue: Bool = true) {
         if player.currentTrack?.kind == "podcast",
@@ -112,7 +113,7 @@ extension MainShellView {
     func dockPlayerWidth(winW: CGFloat, isUnified: Bool) -> CGFloat {
         let isCompactDock = winW <= 430
         if !isUnified { return winW - (isCompactDock ? 44 : 60) }
-        let isCompactWide = winW < 1024
+        let isCompactWide = winW < Self.dockCompactWideBreak
         let tabsW = CGFloat(activeTabs.count) * (isCompactWide ? 52 : 66)
             + CGFloat(max(0, activeTabs.count - 1)) * 4
             + (isCompactWide ? 45 : 65)
@@ -140,12 +141,11 @@ extension MainShellView {
     }
 
     @ViewBuilder
-    func floatingDock(winW: CGFloat, isUnified: Bool, onReselectTab: @escaping () -> Void) -> some View {
+    func floatingDock(winW: CGFloat, isUnified: Bool, playerW: CGFloat, onReselectTab: @escaping () -> Void) -> some View {
         let isLive = player.currentTrack?.isLive ?? false
         let fallbackPlay = player.currentTrack == nil ? dockFallbackAction : nil
         let isCompactDock = winW <= 430
-        let isCompactWide = winW < 1024
-        let playerW = dockPlayerWidth(winW: winW, isUnified: isUnified)
+        let isCompactWide = winW < Self.dockCompactWideBreak
         let dockShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         let npCols = nowPlayingColumnCount(winW: winW)
         let activePanel = showNowPlaying ? (npCols == 3 ? 3 : ((npCols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel)) : -1

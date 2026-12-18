@@ -272,7 +272,7 @@ public struct SettingsView: View {
                     HStack(spacing: 6) {
                         MuzikoBtn(tr("自动", "Auto"), pal: pal, variant: .proxy, size: .sm, active: state.autoCheckUpdate, minWidth: Self.settingBtnMinWidth) { state.setAutoCheckUpdate(!state.autoCheckUpdate) }
                         if !state.isCheckingUpdate, state.hasAvailableUpdate, let res = state.updateResult {
-                            MuzikoBtn(AppState.normalizedVersion(res.latestVersion), pal: pal, variant: .primary, size: .sm, minWidth: Self.settingBtnMinWidth) { openUpdate(res) }
+                            MuzikoBtn(res.latestVersion, pal: pal, variant: .primary, size: .sm, minWidth: Self.settingBtnMinWidth) { openUpdate(res) }
                         } else {
                     MuzikoBtn(tr("检查", "Check"), pal: pal, variant: .secondary, size: .sm, icon: "arrow.clockwise", loading: state.isCheckingUpdate, minWidth: Self.settingBtnMinWidth) {
                         guard !state.isCheckingUpdate else { return }; Task { if let res = await state.checkForUpdatesManually(), res.hasUpdate { openUpdate(res) } }
@@ -448,7 +448,7 @@ struct UpdateSheet: View {
 
     var body: some View {
         let t: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let cur = AppState.normalizedVersion(result.currentVersion), latest = AppState.normalizedVersion(result.latestVersion)
+        let cur = result.currentVersion, latest = result.latestVersion
         let date = String(t(result.publishedAt).prefix(10)), notes = t(result.releaseNotes), pageURL = URL(string: t(result.releaseUrl)), dlURL = URL(string: t(result.downloadUrl))
         #if os(macOS)
         let primaryURL = dlURL ?? pageURL, primaryTitle = tr("下载更新", "Download Update"), primaryIcon = "arrow.down.circle", assetMeta = [result.assetName, result.assetSize > 0 ? ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
