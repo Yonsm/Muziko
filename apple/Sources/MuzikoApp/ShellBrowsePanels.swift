@@ -88,23 +88,26 @@ extension MainShellView {
 
     var chipSkeletonRow: some View {
         let widths: [CGFloat] = [64, 82, 68, 76, 60]
-        return HStack(spacing: 9) {
-            ForEach(0..<32, id: \.self) { i in
-                Capsule()
-                    .fill(pal.card.opacity(0.65))
-                    .overlay(Capsule().stroke(pal.line, lineWidth: 1))
-                    .frame(width: widths[i % widths.count], height: 36)
+        return Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .overlay(alignment: .leading) {
+                HStack(spacing: 9) {
+                    ForEach(0..<32, id: \.self) { i in
+                        Capsule()
+                            .fill(pal.card.opacity(0.65))
+                            .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                            .frame(width: widths[i % widths.count], height: 36)
+                    }
+                }
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 40)
-        .clipped()
-        .mask(HStack(spacing: 0) {
-            Color.black
-            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28)
-        })
-        .allowsHitTesting(false)
-        .padding(.vertical, -2)
+            .clipped()
+            .mask(HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+            })
+            .allowsHitTesting(false)
+            .padding(.vertical, -2)
     }
 
     @ViewBuilder
