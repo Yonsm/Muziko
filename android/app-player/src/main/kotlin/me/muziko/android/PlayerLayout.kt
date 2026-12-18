@@ -364,11 +364,24 @@ internal fun PlayerActivity.buildMainLayout(): View {
         visibility = View.GONE
         addView(loadMoreFooterBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), Gravity.CENTER))
     }
-    val pullIndicatorTv = TextView(this).apply {
-        textSize = 12f
-        typeface = MUZIKO_MEDIUM_TYPEFACE
-        gravity = Gravity.CENTER
-        visibility = View.GONE
+    val pullSpinner = object : View(this) {
+        var progress = 0f
+        var accent = false
+        private val arcPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat().coerceAtLeast(2f)
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        private val arcRect = android.graphics.RectF()
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val pad = arcPaint.strokeWidth
+            arcRect.set(pad, pad, width - pad, height - pad)
+            arcPaint.color = if (accent) currentTheme.accent else currentTheme.text3
+            canvas.drawArc(arcRect, -90f, 300f * progress.coerceIn(0f, 1f), false, arcPaint)
+        }
+    }.apply { visibility = View.GONE }
+    val pullIndicatorBox = FrameLayout(this).apply {
+        addView(pullSpinner, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
     }
     trackListView = object : ListView(this) {
         private var pullStartX = 0f
@@ -376,10 +389,15 @@ internal fun PlayerActivity.buildMainLayout(): View {
         private var pullReady = false
         private var pullDragging = false
         private var pullRejected = false
+        private var pullRefreshing = false
+        private var pullRefreshAt = 0L
         private var pullReboundAnim: android.animation.ObjectAnimator? = null
+        private var pullSpinAnim: android.animation.ObjectAnimator? = null
+        private var pullEndTask: Runnable? = null
         private val pullStartSlop = (android.view.ViewConfiguration.get(this@buildMainLayout).scaledTouchSlop * 0.6f).coerceAtLeast(dp(4).toFloat())
-        private val pullThreshold = dp(64).toFloat()
-        private val pullIndicatorH = dp(44).toFloat()
+        private val pullThreshold = dp(52).toFloat()
+        private val pullHoldH = dp(44).toFloat()
+        private val pullEaseOut = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
         private val cardFill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val cardStroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
         private val cardRect = android.graphics.RectF()
@@ -402,43 +420,100 @@ internal fun PlayerActivity.buildMainLayout(): View {
 
         private fun isAtTop(): Boolean = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop - 2)
 
+        private fun rubberBand(d: Float): Float {
+            if (d <= 0f) return 0f
+            val dim = height.coerceAtLeast(dp(360)).toFloat()
+            val x = d * 0.55f
+            return (x * dim) / (x + dim)
+        }
+
         private fun syncPullIndicator(shift: Float) {
-            val ratio = (shift / pullIndicatorH).coerceIn(0f, 1f)
-            pullIndicatorTv.alpha = ratio
-            pullIndicatorTv.translationY = ((shift - pullIndicatorH) * 0.5f).coerceAtLeast(0f)
-            val vis = if (ratio > 0.02f) View.VISIBLE else View.GONE
-            if (pullIndicatorTv.visibility != vis) pullIndicatorTv.visibility = vis
+            val ratio = (shift / pullThreshold).coerceIn(0f, 1f)
+            val vis = if (pullRefreshing || shift > 1f) View.VISIBLE else View.GONE
+            if (pullSpinner.visibility != vis) pullSpinner.visibility = vis
+            pullIndicatorBox.translationY = ((shift - pullHoldH) * 0.5f).coerceAtLeast(0f)
+            if (vis == View.VISIBLE) {
+                pullSpinner.alpha = if (pullRefreshing) 1f else (shift / (pullHoldH * 0.7f)).coerceIn(0f, 1f)
+                pullSpinner.progress = if (pullRefreshing) 0.9f else ratio
+                pullSpinner.accent = pullRefreshing || pullReady
+                if (!pullRefreshing) pullSpinner.rotation = shift * 2.2f
+                pullSpinner.invalidate()
+            }
+        }
+
+        private fun animatePullTo(target: Float, onDone: (() -> Unit)? = null) {
+            pullReboundAnim?.cancel()
+            val dist = kotlin.math.abs(translationY - target)
+            if (dist < 0.5f) {
+                if (translationY != target) translationY = target
+                syncPullIndicator(target)
+                onDone?.invoke()
+                return
+            }
+            pullReboundAnim = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, target).apply {
+                duration = (240L + (dist / dp(5)).toLong()).coerceAtMost(360L)
+                interpolator = pullEaseOut
+                addUpdateListener { syncPullIndicator(translationY) }
+                if (onDone != null) addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) { onDone() }
+                })
+                start()
+            }
         }
 
         private fun updatePullOffset(dy: Float) {
-            val shift = (dy - pullStartSlop).coerceAtLeast(0f)
+            val shift = rubberBand(dy)
             translationY = shift
             val nowReady = shift >= pullThreshold
-            val wasVisible = pullIndicatorTv.visibility == View.VISIBLE
-            syncPullIndicator(shift)
-            val isVisible = pullIndicatorTv.visibility == View.VISIBLE
             if (nowReady && !pullReady) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-            val stateChanged = nowReady != pullReady || wasVisible != isVisible
             pullReady = nowReady
-            if (stateChanged && isVisible) {
-                pullIndicatorTv.text = if (nowReady) tr("↑ 松开刷新", "↑ Release to refresh") else tr("↓ 下拉刷新", "↓ Pull to refresh")
-                pullIndicatorTv.setTextColor(if (nowReady) currentTheme.accent else currentTheme.text3)
+            syncPullIndicator(shift)
+        }
+
+        private fun endRefreshingNow() {
+            if (!pullRefreshing) return
+            pullEndTask?.let(main::removeCallbacks); pullEndTask = null
+            val wait = (420L - (android.os.SystemClock.uptimeMillis() - pullRefreshAt)).coerceAtLeast(0L)
+            if (wait > 0L) {
+                pullEndTask = Runnable { endRefreshingNow() }.also { main.postDelayed(it, wait) }
+                return
             }
+            pullRefreshing = false
+            pullSpinAnim?.cancel(); pullSpinAnim = null
+            animatePullTo(0f)
+        }
+
+        init {
+            finishPullRefresh = { endRefreshingNow() }
+        }
+
+        private fun startRefreshing() {
+            pullStartY = -1f; pullReady = false; pullDragging = false
+            pullRefreshing = true
+            pullRefreshAt = android.os.SystemClock.uptimeMillis()
+            pullEndTask?.let(main::removeCallbacks); pullEndTask = null
+            pullSpinAnim?.cancel()
+            pullSpinAnim = android.animation.ObjectAnimator.ofFloat(pullSpinner, View.ROTATION, pullSpinner.rotation, pullSpinner.rotation + 360f).apply {
+                duration = 800L; repeatCount = android.animation.ValueAnimator.INFINITE
+                interpolator = android.view.animation.LinearInterpolator()
+                start()
+            }
+            animatePullTo(pullHoldH)
+            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            refreshCurrentTab()
+            val timeout = if (sweepPending != null || sweepBarActive) 3500L else 480L
+            pullEndTask = Runnable { endRefreshingNow() }.also { main.postDelayed(it, timeout) }
         }
 
         private fun resetPull(rebound: Boolean, reject: Boolean = false) {
             pullStartY = -1f; pullReady = false; pullDragging = false; pullRejected = reject
-            pullReboundAnim?.cancel()
+            if (pullRefreshing) return
             if (!rebound || translationY == 0f) {
+                pullReboundAnim?.cancel()
                 if (translationY != 0f) translationY = 0f
                 syncPullIndicator(0f)
             } else {
-                pullReboundAnim = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, 0f).apply {
-                    duration = (180L + (translationY / dp(6)).toLong()).coerceAtMost(300L)
-                    interpolator = android.view.animation.DecelerateInterpolator()
-                    addUpdateListener { syncPullIndicator(translationY) }
-                    start()
-                }
+                animatePullTo(0f)
             }
         }
 
@@ -462,46 +537,62 @@ internal fun PlayerActivity.buildMainLayout(): View {
 
         override fun onDetachedFromWindow() {
             pullReboundAnim?.cancel()
+            pullSpinAnim?.cancel()
+            pullEndTask?.let(main::removeCallbacks); pullEndTask = null
             super.onDetachedFromWindow()
         }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    val top = isAtTop()
-                    resetPull(rebound = false, reject = !top)
+                    if (!pullRefreshing) resetPull(rebound = false, reject = false)
                     pullStartX = ev.rawX
-                    pullStartY = if (top) ev.rawY else -1f
+                    pullStartY = if (!pullRefreshing && isAtTop()) ev.rawY else -1f
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (pullDragging) { resetPull(rebound = true, reject = true); return true }
                     pullRejected = true; pullStartY = -1f
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (pullDragging) { updatePullOffset(ev.rawY - pullStartY); return true }
-                    if (!pullRejected && pullStartY >= 0f) {
+                    if (pullRefreshing) return super.dispatchTouchEvent(ev)
+                    if (pullDragging) {
                         val dy = ev.rawY - pullStartY
-                        val dx = kotlin.math.abs(ev.rawX - pullStartX)
-                        if ((dx > pullStartSlop && dx >= dy) || dy < -pullStartSlop) {
-                            pullRejected = true
-                        } else if (dy > pullStartSlop && dy > dx * 1.2f && isAtTop()) {
-                            pullDragging = true
-                            val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
-                            super.dispatchTouchEvent(cancelEv)
-                            cancelEv.recycle()
-                            updatePullOffset(dy)
-                            return true
+                        if (dy <= 0f) {
+                            resetPull(rebound = false)
+                            val downEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_DOWN }
+                            super.dispatchTouchEvent(downEv)
+                            downEv.recycle()
+                            return super.dispatchTouchEvent(ev)
+                        }
+                        updatePullOffset(dy)
+                        return true
+                    }
+                    if (!pullRejected) {
+                        if (pullStartY < 0f) {
+                            if (isAtTop()) { pullStartX = ev.rawX; pullStartY = ev.rawY }
+                        } else {
+                            val dy = ev.rawY - pullStartY
+                            val dx = kotlin.math.abs(ev.rawX - pullStartX)
+                            if (dx > pullStartSlop && dx >= dy) {
+                                pullRejected = true
+                            } else if (dy < -pullStartSlop) {
+                                pullStartY = -1f
+                            } else if (dy > pullStartSlop && dy > dx * 1.2f && isAtTop()) {
+                                pullDragging = true
+                                pullStartY = ev.rawY
+                                val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                                super.dispatchTouchEvent(cancelEv)
+                                cancelEv.recycle()
+                                updatePullOffset(0f)
+                                return true
+                            }
                         }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val consumed = pullDragging
                     val fire = consumed && ev.actionMasked == MotionEvent.ACTION_UP && pullReady
-                    resetPull(rebound = consumed)
-                    if (fire) {
-                        performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                        refreshCurrentTab()
-                    }
+                    if (fire) startRefreshing() else resetPull(rebound = consumed)
                     if (consumed) return true
                 }
             }
@@ -566,7 +657,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
         addView(emptyHintTv)
         addView(emptyActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
     }
-    listCardWrap.addView(pullIndicatorTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
+    listCardWrap.addView(pullIndicatorBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
     listCardWrap.addView(trackListView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     listSkeletonBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
