@@ -1152,7 +1152,7 @@ private fun PlayerActivity.openHeaderMenu(anchor: View) {
         if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
         expSrcs.forEach { s ->
             val sl = features.sourceShortName(s)
-            entries.add(DropEntry(tr("推至$sl", "Push $sl"), icon = MuzikoIcons.Kind.EXT) {
+            entries.add(DropEntry(tr("推至$sl", "→$sl"), icon = MuzikoIcons.Kind.EXT) {
                 if (canPushLib) pushPlaylist(s, dir = curDir) else pushPlaylist(s, name = tr("音乐收藏", "Favorites"), rawItems = favItems)
             })
         }

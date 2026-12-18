@@ -384,7 +384,7 @@ internal fun PlayerActivity.showSearchHistoryDropdown(allowNonTouch: Boolean = f
         })
     }
     entries.add(DropEntry("", isDivider = true))
-    entries.add(DropEntry(tr("清空历史", "Clear history"), icon = MuzikoIcons.Kind.TRASH, muted = true) {
+    entries.add(DropEntry(tr("清空历史", "Clear"), icon = MuzikoIcons.Kind.TRASH, muted = true) {
         clearActiveSearchHistory()
     })
     showDropdownPopup(searchFieldBox, entries, alignRight = false, focusable = allowNonTouch, matchAnchorWidth = true)
@@ -647,10 +647,10 @@ internal fun PlayerActivity.loadCloudPlaylists(source: String, refresh: Boolean 
 internal fun PlayerActivity.showOnlinePlaylistContextMenu(anchor: View, pl: TrackItem, alignRight: Boolean = true) {
     val isLibDir = pl.source == "_libdir"
     val items = ArrayList<DropEntry>()
-    items.add(DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) { enterPlaylist(pl, openQueue = false) })
+    items.add(DropEntry(tr("立即播放", "Play"), icon = MuzikoIcons.Kind.PLAY) { enterPlaylist(pl, openQueue = false) })
     val localPl = if (pl.source == "_local") playlists.firstOrNull { it.id == pl.rid } else null
     if (!isLibDir && features.canWriteLibrary && (localPl == null || localPl.items.any { it.isDownloadable })) {
-        items.add(DropEntry(tr("下载歌单", "Download Playlist"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+        items.add(DropEntry(tr("下载歌单", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
             val dlDir = tr("歌单", "Playlists") + "/" + (localPl?.name ?: pl.title)
             if (localPl != null) enqueueDownloads(localPl.items, dlDir)
             else runIo {
@@ -664,7 +664,7 @@ internal fun PlayerActivity.showOnlinePlaylistContextMenu(anchor: View, pl: Trac
     fun addPush(srcs: List<String>, onPick: (String) -> Unit) {
         if (srcs.isEmpty()) return
         items.add(DropEntry("", isDivider = true))
-        for (s in srcs) items.add(DropEntry(tr("推至${features.sourceShortName(s)}", "Push ${features.sourceShortName(s)}"), icon = MuzikoIcons.Kind.EXT) { onPick(s) })
+        for (s in srcs) items.add(DropEntry(tr("推至${features.sourceShortName(s)}", "→${features.sourceShortName(s)}"), icon = MuzikoIcons.Kind.EXT) { onPick(s) })
     }
     if (localPl != null) {
         if (!libPushing && syncableTracks(localPl.items).isNotEmpty()) addPush(exportablePlaylistSources()) { pushPlaylist(it, name = localPl.name, rawItems = localPl.items) }
@@ -674,7 +674,7 @@ internal fun PlayerActivity.showOnlinePlaylistContextMenu(anchor: View, pl: Trac
     } else if (isLibDir) {
         if (!isPodcastDir(pl.rid) && !libPushing) addPush(exportablePlaylistSources()) { pushPlaylist(it, dir = pl.rid) }
     } else {
-        items.add(DropEntry(tr("存为歌单", "Save as Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { importOnlinePlaylistAsLocal(pl) })
+        items.add(DropEntry(tr("存为歌单", "Save"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { importOnlinePlaylistAsLocal(pl) })
         if (!libPushing) addPush(exportablePlaylistSources().filter { it != pl.source }) { pushPlaylist(it, name = pl.title, fromSource = pl.source, fromId = pl.rid) }
     }
     showDropdownPopup(anchor, items, alignRight = alignRight)
@@ -1101,13 +1101,13 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
         return
     }
     val fav = isTrackFavorited(item)
-    val favLabel = if (item.kind == "radio") tr("收藏电台", "Favorite") else tr("加入收藏", "Favorite")
+    val favLabel = if (item.kind == "radio") tr("收藏电台", "Like") else tr("加入收藏", "Like")
     val entries = ArrayList<DropEntry>()
-    entries.add(DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
+    entries.add(DropEntry(tr("立即播放", "Play"), icon = MuzikoIcons.Kind.PLAY) {
         if (queuePos >= 0) eng?.playIndex(queuePos) else onDataItemClick(dataIdx)
     })
     if (queuePos < 0 && !item.isLive) {
-        entries.add(DropEntry(tr("下一首播", "Play Next"), icon = MuzikoIcons.Kind.PLUS) {
+        entries.add(DropEntry(tr("下一首播", "Next"), icon = MuzikoIcons.Kind.PLUS) {
             val r = eng?.enqueueNext(item)
             if (r == 1 || r == 2) activeQueueTitle = ""
             when (r) {
@@ -1118,7 +1118,7 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
         })
     }
     entries.add(DropEntry(
-        if (fav) tr("取消收藏", "Unfavorite") else favLabel,
+        if (fav) tr("取消收藏", "Unlike") else favLabel,
         icon = if (fav) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
     ) { toggleFavorite(item) })
     if (item.kind != "radio") {
@@ -1132,7 +1132,7 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
         })
     }
     entries.add(DropEntry("", isDivider = true))
-    entries.add(DropEntry(tr("曲目详情", "Track Info"), icon = MuzikoIcons.Kind.INFO) {
+    entries.add(DropEntry(tr("曲目详情", "Info"), icon = MuzikoIcons.Kind.INFO) {
         showTrackInfoDialog(item)
     })
     if (queuePos >= 0) {
@@ -1140,7 +1140,7 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
         entries.add(DropEntry(tr("移出队列", "Remove"), icon = MuzikoIcons.Kind.MINUS_CIRCLE, destructive = true) { removeFromQueueSync(queuePos) })
     } else if (features.canWriteLibrary && item.kind == "library" && item.localFile.isNotEmpty()) {
         entries.add(DropEntry("", isDivider = true))
-        entries.add(DropEntry(tr("从曲库删除", "Delete from library"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
+        entries.add(DropEntry(tr("删除曲目", "Delete"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
             confirmDeleteLocalTrack(item)
         })
     }
@@ -1244,11 +1244,11 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
 internal fun PlayerActivity.showPodcastFeedContextMenu(anchor: View, feed: PodcastFeed, dataIdx: Int, alignRight: Boolean = false) {
     val subbed = isPodcastSubscribed(feed.url)
     val entries = mutableListOf(
-        DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
+        DropEntry(tr("立即播放", "Play"), icon = MuzikoIcons.Kind.PLAY) {
             enterPodcastChannel(feed, openQueue = false)
         }
     )
-    if (features.canWriteLibrary) entries.add(DropEntry(tr("下载频道", "Download Show"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+    if (features.canWriteLibrary) entries.add(DropEntry(tr("下载频道", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
         runIo {
             runCatching { client.fetchPodcastEpisodes(feed) }
                 .onSuccess { eps -> main.post { enqueueDownloads(eps.map { it.copy(feedUrl = feed.url, feedName = feed.name.ifEmpty { it.artist }) }) } }
@@ -1256,10 +1256,10 @@ internal fun PlayerActivity.showPodcastFeedContextMenu(anchor: View, feed: Podca
         }
     })
     entries.add(DropEntry(
-        if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"),
+        if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow"),
         icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
     ) { togglePodcastSub(feed); renderActiveTab() })
-    if (feed.url.isNotEmpty()) entries.add(DropEntry(tr("复制链接", "Copy Link"), icon = MuzikoIcons.Kind.EXT) { copyToClipboard(feed.url) })
+    if (feed.url.isNotEmpty()) entries.add(DropEntry(tr("复制链接", "Copy"), icon = MuzikoIcons.Kind.EXT) { copyToClipboard(feed.url) })
     showDropdownPopup(anchor, entries, alignRight = alignRight, focusable = true)
 }
 

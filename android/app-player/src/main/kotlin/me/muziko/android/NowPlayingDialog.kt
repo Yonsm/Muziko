@@ -1328,31 +1328,31 @@ internal class NowPlayingDialog(
             if (podFeed != null) {
                 val playedKeys = store.getPlayedKeys()
                 val hasMix = podcastUnheardOnly || (engine.queue.any { it.kind == "podcast" && playedKeys.contains(it.key) } && engine.queue.any { it.kind == "podcast" && !playedKeys.contains(it.key) })
-                if (hasMix) entries.add(DropEntry(if (podcastUnheardOnly) tr("显示全部", "Show All") else tr("只看未听", "Unheard Only"), icon = MuzikoIcons.Kind.PODCAST) {
+                if (hasMix) entries.add(DropEntry(if (podcastUnheardOnly) tr("显示全部", "Show") else tr("只看未听", "Unheard"), icon = MuzikoIcons.Kind.PODCAST) {
                     podcastUnheardOnly = !podcastUnheardOnly; refresh()
                 })
                 val subbed = store.isPodcastSubscribed(podFeed.url)
-                entries.add(DropEntry(if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE) {
+                entries.add(DropEntry(if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE) {
                     store.togglePodcastSub(podFeed).onSuccess { added ->
                         onToast(if (added) tr("已订阅：${podFeed.name}", "Followed: ${podFeed.name}") else tr("已取消订阅：${podFeed.name}", "Unfollowed: ${podFeed.name}"))
                         refresh()
                     }
                 })
             } else if (onSaveQueuePlaylist != null && engine.queue.any { it.kind != "radio" && it.kind != "podcast" }) {
-                entries.add(DropEntry(tr("存为歌单", "Save Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { onSaveQueuePlaylist.invoke() })
+                entries.add(DropEntry(tr("存为歌单", "Save"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { onSaveQueuePlaylist.invoke() })
             }
             if (onBatchDownloadQueue != null && engine.queue.any { it.isDownloadable }) {
                 entries.add(DropEntry(tr("下载全部", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) { onBatchDownloadQueue.invoke() })
             }
             if (entries.isNotEmpty() && (engine.currentIndex in engine.queue.indices || engine.queue.size > 1)) entries.add(DropEntry("", isDivider = true))
             if (engine.currentIndex in engine.queue.indices) {
-                entries.add(DropEntry(tr("定位当前", "Locate Track"), icon = MuzikoIcons.Kind.PLAY) {
+                entries.add(DropEntry(tr("定位当前", "Locate"), icon = MuzikoIcons.Kind.PLAY) {
                     val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
                     if (visPos >= 0) { if (!rootView.isInTouchMode || ctx.isTelevision()) focusQueueRow(visPos) else centerQueueOnCurrent(instant = false) }
                 })
             }
             if (engine.queue.size > 1) {
-                entries.add(DropEntry(tr("打乱队列", "Shuffle Queue"), icon = MuzikoIcons.Kind.MODE_SHUFFLE) {
+                entries.add(DropEntry(tr("打乱队列", "Shuffle"), icon = MuzikoIcons.Kind.MODE_SHUFFLE) {
                     if (engine.shuffleQueue()) { onSortQueue?.invoke(""); queueList.setSelection(0); onToast(tr("已随机打乱待播队列", "Queue shuffled")) }
                 })
                 if (onSortQueue != null) {
@@ -1361,7 +1361,7 @@ internal class NowPlayingDialog(
                 }
             }
             if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
-            entries.add(DropEntry(tr("清空队列", "Clear Queue"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
+            entries.add(DropEntry(tr("清空队列", "Clear"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
                 if (topMenuBtn.isFocused) tabQueueBtn.requestFocus()
                 engine.clearQueue(); onQueueCleared?.invoke(); onToast(tr("已清空播放队列", "Queue cleared"))
             })

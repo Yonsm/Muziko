@@ -41,8 +41,8 @@ import java.util.concurrent.Executors
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
  */
 internal fun sortLabel(mode: String): String = when (mode) {
-    "title" -> tr("标题升序", "Title ↑"); "title_desc" -> tr("标题降序", "Title ↓")
-    "artist" -> tr("歌手升序", "Artist ↑"); "artist_desc" -> tr("歌手降序", "Artist ↓")
+    "title" -> tr("标题升序", "Title↑"); "title_desc" -> tr("标题降序", "Title↓")
+    "artist" -> tr("歌手升序", "Artist↑"); "artist_desc" -> tr("歌手降序", "Artist↓")
     else -> tr("默认排序", "Default")
 }
 
