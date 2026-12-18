@@ -101,7 +101,7 @@ int VirtualList::hit_cell(float x, float y, float& cell_r, float* cell_l_out) co
 
 float VirtualList::max_scroll() const {
   float view_h = std::max(0.0f, bounds_.bottom - bounds_.top);
-  float total_h = top_inset_ + 10.0f + static_cast<float>(row_count()) * row_height() +
+  float total_h = top_inset_ + 20.0f + static_cast<float>(row_count()) * row_height() +
                   (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   return std::max(0.0f, total_h - view_h);
 }
@@ -112,6 +112,7 @@ void VirtualList::clamp_scroll() {
 
 void VirtualList::on_wheel(float delta_y) {
   smooth_top_ = false;
+  sb_active_ms_ = GetTickCount64();
   // delta_y > 0 表示向上滚，内容向下移（scroll_y 减小）
   velocity_y_ -= delta_y * 0.42f;
   velocity_y_ = std::clamp(velocity_y_, -65.0f, 65.0f);
@@ -127,38 +128,47 @@ void VirtualList::smooth_scroll_to_top() {
     smooth_top_ = false;
     return;
   }
+  sb_active_ms_ = GetTickCount64();
   velocity_y_ = 0.0f;
   smooth_top_ = true;
 }
 
+bool VirtualList::is_scrollbar_visible() const {
+  if (sb_dragging_ || sb_hover_) return true;
+  return sb_active_ms_ > 0 && (GetTickCount64() - sb_active_ms_) < 1350ULL;
+}
+
 bool VirtualList::step_inertia() {
+  bool moving = false;
   if (smooth_top_) {
     if (scroll_y_ <= 0.8f) {
       scroll_y_ = 0.0f;
       smooth_top_ = false;
-      return false;
+    } else {
+      float step = std::max(2.5f, scroll_y_ * 0.24f);
+      scroll_y_ = std::max(0.0f, scroll_y_ - step);
+      sb_active_ms_ = GetTickCount64();
+      moving = scroll_y_ > 0.0f;
     }
-    float step = std::max(2.5f, scroll_y_ * 0.24f);
-    scroll_y_ = std::max(0.0f, scroll_y_ - step);
-    return scroll_y_ > 0.0f;
-  }
-  if (std::fabs(velocity_y_) < 0.15f) {
+  } else if (std::fabs(velocity_y_) >= 0.15f) {
+    float prev = scroll_y_;
+    scroll_y_ += velocity_y_;
+    clamp_scroll();
+    if (scroll_y_ > prev) {
+      maybe_trigger_near_bottom();
+    }
+    if (scroll_y_ == prev) {
+      if (velocity_y_ > 0.0f) maybe_trigger_near_bottom();
+      velocity_y_ = 0.0f;
+    } else {
+      sb_active_ms_ = GetTickCount64();
+      velocity_y_ *= 0.88f;
+      moving = true;
+    }
+  } else {
     velocity_y_ = 0.0f;
-    return false;
   }
-  float prev = scroll_y_;
-  scroll_y_ += velocity_y_;
-  clamp_scroll();
-  if (scroll_y_ > prev) {
-    maybe_trigger_near_bottom();
-  }
-  if (scroll_y_ == prev) {
-    if (velocity_y_ > 0.0f) maybe_trigger_near_bottom();
-    velocity_y_ = 0.0f;
-    return false;
-  }
-  velocity_y_ *= 0.88f;
-  return true;
+  return moving || is_scrollbar_visible();
 }
 
 void VirtualList::set_scroll_y(float y) {
@@ -167,6 +177,7 @@ void VirtualList::set_scroll_y(float y) {
   scroll_y_ = y;
   velocity_y_ = 0.0f;
   clamp_scroll();
+  if (std::fabs(scroll_y_ - prev) > 0.5f) sb_active_ms_ = GetTickCount64();
   if (scroll_y_ > prev) {
     maybe_trigger_near_bottom();
   }
@@ -221,10 +232,10 @@ bool VirtualList::scrollbar_metrics(float& sb_top, float& sb_track_h, float& thu
   if (mscroll <= 1.0f) return false;
   float view_h = std::max(1.0f, bounds_.bottom - bounds_.top);
   float rh = row_height();
-  sb_top = bounds_.top + 10.0f;
-  float sb_bottom = bounds_.bottom - 10.0f;
+  sb_top = bounds_.top + 6.0f;
+  float sb_bottom = bounds_.bottom - 6.0f;
   sb_track_h = std::max(40.0f, sb_bottom - sb_top);
-  float total_h = top_inset_ + 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
+  float total_h = top_inset_ + 20.0f + static_cast<float>(row_count()) * rh + (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   float ratio = view_h / std::max(view_h, total_h);
   thumb_h = std::clamp(sb_track_h * ratio, 28.0f, sb_track_h);
   thumb_y = sb_top + (scroll_y_ / mscroll) * (sb_track_h - thumb_h);
@@ -234,11 +245,13 @@ bool VirtualList::scrollbar_metrics(float& sb_top, float& sb_track_h, float& thu
 bool VirtualList::begin_scrollbar_drag(float x, float y) {
   float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
   if (!scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll)) return false;
-  if (x < bounds_.right - 14.0f || x > bounds_.right + 2.0f || y < sb_top - 4.0f || y > sb_top + sb_track_h + 4.0f) {
+  float sbr = scrollbar_right();
+  if (x < sbr - 12.0f || x > sbr + 6.0f || y < sb_top - 4.0f || y > sb_top + sb_track_h + 4.0f) {
     return false;
   }
   sb_dragging_ = true;
   sb_hover_ = true;
+  sb_active_ms_ = GetTickCount64();
   velocity_y_ = 0.0f;
   smooth_top_ = false;
   if (y >= thumb_y && y <= thumb_y + thumb_h) {
@@ -259,12 +272,14 @@ bool VirtualList::update_scrollbar_drag(float y) {
   float prev = scroll_y_;
   scroll_y_ = (next_thumb / travel) * mscroll;
   clamp_scroll();
+  sb_active_ms_ = GetTickCount64();
   maybe_trigger_near_bottom();
   return std::fabs(scroll_y_ - prev) > 0.1f;
 }
 
 void VirtualList::end_scrollbar_drag() {
   sb_dragging_ = false;
+  sb_active_ms_ = GetTickCount64();
 }
 
 bool VirtualList::on_mouse_move(float x, float y) {
@@ -272,11 +287,13 @@ bool VirtualList::on_mouse_move(float x, float y) {
   bool prev_act = hover_action_;
   bool prev_sb = sb_hover_;
   float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
+  float sbr = scrollbar_right();
   bool on_sb = scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll) &&
-               x >= bounds_.right - 14.0f && x <= bounds_.right + 2.0f &&
+               x >= sbr - 12.0f && x <= sbr + 6.0f &&
                y >= sb_top - 4.0f && y <= sb_top + sb_track_h + 4.0f;
   sb_hover_ = sb_dragging_ || on_sb;
   if (on_sb) {
+    sb_active_ms_ = GetTickCount64();
     hover_idx_ = -1;
     hover_action_ = false;
     return prev_idx != hover_idx_ || prev_act != hover_action_ || prev_sb != sb_hover_;
@@ -397,20 +414,27 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     dc->PopAxisAlignedClip();
     brush->SetColor(theme.border);
     dc->DrawRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush, 1.0f);
+    dc->PopAxisAlignedClip();
     if (draw_sb) {
       float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
       if (scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll)) {
-        float sb_w = (sb_dragging_ || sb_hover_) ? 6.5f : 4.0f;
-        float sb_r = bounds_.right - (is_queue_mode ? 4.0f : 2.5f);
-        D2D1_RECT_F sb_rc = D2D1::RectF(sb_r - sb_w, thumb_y, sb_r, thumb_y + thumb_h);
-        D2D1_COLOR_F sb_col = (sb_dragging_ || sb_hover_) ? theme.text_secondary : theme.border;
-        if (sb_dragging_) sb_col.a *= 0.78f;
-        else if (sb_hover_) sb_col.a *= 0.52f;
-        brush->SetColor(sb_col);
-        dc->FillRoundedRectangle(D2D1::RoundedRect(sb_rc, sb_w * 0.5f, sb_w * 0.5f), brush);
+        float sb_alpha = 1.0f;
+        if (!sb_dragging_ && !sb_hover_) {
+          uint64_t age = (sb_active_ms_ > 0) ? (GetTickCount64() - sb_active_ms_) : 2000ULL;
+          if (age >= 1300ULL) sb_alpha = 0.0f;
+          else if (age > 900ULL) sb_alpha = 1.0f - static_cast<float>(age - 900ULL) / 400.0f;
+        }
+        if (sb_alpha > 0.01f) {
+          float sb_w = (sb_dragging_ || sb_hover_) ? 6.5f : 4.5f;
+          float sb_r = scrollbar_right();
+          D2D1_RECT_F sb_rc = D2D1::RectF(sb_r - sb_w, thumb_y, sb_r, thumb_y + thumb_h);
+          D2D1_COLOR_F sb_col = theme.text_secondary;
+          sb_col.a *= (sb_dragging_ ? 0.68f : (sb_hover_ ? 0.50f : 0.34f)) * sb_alpha;
+          brush->SetColor(sb_col);
+          dc->FillRoundedRectangle(D2D1::RoundedRect(sb_rc, sb_w * 0.5f, sb_w * 0.5f), brush);
+        }
       }
     }
-    dc->PopAxisAlignedClip();
   };
 
   if (items_.empty()) {

@@ -254,6 +254,7 @@ class MainWindow {
   Microsoft::WRL::ComPtr<IDWriteTextFormat> btn_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_active_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_empty_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> search_hist_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> search_bar_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_title_fmt_;
