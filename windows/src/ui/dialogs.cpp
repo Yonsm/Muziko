@@ -619,10 +619,14 @@ struct DialogBase {
     tg.rebuild(current_dialog_theme());
     apply_dark_titlebar(hwnd, tg);
   }
+  int sb_bottom(HWND hwnd) const {
+    RECT cli{}; GetClientRect(hwnd, &cli);
+    return sb_view_h > 0 ? std::min<int>(cli.bottom, sb_top + sb_view_h) : cli.bottom;
+  }
   void invalidate_sb(HWND hwnd) const {
     if (!hwnd) return;
     RECT cli{}; GetClientRect(hwnd, &cli);
-    RECT src{std::max<int>(0, cli.right - S(16)), sb_top, cli.right, cli.bottom};
+    RECT src{std::max<int>(0, cli.right - S(16)), sb_top, cli.right, sb_bottom(hwnd)};
     InvalidateRect(hwnd, &src, FALSE);
   }
   void update_overlay_sb(HWND hwnd, int content_h, int view_h, int pos, int top, bool reveal = true) {
@@ -646,7 +650,7 @@ struct DialogBase {
     if (!hwnd || sb_content_h <= sb_view_h || sb_view_h <= 0) return {0, 0, 0, 0};
     RECT cli{}; GetClientRect(hwnd, &cli);
     int track_top = sb_top + S(6);
-    int track_bot = std::max<int>(track_top + S(24), cli.bottom - S(6));
+    int track_bot = std::max<int>(track_top + S(24), sb_bottom(hwnd) - S(6));
     int track_h = track_bot - track_top;
     int max_s = std::max<int>(1, sb_content_h - sb_view_h);
     int thumb_h = std::max<int>(S(28), (track_h * sb_view_h) / sb_content_h);
@@ -659,7 +663,7 @@ struct DialogBase {
   RECT sb_hit_rect(HWND hwnd) const {
     if (!hwnd || sb_content_h <= sb_view_h || sb_view_h <= 0) return {0, 0, 0, 0};
     RECT cli{}; GetClientRect(hwnd, &cli);
-    return {std::max<int>(0, cli.right - S(16)), sb_top, cli.right, cli.bottom};
+    return {std::max<int>(0, cli.right - S(16)), sb_top, cli.right, sb_bottom(hwnd)};
   }
   void paint_overlay_scrollbar(HDC hdc, HWND hwnd) const {
     if (sb_alpha <= 0.01f || sb_content_h <= sb_view_h) return;
@@ -848,8 +852,7 @@ LRESULT CALLBACK modal_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE: {
       POINT pt{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
       if (st->sb_dragging && st->sb_on_scroll && st->sb_content_h > st->sb_view_h) {
-        RECT cli{}; GetClientRect(hwnd, &cli);
-        int track_h = std::max<int>(1, (cli.bottom - st->S(6)) - (st->sb_top + st->S(6)));
+        int track_h = std::max<int>(1, (st->sb_bottom(hwnd) - st->S(6)) - (st->sb_top + st->S(6)));
         int thumb_h = std::max<int>(st->S(28), (track_h * st->sb_view_h) / st->sb_content_h);
         int travel = std::max<int>(1, track_h - thumb_h);
         int max_s = std::max<int>(1, st->sb_content_h - st->sb_view_h);

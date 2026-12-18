@@ -118,7 +118,7 @@ bool MainWindow::ensure_paint_resources() {
   }
   if (!title_fmt_) {
     if (FAILED(dw->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL,
-                                    DWRITE_FONT_STRETCH_NORMAL, 20.0f, L"zh-CN", title_fmt_.GetAddressOf())) || !title_fmt_) return false;
+                                    DWRITE_FONT_STRETCH_NORMAL, 18.0f, L"zh-CN", title_fmt_.GetAddressOf())) || !title_fmt_) return false;
     title_fmt_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
   struct FmtSpec { Microsoft::WRL::ComPtr<IDWriteTextFormat>* dst; DWRITE_FONT_WEIGHT w; float sz; bool ctr; bool ell; bool vctr; };
