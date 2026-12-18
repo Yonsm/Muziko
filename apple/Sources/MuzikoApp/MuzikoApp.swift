@@ -94,7 +94,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 private final class MainWindowFrameController {
     static let shared = MainWindowFrameController()
     static let minSize = NSSize(width: 360, height: 480)
-    static let defaultSize = NSSize(width: 1180, height: 780)
+    static let defaultSize = NSSize(width: 1140, height: 740)
 
     private weak var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
