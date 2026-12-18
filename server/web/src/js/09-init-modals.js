@@ -396,21 +396,21 @@
     const items = [], podFeed = queuePodcastFeed();
     if (podFeed) {
       const hasMix = state.podcastUnheardOnly || (state.queue.some((it) => it && it.kind === 'podcast' && podcastEpisodePlayed(it)) && state.queue.some((it) => it && it.kind === 'podcast' && !podcastEpisodePlayed(it)));
-      if (hasMix) items.push(['q:unheard', state.podcastUnheardOnly ? tr('显示全部', 'Show All') : tr('只看未听', 'Unheard Only'), false, 'podcast']);
+      if (hasMix) items.push(['q:unheard', state.podcastUnheardOnly ? tr('显示全部', 'Show') : tr('只看未听', 'Unheard'), false, 'podcast']);
       const subbed = isPodcastSubscribed(podFeed.url);
-      items.push(['q:sub', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
+      items.push(['q:sub', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow'), false, subbed ? 'heart-fill' : 'heart']);
     } else if (state.queue.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast')) {
-      items.push(['q:savepl', tr('存为歌单', 'Save Playlist'), false, 'playlist-add']);
+      items.push(['q:savepl', tr('存为歌单', 'Save'), false, 'playlist-add']);
     }
     if (canDownloadTracks() && state.queue.some(isDownloadableItem)) items.push(['q:dl', tr('下载全部', 'Download'), false, 'download']);
     if (items.length && (state.current >= 0 || state.queue.length >= 2)) items.push(null);
-    if (state.current >= 0) items.push(['q:locate', tr('定位当前', 'Locate Track'), false, 'play']);
+    if (state.current >= 0) items.push(['q:locate', tr('定位当前', 'Locate'), false, 'play']);
     if (state.queue.length >= 2) {
-      items.push(['q:shuffle', tr('打乱队列', 'Shuffle Queue'), false, 'shuffle']);
+      items.push(['q:shuffle', tr('打乱队列', 'Shuffle'), false, 'shuffle']);
       items.push(['q:sort', sortLabel(state.queue._sort || ''), false, 'sort']);
     }
     if (items.length) items.push(null);
-    items.push(['q:clear', tr('清空队列', 'Clear Queue'), true, 'trash']);
+    items.push(['q:clear', tr('清空队列', 'Clear'), true, 'trash']);
     return items;
   }
   function runQueueMenuAction(act) {

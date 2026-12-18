@@ -823,22 +823,22 @@
     };
     const openRowMenu = (anchor) => {
       if (!isColl) { openTrackContextMenu(anchor, item, { onPlay: () => row.click() }); return; }
-      const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
-      const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
+      const items = [['play', tr('立即播放', 'Play'), false, 'play']];
+      const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), '→' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
       if (isFeed) {
-        if (canDownloadTracks()) items.push(['dlfeed', tr('下载频道', 'Download Show'), false, 'download']);
+        if (canDownloadTracks()) items.push(['dlfeed', tr('下载频道', 'Download'), false, 'download']);
         const subbed = isPodcastSubscribed(item.url);
-        items.push(['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
-        if (item.url) items.push(['copy', tr('复制链接', 'Copy Link'), false, 'ext']);
+        items.push(['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow'), false, subbed ? 'heart-fill' : 'heart']);
+        if (item.url) items.push(['copy', tr('复制链接', 'Copy'), false, 'ext']);
       } else if (isLibDir) {
         if (!isPodcastDir(plId) && !pushingPlatform) addPush(exportablePlaylistSources());
       } else {
-        if (canDownloadTracks() && (!isLocalPl || downloadableTracks(item._localPl.items).length > 0)) items.push(['dlpl', tr('下载歌单', 'Download Playlist'), false, 'download']);
+        if (canDownloadTracks() && (!isLocalPl || downloadableTracks(item._localPl.items).length > 0)) items.push(['dlpl', tr('下载歌单', 'Download'), false, 'download']);
         if (isLocalPl) {
           if (!pushingPlatform && syncableTracks(item._localPl).length) addPush(exportablePlaylistSources());
           items.push(null, ['rename', tr('重新命名', 'Rename'), false, 'edit'], ['delete', tr('删除歌单', 'Delete'), true, 'trash']);
         } else {
-          items.push(['import', tr('存为歌单', 'Save as Playlist'), false, 'playlist-add']);
+          items.push(['import', tr('存为歌单', 'Save'), false, 'playlist-add']);
           if (!pushingPlatform) addPush(exportablePlaylistSources().filter((s) => s !== item.source));
         }
       }

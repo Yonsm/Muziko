@@ -190,16 +190,16 @@
     if (!item) return;
     const isRadio = item.kind === 'radio', key = itemKey(item);
     const isFav = isRadio ? isRadioSubscribed(item) : state.favKeys.has(key);
-    const favLabel = isRadio ? tr('收藏电台', 'Favorite') : tr('加入收藏', 'Favorite');
-    const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
-    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next'), false, 'plus']);
-    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel, false, isFav ? 'heart-fill' : 'heart']);
+    const favLabel = isRadio ? tr('收藏电台', 'Like') : tr('加入收藏', 'Like');
+    const items = [['play', tr('立即播放', 'Play'), false, 'play']];
+    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Next'), false, 'plus']);
+    items.push(['fav', isFav ? tr('取消收藏', 'Unlike') : favLabel, false, isFav ? 'heart-fill' : 'heart']);
     if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist'), false, 'playlist-add']);
     if (canDownloadTracks() && isDownloadableItem(item)) items.push(['dl', tr(item.kind === 'podcast' ? '下载单集' : '下载歌曲', 'Download'), false, 'download']);
-    items.push(null, ['info', tr('曲目详情', 'Track Info'), false, 'info']);
-    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true, 'minus-circle']);
+    items.push(null, ['info', tr('曲目详情', 'Info'), false, 'info']);
+    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove'), true, 'minus-circle']);
     else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true, 'minus-circle']);
-    else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('从曲库删除', 'Delete from Library'), true, 'trash']);
+    else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('删除曲目', 'Delete'), true, 'trash']);
     const anchor = (e && typeof e.getBoundingClientRect === 'function') ? e : { x: e.clientX ?? e.x, y: e.clientY ?? e.y };
     openRegionPopover(anchor, items, null, (act) => {
       if (act === 'play') opts.onPlay && opts.onPlay();
