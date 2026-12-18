@@ -373,6 +373,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           bool can_lrc = ct && ct->kind != "radio" && ct->kind != "podcast";
           if (d2d_.dip_width() < 720.0f && !lyrics_in_cover_ && can_lrc) {
             lyrics_in_cover_ = true;
+            start_body_anim(130.0f);
             invalidate(false);
           } else {
             close_overlay();
@@ -472,8 +473,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           }
         }
         if (overlay_anim_active_) {
-          float dur = overlay_closing_ ? 150.0f : 200.0f;
-          float t = static_cast<float>(GetTickCount64() - overlay_anim_start_ms_) / dur;
+          float t = static_cast<float>(GetTickCount64() - overlay_anim_start_ms_) / overlay_anim_dur_;
           if (t >= 1.0f) {
             if (overlay_closing_) {
               if (!keep) KillTimer(hwnd_, kTimerInertia);
@@ -957,7 +957,6 @@ void MainWindow::on_destroy() {
   np_title_fmt_.Reset();
   np_sub_fmt_.Reset();
   np_tag_fmt_.Reset();
-  sub_brand_fmt_.Reset();
   menu_fmt_.Reset();
   if (search_edit_font_) { DeleteObject(search_edit_font_); search_edit_font_ = nullptr; }
   if (search_edit_brush_) { DeleteObject(search_edit_brush_); search_edit_brush_ = nullptr; }
@@ -1044,15 +1043,15 @@ void MainWindow::layout() {
       list_.set_bounds(qrc);
       list_.set_bottom_inset(8.0f);
     } else {
-      list_.set_bounds(D2D1::RectF(14.0f, kTopBarH + 4.0f, w - 14.0f, h));
-      list_.set_bottom_inset(dock_h + 36.0f);
+      list_.set_bounds(D2D1::RectF(14.0f, kTopBarH + 4.0f, w - 14.0f, dock_top - 10.0f));
+      list_.set_bottom_inset(8.0f);
     }
   } else {
     if (overlay_ != OverlayMode::None && list_.queue_mode()) {
       list_.set_queue_mode(false);
     }
-    list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));
-    list_.set_bottom_inset(dock_h + 36.0f);
+    list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, dock_top - 10.0f));
+    list_.set_bottom_inset(8.0f);
   }
   sync_search_edit_layout();
 }

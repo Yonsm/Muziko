@@ -216,9 +216,8 @@ bool VirtualList::scrollbar_metrics(float& sb_top, float& sb_track_h, float& thu
   if (mscroll <= 1.0f) return false;
   float view_h = std::max(1.0f, bounds_.bottom - bounds_.top);
   float rh = row_height();
-  sb_top = bounds_.top + (queue_mode_ ? 10.0f : 8.0f);
-  float sb_bottom = queue_mode_ ? (bounds_.bottom - 10.0f)
-                                : (bounds_.bottom - std::max(8.0f, bottom_inset_ - 10.0f));
+  sb_top = bounds_.top + 10.0f;
+  float sb_bottom = bounds_.bottom - 10.0f;
   sb_track_h = std::max(40.0f, sb_bottom - sb_top);
   float total_h = 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   float ratio = view_h / std::max(view_h, total_h);
@@ -372,31 +371,18 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   float rh = row_height();
   float content_top = bounds_.top + 10.0f;
 
-  // ShellListSurfaceContainer: 统一圆角卡片底面；队列模式严格收口于 bounds_ 内避免下圆角被裁切
-  D2D1_RECT_F queue_surf_rc{};
-  {
-    if (is_queue_mode) {
-      queue_surf_rc = {bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, bounds_.bottom - 0.5f};
-      brush->SetColor(theme.card);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(queue_surf_rc, 22.0f, 22.0f), brush);
-      dc->PushAxisAlignedClip({bounds_.left + 2.0f, bounds_.top + 4.0f, bounds_.right - 2.0f, bounds_.bottom - 4.0f},
-                              D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    } else {
-      float min_bottom = (bottom_inset_ > 0.0f) ? std::max(bounds_.top + 120.0f, bounds_.bottom - bottom_inset_ + 8.0f)
-                                                : (bounds_.bottom + 26.0f);
-      float card_bottom = min_bottom;
-      if (!items_.empty()) {
-        float content_end_y = content_top + static_cast<float>(row_count()) * rh +
-                              (!footer_label_.empty() ? 56.0f : 0.0f) + 12.0f - scroll_y_;
-        card_bottom = std::max(min_bottom, content_end_y);
-      }
-      D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, card_bottom};
-      brush->SetColor(theme.card);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush);
-      brush->SetColor(theme.border);
-      dc->DrawRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush, 1.0f);
-    }
-  }
+  // ShellListSurfaceContainer: 统一圆角卡片底面，严格收口于 bounds_ 内（Dock 上方留白分区）
+  D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, bounds_.bottom - 0.5f};
+  brush->SetColor(theme.card);
+  dc->FillRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush);
+  dc->PushAxisAlignedClip({bounds_.left + 2.0f, bounds_.top + 4.0f, bounds_.right - 2.0f, bounds_.bottom - 4.0f},
+                          D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+  auto finish_card = [&]() {
+    dc->PopAxisAlignedClip();
+    brush->SetColor(theme.border);
+    dc->DrawRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush, 1.0f);
+    dc->PopAxisAlignedClip();
+  };
 
   if (items_.empty()) {
     empty_action_rc_ = {};
@@ -428,7 +414,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
           dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(tl, y0 + 39.0f, tl + w2, y0 + 50.0f), 4.0f, 4.0f), brush);
         }
       }
-      dc->PopAxisAlignedClip();
+      finish_card();
       return;
     }
     std::wstring empty_w = error_msg_.empty() ? (empty_msg_.empty() ? tr(L"暂无曲目", L"No tracks") : empty_msg_) : utf8_to_wide(error_msg_);
@@ -463,7 +449,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       dc->DrawText(empty_w.c_str(), static_cast<UINT32>(empty_w.size()), empty_fmt_.Get(),
                    bounds_, brush);
     }
-    dc->PopAxisAlignedClip();
+    finish_card();
     return;
   }
 
@@ -775,12 +761,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
   }
 
-  if (is_queue_mode) {
-    dc->PopAxisAlignedClip();
-    brush->SetColor(theme.border);
-    dc->DrawRoundedRectangle(D2D1::RoundedRect(queue_surf_rc, 22.0f, 22.0f), brush, 1.0f);
-  }
-  dc->PopAxisAlignedClip();
+  finish_card();
 }
 
 }  // namespace muziko

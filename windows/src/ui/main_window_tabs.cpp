@@ -99,6 +99,7 @@ void MainWindow::switch_tab(MainTab tab) {
     user_store_.tab = tab_key(tab);
     user_store_.save();
   }
+  start_body_anim(130.0f);
   restore_or_reload_current_tab();
 }
 
@@ -893,6 +894,7 @@ void MainWindow::load_mine() {
 }
 
 void MainWindow::show_mine_sub(MineSubTab sub) {
+  bool changed = (mine_sub_ != sub) || (sub == MineSubTab::CloudPlaylists);
   mine_sub_ = sub;
   std::string key = "fav";
   if (sub == MineSubTab::Podcast) key = "podcast";
@@ -910,6 +912,7 @@ void MainWindow::show_mine_sub(MineSubTab sub) {
     user_store_.mine_tab = key;
     user_store_.save();
   }
+  if (changed) start_body_anim(130.0f);
   load_mine();
 }
 
