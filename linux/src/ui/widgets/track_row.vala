@@ -631,14 +631,9 @@ namespace Muziko {
         }
 
         public static void show_track_info_dialog (Gtk.Window? parent, TrackItem track, PlaybackController controller) {
-            var dlg = new Gtk.Window ();
-            dlg.title = tr ("曲目详情", "Track Details");
-            dlg.modal = true;
-            if (parent != null) dlg.transient_for = parent;
-            prepare_modal_window (dlg, parent, 500);
+            var dlg = new ModalWindow (parent, tr ("曲目详情", "Track Details"), 500);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            dlg.set_titlebar (new ModalHeader (tr ("曲目详情", "Track Details")));
 
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             root.vexpand = true;
@@ -714,7 +709,7 @@ namespace Muziko {
             root.append (foot);
 
             outer.append (root);
-            dlg.child = wrap_dialog_with_toast (dlg, outer, controller, 10);
+            dlg.set_modal_body (outer, controller, 10);
             dlg.present ();
 
             if (is_cur && controller.is_proxied && track.kind == "online" && track.source.length > 0 && track.rid.length > 0) {

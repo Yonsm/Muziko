@@ -1,6 +1,6 @@
 namespace Muziko {
 
-    public class AboutDialog : Gtk.Window {
+    public class AboutDialog : ModalWindow {
         public signal void remote_changed ();
         public signal void choose_directory_requested ();
         public signal void transfer_requested (string kind);
@@ -30,17 +30,11 @@ namespace Muziko {
             ServiceSummary summary,
             UpdateInfo? initial_update = null
         ) {
-            Object (
-                transient_for: parent,
-                modal: true,
-                title: tr ("偏好设置", "Settings")
-            );
-            prepare_modal_window (this, parent, 600);
+            base (parent, tr ("偏好设置", "Settings"), 600);
             this.controller = ctrl;
             this.cached_update = initial_update;
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            set_titlebar (new ModalHeader (tr ("偏好设置", "Settings")));
 
             var inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
             inner.margin_top = 8;
@@ -167,7 +161,7 @@ namespace Muziko {
             };
             scroll.child = inner;
             outer.append (scroll);
-            child = wrap_dialog_with_toast (this, outer, ctrl, 12);
+            set_modal_body (outer, ctrl, 12);
 
             close_request.connect (() => {
                 is_closed = true;
@@ -358,12 +352,11 @@ namespace Muziko {
         }
 
         private void open_switch_core_dialog () {
-            var dlg = new Gtk.Window () { transient_for = this, modal = true, title = tr ("切换核心服务", "Switch Core Service") };
-            prepare_modal_window (dlg, this.transient_for ?? this, 460);
+            var dlg = new ModalWindow (this, tr ("切换核心服务", "Switch Core Service"), 460);
+            clamp_dialog_size (dlg, this.transient_for ?? this, 460);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             bool connecting = false;
-            dlg.set_titlebar (new ModalHeader (tr ("切换核心服务", "Switch Core Service")));
-            dlg.close_request.connect (() => connecting);
+            dlg.set_close_guard (() => !connecting);
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var hint = new Gtk.Label (tr ("输入远程服务地址；留空切回内置核心", "Enter remote service URL, or leave blank for built-in core")) { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
@@ -395,16 +388,9 @@ namespace Muziko {
             btn_ok.add_css_class ("mz-btn-primary"); btn_ok.valign = Gtk.Align.CENTER;
             uint delay_src = 0;
             dlg.close_request.connect (() => {
-                if (connecting) return true;
                 if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
                 return false;
             });
-            var esc_ctrl = new Gtk.EventControllerKey ();
-            esc_ctrl.key_pressed.connect ((kv, kc, st) => {
-                if (kv == Gdk.Key.Escape) { if (!connecting) dlg.close (); return true; }
-                return false;
-            });
-            ((Gtk.Widget) dlg).add_controller (esc_ctrl);
             btn_c.clicked.connect (() => { if (!connecting) dlg.close (); });
             entry.changed.connect (() => {
                 btn_clear.visible = !connecting && entry.text.length > 0;
@@ -478,7 +464,7 @@ namespace Muziko {
             btns.append (status_lbl); btns.append (btn_c); btns.append (btn_ok);
             box.append (hint); box.append (entry_wrap); box.append (btns);
             outer.append (box);
-            dlg.child = outer; dlg.present ();
+            dlg.set_modal_body (outer); dlg.present ();
             if (entry.text.length == 0) entry.grab_focus ();
         }
 
@@ -518,7 +504,7 @@ namespace Muziko {
                     update_checking = false;
                     if (res != null) {
                         ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000);
-                        if (res.has_update && res.latest_ver ().length > 0 && UpdateInfo.norm_ver (controller.user_store.ignored_update_version) == res.latest_ver ()) {
+                        if (res.has_update && res.latest_ver ().length > 0 && controller.user_store.ignored_update_version.strip () == res.latest_ver ()) {
                             controller.user_store.ignored_update_version = "";
                             controller.user_store.save ();
                         }
@@ -529,7 +515,7 @@ namespace Muziko {
                     sync_update_button ();
                     if (res == null) controller.toast_requested (err.length > 0 ? err : tr ("检查更新失败", "Failed to check for updates"), true);
                     else if (res.has_update && res.latest_ver ().length > 0) open_update_dialog (res);
-                    else controller.toast_requested (tr ("已是最新版本", "You're up to date"), false);
+                    else controller.toast_requested (tr ("当前已是最新版本", "You're up to date"), false);
                     return Source.REMOVE;
                 });
             });

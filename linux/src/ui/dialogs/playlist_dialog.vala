@@ -16,11 +16,9 @@ namespace Muziko {
         }
 
         public static void show_prompt (Gtk.Window parent, string title, string placeholder, string initial, string ok_label, owned DialogPromptCallback on_submit, PlaybackController? ctrl = null) {
-            var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = title };
-            prepare_modal_window (dlg, parent, 380);
+            var dlg = new ModalWindow (parent, title, 380);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            dlg.set_titlebar (new ModalHeader (title));
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
 
@@ -44,14 +42,7 @@ namespace Muziko {
             btns.append (btn_ok);
             box.append (btns);
             outer.append (box);
-            if (ctrl != null) {
-                dlg.child = wrap_dialog_with_toast (dlg, outer, ctrl, 10);
-            } else {
-                var esc_ctrl = new Gtk.EventControllerKey ();
-                esc_ctrl.key_pressed.connect ((kv, kc, st) => { if (kv == Gdk.Key.Escape) { dlg.close (); return true; } return false; });
-                ((Gtk.Widget) dlg).add_controller (esc_ctrl);
-                dlg.child = outer;
-            }
+            dlg.set_modal_body (outer, ctrl, 10);
             dlg.present ();
             if (entry.text.length == 0) entry.grab_focus ();
         }
@@ -76,11 +67,9 @@ namespace Muziko {
         }
 
         public static void show_add_track (Gtk.Window parent, PlaybackController ctrl, TrackItem track) {
-            var dlg = new Gtk.Window () { transient_for = parent, modal = true, title = tr ("加入歌单", "Add to Playlist") };
-            prepare_modal_window (dlg, parent, 420);
+            var dlg = new ModalWindow (parent, tr ("加入歌单", "Add to Playlist"), 420);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            dlg.set_titlebar (new ModalHeader (tr ("加入歌单", "Add to Playlist")));
 
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var pls = ctrl.user_store.playlists;
@@ -158,7 +147,7 @@ namespace Muziko {
             btns.append (btn_ok);
             box.append (btns);
             outer.append (box);
-            dlg.child = wrap_dialog_with_toast (dlg, outer, ctrl, 10);
+            dlg.set_modal_body (outer, ctrl, 10);
             dlg.present ();
             entry.grab_focus ();
         }

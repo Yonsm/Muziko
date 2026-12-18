@@ -349,6 +349,44 @@ namespace Muziko {
         dlg.add_css_class ("mz-modal-window");
     }
 
+    public delegate bool ModalCloseGuard ();
+
+    /// 统一原生模态弹窗容器：收口 transient_for、modal、尺寸夹紧、HeaderBar、Toast 宿主与 Esc 关闭守卫。
+    public class ModalWindow : Gtk.Window {
+        public ModalHeader modal_header { get; private set; }
+        private ModalCloseGuard? close_guard = null;
+
+        public ModalWindow (Gtk.Window? parent, string title, int ideal_w, int ideal_h = -1, bool fill_height = false) {
+            Object (modal: true, title: title);
+            if (parent != null) transient_for = parent;
+            prepare_modal_window (this, parent, ideal_w, ideal_h, fill_height);
+            modal_header = new ModalHeader (title);
+            set_titlebar (modal_header);
+            close_request.connect (() => !can_close_modal ());
+            var kc = new Gtk.EventControllerKey ();
+            kc.key_pressed.connect ((kv, kc2, st) => {
+                if (kv == Gdk.Key.Escape) {
+                    if (can_close_modal ()) close ();
+                    return true;
+                }
+                return false;
+            });
+            ((Gtk.Widget) this).add_controller (kc);
+        }
+
+        public void set_close_guard (owned ModalCloseGuard? guard) {
+            close_guard = (owned) guard;
+        }
+
+        protected virtual bool can_close_modal () {
+            return close_guard == null || close_guard ();
+        }
+
+        public void set_modal_body (Gtk.Widget content, PlaybackController? ctrl = null, int toast_top_margin = 10) {
+            child = ctrl != null ? (Gtk.Widget) wrap_dialog_with_toast (this, content, ctrl, toast_top_margin, false) : content;
+        }
+    }
+
     /// 在默认浏览器中打开外部链接（优先 GTK4 UriLauncher，回退 AppInfo 与 xdg-open）。
     public void open_external_uri (Gtk.Window? parent, string uri) {
         var trimmed = uri.strip ();
