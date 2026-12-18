@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 namespace muziko {
@@ -92,19 +93,22 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
       placed = SetWindowPlacement(hwnd_, &wp) != FALSE;
     }
   } else {
-    // 首次启动：按目标显示器 DPI 将默认逻辑尺寸（DIP）换算为物理像素并居中，避免高分屏缩水误入窄屏
+    // 首次启动：按目标显示器 DPI 将默认逻辑内容区（DIP）换算为外框物理像素并居中，小屏直接贴合工作区
     UINT dpi = GetDpiForWindow(hwnd_);
     float scale = dpi > 0 ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
-    LONG w = static_cast<LONG>(static_cast<float>(config_.window_w) * scale);
-    LONG h = static_cast<LONG>(static_cast<float>(config_.window_h) * scale);
+    RECT rc{0, 0, static_cast<LONG>(std::lround(config_.window_w * scale)),
+            static_cast<LONG>(std::lround(config_.window_h * scale))};
+    AdjustWindowRectExForDpi(&rc, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi ? dpi : 96);
+    LONG w = rc.right - rc.left;
+    LONG h = rc.bottom - rc.top;
     if (HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY)) {
       MONITORINFO mi{}; mi.cbSize = sizeof(mi);
       if (GetMonitorInfoW(mon, &mi)) {
         const RECT& work = mi.rcWork;
         LONG work_w = work.right - work.left;
         LONG work_h = work.bottom - work.top;
-        w = std::min<LONG>(w, static_cast<LONG>(work_w * 0.92f));
-        h = std::min<LONG>(h, static_cast<LONG>(work_h * 0.92f));
+        w = std::min<LONG>(w, work_w);
+        h = std::min<LONG>(h, work_h);
         LONG x = work.left + std::max<LONG>(0, (work_w - w) / 2);
         LONG y = work.top + std::max<LONG>(0, (work_h - h) / 2);
         SetWindowPos(hwnd_, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1029,12 +1033,12 @@ void MainWindow::layout() {
   last_layout_queue_filter_ = false;
   float search_h = show_browse ? kSearchSectionH : 0.0f;
   float chip_bar_h = has_chips ? kChipSectionH : 0.0f;
-  float hpad = (w <= 430.0f) ? 12.0f : 16.0f;
-  float dock_h = DockBar::height_for_width(w - hpad * 2.0f);
+  float hpad = (w <= DockBar::kCompactMaxW) ? 12.0f : 16.0f;
+  float dock_h = DockBar::height_for_width(w);
   float dock_bot = h - 12.0f;
   float dock_top = std::max(kTopBarH, dock_bot - dock_h);
   float dock_clear = (h - dock_top) + 14.0f;
-  dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
+  dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot), w);
   list_.set_scrollbar_right(w - 3.0f);
   if (np_queue_visible()) {
     if (!list_.queue_mode()) {

@@ -749,24 +749,32 @@ void MainWindow::open_collection_item(const TrackItem& item, bool open_queue) {
         active_playlist_key_ = pl_key;
         active_queue_title_ = pl.name;
         active_queue_playlist_id_ = pl.id;
+        invalidate(false);
         if (open_queue) open_overlay_queue(true);
         return;
       }
     }
     return;
   }
+  uint32_t gen = ++req_gen_;
+  list_.set_loading_feed(pl_key);
+  SetTimer(hwnd_, kTimerRescan, 16, nullptr);
+  invalidate(false);
   std::string src = item.source, id = item.rid, fallback_title = item.title, sort = user_store_.sort;
-  run_bg_task([this, src, id, pl_key, fallback_title, open_queue, sort]() -> std::function<void()> {
+  run_bg_task([this, gen, src, id, pl_key, fallback_title, open_queue, sort]() -> std::function<void()> {
     MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
     bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
     std::string q_title = !fallback_title.empty() ? fallback_title : pl.title;
-    return [this, ok, pl_key, q_title, tracks = std::move(tracks), err, open_queue, sort]() mutable {
-      if (!ok || tracks.empty()) { show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty()); return; }
+    return [this, gen, ok, pl_key, q_title, tracks = std::move(tracks), err, open_queue, sort]() mutable {
+      if (gen != req_gen_) return;
+      list_.set_loading_feed("");
+      if (!ok || tracks.empty()) { invalidate(false); show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty()); return; }
       sort_tracks_range(tracks.begin(), tracks.end(), sort);
       clear_queue_context();
       player_.play_list(tracks, 0);
       active_playlist_key_ = pl_key;
       active_queue_title_ = q_title;
+      invalidate(false);
       if (open_queue) open_overlay_queue(true);
     };
   });

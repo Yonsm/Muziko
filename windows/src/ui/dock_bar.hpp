@@ -51,21 +51,50 @@ struct DockOverflow {
   bool vol_slider_hidden = false;
 };
 
+struct DockLayout {
+  bool is_narrow = false;
+  bool compact = false;
+  bool compact_wide = false;
+  DockOverflow ov{};
+  float tab_w = 66.0f, tab_gap = 4.0f;
+  float tx = 0.0f, row_top = 0.0f, row_bot = 0.0f, tab_card_top = 0.0f, pw = 38.0f;
+  float prog_top = 0.0f, prog_bot = 0.0f, time_left = 0.0f, time_right = 0.0f;
+  float ctrl_top = 0.0f, ctrl_bot = 0.0f, info_left = 0.0f, info_right = 0.0f;
+  D2D1_RECT_F queue_rc{}, vol_rc{}, mute_rc{}, sleep_rc{}, speed_rc{}, mode_rc{}, lrc_rc{};
+  D2D1_RECT_F next_rc{}, play_rc{}, prev_rc{}, fav_rc{};
+  float prog_left = 0.0f, prog_right = 0.0f;
+};
+
 /// 宽屏单条合一 Dock（Tab 导航 + 播放控制 + 进度条 + 快捷开关）。
 class DockBar {
  public:
   static constexpr float kHeight = 84.0f;
   static constexpr float kNarrowHeight = 160.0f;
-  static constexpr float kNarrowBreakW = 728.0f;
+  static constexpr float kNarrowBreakW = 720.0f;
+  static constexpr float kCompactWideBreakW = 1120.0f;
+  static constexpr float kCompactMaxW = 430.0f;
 
-  static float height_for_width(float width) {
-    return width < kNarrowBreakW ? kNarrowHeight : kHeight;
+  static float height_for_width(float client_w) {
+    return client_w < kNarrowBreakW ? kNarrowHeight : kHeight;
   }
 
-  void set_bounds(D2D1_RECT_F bounds) { bounds_ = bounds; }
+  void set_bounds(D2D1_RECT_F bounds, float client_w = 0.0f) {
+    float eff_w = client_w > 0.0f ? client_w : (bounds.right - bounds.left);
+    if (bounds_.left == bounds.left && bounds_.top == bounds.top &&
+        bounds_.right == bounds.right && bounds_.bottom == bounds.bottom &&
+        client_w_ == eff_w) {
+      return;
+    }
+    bounds_ = bounds;
+    client_w_ = eff_w;
+    layout_dirty_ = true;
+  }
   D2D1_RECT_F bounds() const { return bounds_; }
   void set_tab_order(std::vector<MainTab> order) {
-    if (!order.empty()) tab_order_ = std::move(order);
+    if (!order.empty() && order != tab_order_) {
+      tab_order_ = std::move(order);
+      layout_dirty_ = true;
+    }
   }
   const std::vector<MainTab>& tab_order() const { return tab_order_; }
 
@@ -85,8 +114,12 @@ class DockBar {
 
  private:
   bool ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) const;
+  const DockLayout& cached_layout() const;
 
   D2D1_RECT_F bounds_{};
+  float client_w_ = 0.0f;
+  mutable bool layout_dirty_ = true;
+  mutable DockLayout layout_cache_{};
   std::vector<MainTab> tab_order_ = {
       MainTab::Discover, MainTab::Library, MainTab::Podcast, MainTab::Radio, MainTab::Mine};
   mutable ID2D1DeviceContext* cached_dc_ = nullptr;

@@ -118,7 +118,7 @@ bool MainWindow::ensure_paint_resources() {
   }
   if (!title_fmt_) {
     if (FAILED(dw->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL,
-                                    DWRITE_FONT_STRETCH_NORMAL, 18.5f, L"zh-CN", title_fmt_.GetAddressOf())) || !title_fmt_) return false;
+                                    DWRITE_FONT_STRETCH_NORMAL, 18.0f, L"zh-CN", title_fmt_.GetAddressOf())) || !title_fmt_) return false;
     title_fmt_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
   struct FmtSpec { Microsoft::WRL::ComPtr<IDWriteTextFormat>* dst; DWRITE_FONT_WEIGHT w; float sz; bool ctr; bool ell; bool vctr; };
@@ -310,6 +310,7 @@ MainWindow::SourceBarState MainWindow::build_source_bar(float win_w) {
           active_podcast_cat_.clear();
           user_store_.podcast_source = src;
           user_store_.save();
+          invalidate(true);
           load_podcasts();
         }
       } else if (user_store_.radio_source != src) {
@@ -318,6 +319,7 @@ MainWindow::SourceBarState MainWindow::build_source_bar(float win_w) {
         radio_boards_.clear();
         active_radio_cat_.clear();
         active_radio_board_.clear();
+        invalidate(true);
         load_radios();
       }
     };
@@ -486,6 +488,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
           tab_queries_[static_cast<size_t>(MainTab::Radio)].clear();
           set_search_edit_text("");
           active_radio_board_ = bid;
+          invalidate(true);
           load_radios();
         }});
       }
@@ -557,20 +560,28 @@ void MainWindow::on_paint() {
   {
     const bool show_title = (overlay_ == OverlayMode::None || w >= 580.0f);
     std::wstring brand_txt = tr(L"众乐乐", L"Muziko");
-    float txt_w = show_title ? (measure_text_w(dw, title_fmt, brand_txt, 200.0f, 40.0f, 64.0f) + 4.0f) : 0.0f;
-    brand_rc_ = D2D1::RectF(14.0f, 7.0f, show_title ? (70.0f + txt_w) : 62.0f, 47.0f);
-    if (brand_hover_) fill_rr(dc, brush, brand_rc_, 11.0f, theme_.surface_hover);
+    float txt_w = show_title ? measure_text_w(dw, title_fmt, brand_txt, 200.0f, 40.0f, 64.0f) : 0.0f;
     D2D1_RECT_F badge_rc{18.0f, 7.0f, 58.0f, 47.0f};
-    card_rr(dc, brush, badge_rc, 11.0f, brand_hover_ ? theme_.surface_hover : theme_.card, theme_.border, 1.0f);
+    brand_rc_ = D2D1::RectF(18.0f, 7.0f, show_title ? (69.0f + txt_w + 6.0f) : 58.0f, 47.0f);
+    if (brand_hover_) {
+      D2D1_COLOR_F hc = theme_.surface_hover;
+      hc.a *= 0.65f;
+      fill_rr(dc, brush, brand_rc_, 12.0f, hc);
+    }
+    fill_rr(dc, brush, {badge_rc.left, badge_rc.top + 2.0f, badge_rc.right, badge_rc.bottom + 3.0f}, 11.0f,
+            D2D1::ColorF(0.0f, 0.0f, 0.0f, theme_.is_dark ? 0.24f : 0.055f));
+    D2D1_COLOR_F badge_bd = theme_.border;
+    if (brand_hover_) badge_bd.a = std::min(1.0f, badge_bd.a * 1.65f);
+    card_rr(dc, brush, badge_rc, 11.0f, brand_hover_ ? theme_.surface_hover : theme_.card, badge_bd, 1.0f);
     brush->SetColor(theme_.accent);
-    dock_.icons().draw(dc, brush, badge_rc, IconKind::Brand, 25.0f);
+    dock_.icons().draw(dc, brush, badge_rc, IconKind::Brand, 26.0f);
     if (show_title) {
-      draw_txt(dc, brush, title_fmt, {66.0f, 7.0f, brand_rc_.right - 4.0f, 47.0f}, brand_txt, brand_hover_ ? theme_.accent : theme_.text_primary);
+      draw_txt(dc, brush, title_fmt, {69.0f, 7.0f, brand_rc_.right - 4.0f, 47.0f}, brand_txt, brand_hover_ ? theme_.accent : theme_.text_primary);
     }
     if (has_visible_update()) {
-      float dx = badge_rc.right - 1.0f, dy = badge_rc.top + 1.0f;
-      brush->SetColor(theme_.bg); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 4.8f, 4.8f), brush);
-      brush->SetColor(theme_.accent); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 3.4f, 3.4f), brush);
+      float dx = badge_rc.right - 2.0f, dy = badge_rc.top + 2.0f;
+      brush->SetColor(theme_.bg); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 5.0f, 5.0f), brush);
+      brush->SetColor(theme_.accent); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 3.8f, 3.8f), brush);
     }
     if (overlay_ != OverlayMode::None) {
       size_t qn = user_store_.queue.size();
@@ -639,9 +650,9 @@ void MainWindow::on_paint() {
         const auto& item = sb.items[static_cast<size_t>(i)];
         bool hov = (i == source_bar_hover_idx_);
         float item_r = sb.is_standalone_drop ? 12.0f : 10.0f;
-        if (item.active) fill_rr(dc, brush, item.rc, item_r, theme_.accent_soft);
+        if (item.active) fill_rr(dc, brush, item.rc, item_r, theme_.text_primary);
         else if (hov) fill_rr(dc, brush, item.rc, item_r, theme_.surface_hover);
-        D2D1_COLOR_F fg = item.active ? theme_.accent : (hov ? theme_.text_primary : theme_.text_secondary);
+        D2D1_COLOR_F fg = item.active ? theme_.card : (hov ? theme_.text_primary : theme_.text_secondary);
         float text_r = item.has_dropdown ? (item.rc.right - 20.0f) : item.rc.right;
         draw_txt(dc, brush, btn_fmt, {item.rc.left + (item.has_dropdown ? 8.0f : 0.0f), item.rc.top, text_r, item.rc.bottom}, item.label, fg);
         if (item.has_dropdown) {
@@ -693,12 +704,15 @@ void MainWindow::on_paint() {
   if (paint_chips) {
     if (paint_chips->empty() && is_chip_skeleton_active()) {
       D2D1_COLOR_F sk_bg = theme_.card; sk_bg.a *= 0.65f;
-      for (float sw : {64.0f, 82.0f, 68.0f, 76.0f, 60.0f}) {
-        if (cx + sw >= 18.0f && cx <= w - 18.0f) {
-          card_rr(dc, brush, {cx, kChipBarTop, cx + sw, kChipBarBot}, 14.0f, sk_bg, theme_.border, 1.0f);
-        }
+      const float sk_w[] = {64.0f, 82.0f, 68.0f, 76.0f, 60.0f};
+      for (int i = 0; cx < w - 18.0f; ++i) {
+        float sw = sk_w[i % 5];
+        card_rr(dc, brush, {cx, kChipBarTop, cx + sw, kChipBarBot}, 14.0f, sk_bg, theme_.border, 1.0f);
         cx += sw + 8.0f;
       }
+      float fcy = (kChipBarTop + kChipBarBot) * 0.5f;
+      D2D1_COLOR_F solid = theme_.bg, clear = theme_.bg; clear.a = 0.0f;
+      draw_linear_fade(dc, chip_fade_r_, {w - 44.0f, kChipBarTop - 2.0f, w - 18.0f, kChipBarBot + 2.0f}, {w - 44.0f, fcy}, {w - 18.0f, fcy}, clear, solid);
     }
     for (const auto& chip : *paint_chips) {
       float cw = chip_width(chip.label);
@@ -1075,14 +1089,16 @@ void MainWindow::on_paint() {
   }
 
   if (overlay_ == OverlayMode::None || np_queue_visible()) {
-    std::string active_key;
-    if (auto cur = player_.current_track()) active_key = cur->canonical_key();
+    auto cur = player_.current_track();
+    std::string active_key = cur ? cur->canonical_key() : std::string();
+    std::string active_coll_key = (!active_playlist_key_.empty() && !user_store_.queue.empty())
+        ? active_playlist_key_ : ((cur && cur->kind == "podcast") ? cur->feed_url : std::string());
     uint64_t now_ms = GetTickCount64();
     bool is_queue = np_queue_visible();
     bool show_badge = !is_queue &&
                       ((active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::LocalPlaylists && mine_sub_ != MineSubTab::CloudPlaylists) ||
                        (active_tab_ == MainTab::Discover && !search_query_.empty() && active_online_source_.empty() && summary_.online_sources.size() > 1));
-    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering());
+    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering(), active_coll_key);
     if (is_queue) {
       D2D1_RECT_F qb = list_.bounds();
       D2D1_COLOR_F bg_clear = theme_.bg;

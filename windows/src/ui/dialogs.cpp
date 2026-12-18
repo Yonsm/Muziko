@@ -64,7 +64,7 @@ inline COLORREF mix_colorref(COLORREF a, COLORREF b, float t) {
 struct DialogThemeGdi {
   bool is_dark = false;
   COLORREF bg = RGB(245, 245, 247), surface = RGB(255, 255, 255), card = RGB(255, 255, 255);
-  COLORREF hover = RGB(242, 243, 247), border = RGB(226, 226, 230), text = RGB(29, 29, 31), text_sec = RGB(92, 95, 106);
+  COLORREF hover = RGB(242, 243, 247), border = RGB(226, 226, 230), seg_track = RGB(232, 232, 236), text = RGB(29, 29, 31), text_sec = RGB(92, 95, 106);
   COLORREF accent = RGB(250, 35, 59), accent_soft = RGB(252, 232, 236), danger = RGB(220, 38, 38), danger_soft = RGB(252, 232, 232), on_accent = RGB(255, 255, 255);
   HBRUSH br_bg = nullptr, br_surface = nullptr, br_card = nullptr, br_hover = nullptr, br_accent = nullptr, br_accent_soft = nullptr, br_border = nullptr;
 
@@ -82,6 +82,7 @@ struct DialogThemeGdi {
     is_dark = pal.is_dark;
     bg = to_colorref(pal.bg); surface = blend_colorref(pal.surface, pal.bg); card = blend_colorref(pal.card, pal.bg);
     hover = blend_colorref(pal.surface_hover, pal.bg); border = blend_colorref(pal.border, pal.card);
+    { D2D1_COLOR_F st_c = pal.border; st_c.a *= is_dark ? 0.65f : 0.55f; seg_track = blend_colorref(st_c, pal.bg); }
     text = to_colorref(pal.text_primary); text_sec = to_colorref(pal.text_secondary);
     accent = to_colorref(pal.accent); accent_soft = blend_colorref(pal.accent_soft, pal.card);
     danger = to_colorref(pal.danger); danger_soft = mix_colorref(card, danger, is_dark ? 0.18f : 0.10f); on_accent = RGB(255, 255, 255);
@@ -618,10 +619,14 @@ struct DialogBase {
     tg.rebuild(current_dialog_theme());
     apply_dark_titlebar(hwnd, tg);
   }
+  int sb_bottom(HWND hwnd) const {
+    RECT cli{}; GetClientRect(hwnd, &cli);
+    return sb_view_h > 0 ? std::min<int>(cli.bottom, sb_top + sb_view_h) : cli.bottom;
+  }
   void invalidate_sb(HWND hwnd) const {
     if (!hwnd) return;
     RECT cli{}; GetClientRect(hwnd, &cli);
-    RECT src{std::max<int>(0, cli.right - S(16)), sb_top, cli.right, cli.bottom};
+    RECT src{std::max<int>(0, cli.right - S(16)), sb_top, cli.right, sb_bottom(hwnd)};
     InvalidateRect(hwnd, &src, FALSE);
   }
   void update_overlay_sb(HWND hwnd, int content_h, int view_h, int pos, int top, bool reveal = true) {
@@ -645,7 +650,7 @@ struct DialogBase {
     if (!hwnd || sb_content_h <= sb_view_h || sb_view_h <= 0) return {0, 0, 0, 0};
     RECT cli{}; GetClientRect(hwnd, &cli);
     int track_top = sb_top + S(6);
-    int track_bot = std::max<int>(track_top + S(24), cli.bottom - S(6));
+    int track_bot = std::max<int>(track_top + S(24), sb_bottom(hwnd) - S(6));
     int track_h = track_bot - track_top;
     int max_s = std::max<int>(1, sb_content_h - sb_view_h);
     int thumb_h = std::max<int>(S(28), (track_h * sb_view_h) / sb_content_h);
@@ -658,7 +663,7 @@ struct DialogBase {
   RECT sb_hit_rect(HWND hwnd) const {
     if (!hwnd || sb_content_h <= sb_view_h || sb_view_h <= 0) return {0, 0, 0, 0};
     RECT cli{}; GetClientRect(hwnd, &cli);
-    return {std::max<int>(0, cli.right - S(16)), sb_top, cli.right, cli.bottom};
+    return {std::max<int>(0, cli.right - S(16)), sb_top, cli.right, sb_bottom(hwnd)};
   }
   void paint_overlay_scrollbar(HDC hdc, HWND hwnd) const {
     if (sb_alpha <= 0.01f || sb_content_h <= sb_view_h) return;
@@ -847,8 +852,7 @@ LRESULT CALLBACK modal_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE: {
       POINT pt{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
       if (st->sb_dragging && st->sb_on_scroll && st->sb_content_h > st->sb_view_h) {
-        RECT cli{}; GetClientRect(hwnd, &cli);
-        int track_h = std::max<int>(1, (cli.bottom - st->S(6)) - (st->sb_top + st->S(6)));
+        int track_h = std::max<int>(1, (st->sb_bottom(hwnd) - st->S(6)) - (st->sb_top + st->S(6)));
         int thumb_h = std::max<int>(st->S(28), (track_h * st->sb_view_h) / st->sb_content_h);
         int travel = std::max<int>(1, track_h - thumb_h);
         int max_s = std::max<int>(1, st->sb_content_h - st->sb_view_h);
@@ -1090,7 +1094,7 @@ LRESULT prompt_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_
       int edit_h = st->S(st->multiline ? 104 : 36);
       st->edit_box_rc = {pad, edit_y, pad + cw, edit_y + edit_h};
       if (st->multiline) {
-        DWORD es = WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL;
+        DWORD es = WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL;
         st->hwnd_edit = mk_ctrl(hwnd, L"EDIT", L"", es, pad, edit_y, cw, edit_h, font, kIdPromptEdit);
         SendMessageW(st->hwnd_edit, EM_SETLIMITTEXT, 0, 0);
         if (!st->value.empty()) SetWindowTextW(st->hwnd_edit, st->value.c_str());
@@ -1308,15 +1312,6 @@ std::wstring format_version(const std::string& ver) {
   while (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s.erase(s.begin());
   return s.empty() ? L"" : utf8_to_wide(s);
 }
-std::wstring theme_display_name(const std::string& t) {
-  if (t == "porcelain") return tr(L"瓷白", L"Porcelain");
-  if (t == "obsidian") return tr(L"暗夜", L"Obsidian");
-  if (t == "mint") return tr(L"翠微 · 浅色", L"Mint · Light");
-  if (t == "forest") return tr(L"翠微 · 暗色", L"Forest · Dark");
-  if (t == "mint-auto") return tr(L"翠微 · 自动", L"Mint · Auto");
-  if (t == "paper") return tr(L"素笺", L"Paper");
-  return tr(L"绯红 · 自动", L"Crimson · Auto");
-}
 std::wstring format_core_url_label(const ServiceSummary& s) {
   std::wstring lbl = s.remote_url.empty() ? tr(L"远程服务", L"Remote Service") : utf8_to_wide(s.remote_url);
   if (!s.remote_error.empty()) lbl += tr(L"（未连接）", L" (Disconnected)");
@@ -1333,7 +1328,7 @@ void about_sync_theme_controls(HWND hwnd, AboutDialogState* st) {
 
 COLORREF seg_track_bg(const DialogThemeGdi& tg, bool on_card) {
   if (on_card) return tg.is_dark ? mix_colorref(tg.card, tg.border, 0.65f) : mix_colorref(tg.card, tg.border, 0.72f);
-  return tg.is_dark ? mix_colorref(tg.bg, tg.border, 0.60f) : mix_colorref(tg.bg, tg.border, 0.68f);
+  return tg.seg_track;
 }
 
 void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, bool active, COLORREF track_bg, bool header_style = false,
@@ -1354,6 +1349,8 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
   if (disabled) fg = mix_colorref(track_bg, fg, 0.45f);
   if (active) {
     if (header_style) {
+      RECT sh = lrc; OffsetRect(&sh, 0, scale_px(1, dpi));
+      draw_round_box(hdc, sh, radius, RGB(0, 0, 0), RGB(0, 0, 0), 0, false, tg.is_dark ? 0.22f : 0.06f);
       COLORREF fill = pressed ? tg.hover : tg.card;
       draw_round_box(hdc, lrc, radius, fill, fill, 0);
     } else {
@@ -1363,7 +1360,7 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
       draw_round_box(hdc, lrc, radius, fill, fill, 0);
     }
   } else if (pressed || hovered) {
-    COLORREF hfill = header_style ? mix_colorref(track_bg, tg.card, pressed ? 0.72f : 0.50f)
+    COLORREF hfill = header_style ? mix_colorref(track_bg, tg.hover, pressed ? 0.85f : 0.70f)
                                   : (pressed ? tg.border : tg.hover);
     draw_round_box(hdc, lrc, radius, hfill, hfill, 0);
   }
@@ -1391,7 +1388,7 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
 }
 
 inline void layout_header_seg(int cw, int seg_y, UINT dpi, RECT& track, RECT& a, RECT& b) {
-  int seg_h = scale_px(32, dpi), pad = scale_px(3, dpi), gap = scale_px(4, dpi), tw = scale_px(80, dpi);
+  int seg_h = scale_px(34, dpi), pad = scale_px(3, dpi), gap = scale_px(3, dpi), tw = scale_px(80, dpi);
   int seg_w = tw * 2 + gap + pad * 2, seg_x = (cw - seg_w) / 2, ih = seg_h - pad * 2;
   track = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
   a = {seg_x + pad, seg_y + pad, seg_x + pad + tw, seg_y + pad + ih};
@@ -2179,12 +2176,13 @@ LRESULT CALLBACK multiline_edit_cue_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     InvalidateRect(hwnd, nullptr, TRUE);
     if (HWND p = GetParent(hwnd)) InvalidateRect(p, nullptr, FALSE);
   }
-  if (msg == WM_SIZE || msg == WM_SETTEXT || msg == WM_KEYUP || msg == WM_PASTE) { RECT r{}; GetClientRect(hwnd, &r); bool need = SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0) * scale_px(18, cue->dpi) > (r.bottom - r.top); if (need != ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0)) ShowScrollBar(hwnd, SB_VERT, need); }
+  if (msg == WM_PAINT || msg == WM_SIZE || msg == WM_SETTEXT || msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE) { RECT r{}; SendMessageW(hwnd, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&r)); bool need = SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0) * scale_px(17, cue->dpi) > (r.bottom - r.top); if (need != ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0)) ShowScrollBar(hwnd, SB_VERT, need); }
   return res;
 }
 
 void attach_multiline_placeholder(HWND edit, const std::wstring& placeholder, COLORREF color, UINT dpi) {
   if (!edit || GetPropW(edit, kPropEditCue)) return;
+  ShowScrollBar(edit, SB_VERT, FALSE);
   auto* cue = new MultilineEditCue{nullptr, placeholder, color, dpi};
   cue->orig = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(multiline_edit_cue_proc)));
   SetPropW(edit, kPropEditCue, reinterpret_cast<HANDLE>(cue));
@@ -2505,7 +2503,7 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   bool busy = st->is_busy();
   int y = S(14);
   if (st->sources.size() > 1) {
-    int bar_h = S(34), pad_x = S(4), pad_y = S(3), gap_s = S(2);
+    int bar_h = S(34), pad_x = S(3), pad_y = S(3), gap_s = S(3);
     int bar_w = cw - pad * 2;
     st->plat_bar_rc = {pad, y, pad + bar_w, y + bar_h};
     int n = static_cast<int>(st->plat_btns.size());
@@ -2658,7 +2656,7 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       st->lbl_qr_status = mk_static(hwnd, *st, L"", pad, S(390), cw - pad * 2, S(34), st->f_small, false, true, SS_CENTER);
       st->lbl_manual_hint = mk_static(hwnd, *st, L"", pad, S(110), cw - pad * 2, S(22), st->f_small, false, true);
       st->edit_cookie = mk_ctrl(hwnd, L"EDIT", L"",
-                                WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL,
+                                WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
                                 pad, S(140), cw - pad * 2, S(240), st->f_mono ? st->f_mono : st->f_body, kIdVipEdit);
       attach_multiline_placeholder(st->edit_cookie, tr(L"粘贴整段 Cookie 或 Copy as cURL", L"Paste full Cookie or Copy as cURL"),
                                    mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);

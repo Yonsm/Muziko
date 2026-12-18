@@ -101,7 +101,8 @@ class VirtualList {
               bool is_queue_mode = false,
               bool show_badge = false,
               const std::map<std::string, ProgressEntry>* progress = nullptr,
-              bool is_playing = false);
+              bool is_playing = false,
+              const std::string& active_coll_key = "");
 
  private:
   struct CachedRowText {
