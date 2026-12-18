@@ -3,7 +3,7 @@ namespace Muziko {
     /**
      * 底部悬浮 Dock：
      * - 宽屏（>= 720px）：单条合一（左侧 5 个主导航 Tab + 分割线 + 右侧迷你播放控制）
-     * - 窄屏（< 720px）：自动拆分为上下双条（上方迷你播放条 + 下方导航栏），同时通知顶栏隐藏口号
+     * - 窄屏（< 720px）：自动拆分为上下双条（上方迷你播放条 + 下方导航栏）
      */
     public class FloatingDock : Gtk.Box {
         private PlaybackController controller;
