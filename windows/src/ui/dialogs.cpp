@@ -64,7 +64,7 @@ inline COLORREF mix_colorref(COLORREF a, COLORREF b, float t) {
 struct DialogThemeGdi {
   bool is_dark = false;
   COLORREF bg = RGB(245, 245, 247), surface = RGB(255, 255, 255), card = RGB(255, 255, 255);
-  COLORREF hover = RGB(242, 243, 247), border = RGB(226, 226, 230), text = RGB(29, 29, 31), text_sec = RGB(92, 95, 106);
+  COLORREF hover = RGB(242, 243, 247), border = RGB(226, 226, 230), seg_track = RGB(232, 232, 236), text = RGB(29, 29, 31), text_sec = RGB(92, 95, 106);
   COLORREF accent = RGB(250, 35, 59), accent_soft = RGB(252, 232, 236), danger = RGB(220, 38, 38), danger_soft = RGB(252, 232, 232), on_accent = RGB(255, 255, 255);
   HBRUSH br_bg = nullptr, br_surface = nullptr, br_card = nullptr, br_hover = nullptr, br_accent = nullptr, br_accent_soft = nullptr, br_border = nullptr;
 
@@ -82,6 +82,7 @@ struct DialogThemeGdi {
     is_dark = pal.is_dark;
     bg = to_colorref(pal.bg); surface = blend_colorref(pal.surface, pal.bg); card = blend_colorref(pal.card, pal.bg);
     hover = blend_colorref(pal.surface_hover, pal.bg); border = blend_colorref(pal.border, pal.card);
+    { D2D1_COLOR_F st_c = pal.border; st_c.a *= is_dark ? 0.65f : 0.55f; seg_track = blend_colorref(st_c, pal.bg); }
     text = to_colorref(pal.text_primary); text_sec = to_colorref(pal.text_secondary);
     accent = to_colorref(pal.accent); accent_soft = blend_colorref(pal.accent_soft, pal.card);
     danger = to_colorref(pal.danger); danger_soft = mix_colorref(card, danger, is_dark ? 0.18f : 0.10f); on_accent = RGB(255, 255, 255);
@@ -1324,7 +1325,7 @@ void about_sync_theme_controls(HWND hwnd, AboutDialogState* st) {
 
 COLORREF seg_track_bg(const DialogThemeGdi& tg, bool on_card) {
   if (on_card) return tg.is_dark ? mix_colorref(tg.card, tg.border, 0.65f) : mix_colorref(tg.card, tg.border, 0.72f);
-  return tg.is_dark ? mix_colorref(tg.bg, tg.border, 0.60f) : mix_colorref(tg.bg, tg.border, 0.68f);
+  return tg.seg_track;
 }
 
 void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, bool active, COLORREF track_bg, bool header_style = false,
@@ -1345,6 +1346,8 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
   if (disabled) fg = mix_colorref(track_bg, fg, 0.45f);
   if (active) {
     if (header_style) {
+      RECT sh = lrc; OffsetRect(&sh, 0, scale_px(1, dpi));
+      draw_round_box(hdc, sh, radius, RGB(0, 0, 0), RGB(0, 0, 0), 0, false, tg.is_dark ? 0.22f : 0.06f);
       COLORREF fill = pressed ? tg.hover : tg.card;
       draw_round_box(hdc, lrc, radius, fill, fill, 0);
     } else {
@@ -1354,7 +1357,7 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
       draw_round_box(hdc, lrc, radius, fill, fill, 0);
     }
   } else if (pressed || hovered) {
-    COLORREF hfill = header_style ? mix_colorref(track_bg, tg.card, pressed ? 0.72f : 0.50f)
+    COLORREF hfill = header_style ? mix_colorref(track_bg, tg.hover, pressed ? 0.85f : 0.70f)
                                   : (pressed ? tg.border : tg.hover);
     draw_round_box(hdc, lrc, radius, hfill, hfill, 0);
   }
@@ -1382,7 +1385,7 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
 }
 
 inline void layout_header_seg(int cw, int seg_y, UINT dpi, RECT& track, RECT& a, RECT& b) {
-  int seg_h = scale_px(32, dpi), pad = scale_px(3, dpi), gap = scale_px(4, dpi), tw = scale_px(80, dpi);
+  int seg_h = scale_px(34, dpi), pad = scale_px(3, dpi), gap = scale_px(3, dpi), tw = scale_px(80, dpi);
   int seg_w = tw * 2 + gap + pad * 2, seg_x = (cw - seg_w) / 2, ih = seg_h - pad * 2;
   track = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
   a = {seg_x + pad, seg_y + pad, seg_x + pad + tw, seg_y + pad + ih};
@@ -2497,7 +2500,7 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   bool busy = st->is_busy();
   int y = S(14);
   if (st->sources.size() > 1) {
-    int bar_h = S(34), pad_x = S(4), pad_y = S(3), gap_s = S(2);
+    int bar_h = S(34), pad_x = S(3), pad_y = S(3), gap_s = S(3);
     int bar_w = cw - pad * 2;
     st->plat_bar_rc = {pad, y, pad + bar_w, y + bar_h};
     int n = static_cast<int>(st->plat_btns.size());
