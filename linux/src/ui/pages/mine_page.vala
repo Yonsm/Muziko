@@ -92,6 +92,7 @@ namespace Muziko {
 
             sig_ids += ctrl.track_changed.connect (sync_playing_rows);
             sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.playlist_loading_changed.connect (sync_playing_rows);
             sig_ids += ctrl.personal_updated.connect (() => { if (alive) refresh (true); });
             sig_ids += ctrl.vips_changed.connect (() => { if (alive) refresh (); });
             refresh ();
@@ -101,17 +102,12 @@ namespace Muziko {
             if (!alive) return;
             TrackRow.sync_rows (rendered_rows, controller);
             var cur_tr = controller.current_track ();
-            bool has_q = controller.user_store.queue.length > 0;
+            bool has_q = controller.user_store.queue.length > 0, is_pl = controller.is_playing || controller.is_buffering;
             rendered_coll_rows.foreach ((key, row) => {
-                bool playing = false;
-                if (key.has_prefix ("pod:")) {
-                    var url = key.substring (4);
-                    playing = cur_tr != null && cur_tr.kind == "podcast" && url.length > 0 && cur_tr.feed_url == url;
-                } else {
-                    playing = has_q && controller.active_playlist_key == key;
-                }
-                if (playing) row.add_css_class ("playing");
-                else row.remove_css_class ("playing");
+                bool active = key.has_prefix ("pod:")
+                    ? (cur_tr != null && cur_tr.kind == "podcast" && key.length > 4 && cur_tr.feed_url == key.substring (4))
+                    : (has_q && controller.active_playlist_key == key);
+                TrackRow.sync_collection_row (row, active, is_pl, !key.has_prefix ("pod:") && controller.loading_playlist_key == key);
             });
         }
 
@@ -349,15 +345,16 @@ namespace Muziko {
                         pic, "library", pl.name, pl.items.length > 0 ? tr (@"$(pl.items.length) 首", @"$(pl.items.length) tracks") : tr ("空歌单", "Empty"),
                         () => {
                             if (controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0) { controller.toggle_play (); return; }
-                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; } else controller.toast_requested (tr ("歌单还是空的", "Playlist is empty"), false);
+                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; controller.playback_state_changed (); } else controller.toast_requested (tr ("歌单还是空的", "Playlist is empty"), false);
                         },
                         () => {
                             if (controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0) { open_queue_requested (); return; }
-                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; open_queue_requested (); } else controller.toast_requested (tr ("歌单还是空的", "Playlist is empty"), false);
+                            if (pl.items.length > 0) { controller.play_list (UserStore.sort_tracks (pl.items, controller.user_store.sort), 0); controller.active_playlist_key = pl_key; controller.active_queue_title = pl.name; controller.playback_state_changed (); open_queue_requested (); } else controller.toast_requested (tr ("歌单还是空的", "Playlist is empty"), false);
                         },
                         (anchor, x, y) => playlist_context_requested (pl, anchor, x, y),
                         false, "",
-                        controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0
+                        controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0,
+                        controller.is_playing || controller.is_buffering
                     );
                     rendered_coll_rows.insert (pl_key, row);
                     grid.attach (row, shown % col_count, shown / col_count, 1, 1); shown++;
@@ -394,8 +391,9 @@ namespace Muziko {
                         () => controller.open_playlist_async (pl.source, pl.rid, false),
                         () => controller.open_playlist_async (pl.source, pl.rid, true),
                         (anchor, x, y) => online_playlist_context_requested (pl, anchor, x, y),
-                        false, "",
-                        controller.active_playlist_key == (pl.source + ":" + pl.rid) && controller.user_store.queue.length > 0
+                        controller.loading_playlist_key == (pl.source + ":" + pl.rid), "",
+                        controller.active_playlist_key == (pl.source + ":" + pl.rid) && controller.user_store.queue.length > 0,
+                        controller.is_playing || controller.is_buffering
                     );
                     rendered_coll_rows.insert (pl.source + ":" + pl.rid, row);
                     grid.attach (row, i % col_count, i / col_count, 1, 1);
@@ -478,9 +476,10 @@ namespace Muziko {
                                 }
                                 pop.popup ();
                             },
-                            false, tr ("订阅", "Show")
+                            false, tr ("订阅", "Show"),
+                            cur_tr != null && cur_tr.kind == "podcast" && cur_tr.feed_url.length > 0 && cur_tr.feed_url == feed.url,
+                            controller.is_playing || controller.is_buffering
                         );
-                        if (cur_tr != null && cur_tr.kind == "podcast" && cur_tr.feed_url.length > 0 && cur_tr.feed_url == feed.url) row.add_css_class ("playing");
                         if (feed.url.length > 0) rendered_coll_rows.insert ("pod:" + feed.url, row);
                         grid.attach (row, i % col_count, i / col_count, 1, 1);
                     }

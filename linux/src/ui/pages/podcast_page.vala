@@ -174,6 +174,7 @@ namespace Muziko {
             render_history ();
 
             sig_ids += ctrl.track_changed.connect ((_) => { if (alive) sync_feed_rows (); });
+            sig_ids += ctrl.playback_state_changed.connect ((_) => { if (alive) sync_feed_rows (); });
             sig_ids += ctrl.personal_updated.connect (() => {
                 if (alive) render_history ();
             });
@@ -536,11 +537,10 @@ namespace Muziko {
 
         private void sync_feed_rows () {
             var cur_tr = controller.current_track ();
+            bool is_pl = controller.is_playing || controller.is_buffering;
             rendered_feed_rows.foreach ((url, row) => {
-                bool playing = cur_tr != null && cur_tr.kind == "podcast" && url.length > 0 && cur_tr.feed_url == url;
-                if (playing) row.add_css_class ("playing");
-                else row.remove_css_class ("playing");
-                TrackRow.set_collection_loading (row, url.length > 0 && loading_feed_url == url);
+                bool active = cur_tr != null && cur_tr.kind == "podcast" && url.length > 0 && cur_tr.feed_url == url;
+                TrackRow.sync_collection_row (row, active, is_pl, url.length > 0 && loading_feed_url == url);
             });
         }
 
@@ -594,7 +594,8 @@ namespace Muziko {
                     },
                     f.url.length > 0 && loading_feed_url == f.url,
                     "",
-                    cur_tr != null && cur_tr.kind == "podcast" && f.url.length > 0 && cur_tr.feed_url == f.url
+                    cur_tr != null && cur_tr.kind == "podcast" && f.url.length > 0 && cur_tr.feed_url == f.url,
+                    controller.is_playing || controller.is_buffering
                 );
                 if (f.url.length > 0) rendered_feed_rows.insert (f.url, row);
                 grid.attach (row, i % col_count, i / col_count, 1, 1);
