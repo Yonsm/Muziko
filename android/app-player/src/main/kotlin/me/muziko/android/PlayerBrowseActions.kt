@@ -502,6 +502,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
         activePlaylistQueueKey = pl.key
         activeLocalPlaylistId = localPl.id
         activeQueueTitle = localPl.name
+        trackAdapter.notifyDataSetChanged()
         if (openQueue) openNowPlaying(initialPanel = 1)
         return
     }
@@ -519,6 +520,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
                 playTracks(tracks, 0)
                 activePlaylistQueueKey = pl.key
                 activeQueueTitle = pl.title.ifEmpty { detailPl.title }
+                trackAdapter.notifyDataSetChanged()
                 if (openQueue) openNowPlaying(initialPanel = 1)
             }
         } catch (e: Throwable) {
