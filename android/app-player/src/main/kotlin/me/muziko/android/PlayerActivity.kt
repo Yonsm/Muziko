@@ -170,6 +170,7 @@ class PlayerActivity : Activity() {
     internal var radioError: String? = null
     internal var radioReqRev = 0
     internal var activeRadioReq: RequestIdentity? = null
+    internal var selectedPodcastCat = ""
     internal var selectedRadioCat = ""
     internal var onlineQueryText = ""
     internal var podcastQueryText = ""
@@ -438,6 +439,7 @@ class PlayerActivity : Activity() {
             localQueryText = b.getString("local_query", localQueryText)
             podcastSourceMode = b.getString("podcast_source_mode", podcastSourceMode)
             activePodcastBoardId = b.getString("active_podcast_board", activePodcastBoardId)
+            selectedPodcastCat = b.getString("selected_podcast_cat", selectedPodcastCat)
             radioSourceMode = b.getString("radio_source_mode", radioSourceMode)
             activeRadioBoardId = b.getString("active_radio_board", activeRadioBoardId)
             selectedRadioCat = b.getString("selected_radio_cat", selectedRadioCat)
@@ -493,6 +495,7 @@ class PlayerActivity : Activity() {
         outState.putString("local_query", localQueryText)
         outState.putString("podcast_source_mode", podcastSourceMode)
         outState.putString("active_podcast_board", activePodcastBoardId)
+        outState.putString("selected_podcast_cat", selectedPodcastCat)
         outState.putString("radio_source_mode", radioSourceMode)
         outState.putString("active_radio_board", activeRadioBoardId)
         outState.putString("selected_radio_cat", selectedRadioCat)
@@ -1031,7 +1034,7 @@ class PlayerActivity : Activity() {
         vips = fetchedVips
         boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); boardHasMore = false; onlineSearchMode = false; boardError = null
         cloudPlaylists.clear(); cloudPlLoading.clear(); cloudPlErrors.clear()
-        podcastFeeds = emptyList(); podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
+        podcastFeeds = emptyList(); selectedPodcastCat = ""; podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
         radios = emptyList(); selectedRadioCat = ""; radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = ""; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
         loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
         if (feat.onlineSources.size <= 1) {

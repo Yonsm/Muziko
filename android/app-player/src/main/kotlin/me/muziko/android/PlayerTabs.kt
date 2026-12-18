@@ -75,7 +75,18 @@ private fun PlayerActivity.syncListLoadingVisual(loading: Boolean, hasContent: B
 }
 
 private fun PlayerActivity.resolveMineTab(): String {
-    val has: (String) -> Boolean = { when (it) { "hist" -> history.isNotEmpty(); "fav" -> favorites.isNotEmpty(); "podcast" -> features.podcast && (userStore.getPodcastSubs().isNotEmpty() || userStore.getPodcastFavEpisodes().isNotEmpty()); "radio" -> features.radio && userStore.getRadioSubs().isNotEmpty(); else -> false } }
+    val cloudSrcs = loggedInUserPlaylistSources()
+    val has: (String) -> Boolean = {
+        when {
+            it == "hist" -> history.isNotEmpty()
+            it == "fav" -> favorites.isNotEmpty()
+            it == "podcast" -> features.podcast && (userStore.getPodcastSubs().isNotEmpty() || userStore.getPodcastFavEpisodes().isNotEmpty())
+            it == "radio" -> features.radio && userStore.getRadioSubs().isNotEmpty()
+            it == UserStore.PL_LOCAL -> true
+            it.startsWith("cloud:") -> cloudSrcs.contains(it.removePrefix("cloud:"))
+            else -> false
+        }
+    }
     val saved = userStore.getMineTab()
     return if (has(saved)) saved else listOf("hist", "fav", "podcast", "radio").firstOrNull(has) ?: "hist"
 }
@@ -96,7 +107,7 @@ internal fun PlayerActivity.clearCurrentSearch(collapse: Boolean) {
     when (activeTab) {
         "online" -> { onlineQueryText = ""; if (onlineSearchMode) performSearch() }
         "library" -> { if (localQueryText.isNotEmpty()) { localQueryText = ""; loadLocalPage(reset = true) } }
-        "podcast" -> { podcastQueryText = ""; if (podcastSearchMode) performSearch() }
+        "podcast" -> { podcastQueryText = ""; if (podcastSearchMode) performSearch() else renderPodcastTab() }
         "radio" -> { radioQueryText = ""; if (radioSearchMode) performSearch() else renderRadioTab() }
         "mine" -> { mineQueryText = ""; renderMineTab(rebuildChips = false) }
     }
@@ -125,7 +136,7 @@ internal fun PlayerActivity.syncSearchFieldBorder(focused: Boolean = isSearchEtR
 internal fun PlayerActivity.syncSearchBarChrome() {
     if (!isSearchEtReady) return
     val hasText = searchEt.text?.isNotEmpty() == true
-    val showSubmit = hasText && activeTab != "mine"
+    val showSubmit = hasText
     searchLeftSlot.visibility = if (hasSearchLeftCapsule) View.VISIBLE else View.GONE
     searchEt.visibility = View.VISIBLE
     searchHintIconView.visibility = if (hasText) View.GONE else View.VISIBLE
@@ -566,6 +577,7 @@ private fun PlayerActivity.renderLibraryTabImpl() {
     updateHeaderActions()
     val libErr = features.remoteError.ifEmpty { localError.orEmpty() }
     val showErr = !localScanning && libErr.isNotEmpty() && localTracks.isEmpty()
+    syncListSkeleton((localScanning || localLoadingMore) && localTracks.isEmpty() && !showErr)
     if (showErr) {
         updateEmptyHint(
             libErr,
@@ -620,6 +632,7 @@ private fun PlayerActivity.renderPodcastTabImpl() {
     val applyPodPlain: (String) -> Unit = { src ->
         invalidatePodcastRequests()
         podcastSourceMode = src
+        selectedPodcastCat = ""
         userStore.setPodcastSource(src)
         exitSearchMode("podcast")
         podcastSearchResults = emptyList()
@@ -653,6 +666,7 @@ private fun PlayerActivity.renderPodcastTabImpl() {
                     } else {
                         invalidatePodcastRequests()
                         podcastSourceMode = rid
+                        selectedPodcastCat = ""
                         userStore.setPodcastSource(rid)
                         exitSearchMode("podcast")
                         podcastSearchResults = emptyList()
@@ -677,14 +691,36 @@ private fun PlayerActivity.renderPodcastTabImpl() {
                 addBarChip(cardsScroll, cardsContainer, b.name, !podcastSearchMode && activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
             }
         }
+    } else if (!podcastSearchMode) {
+        val cats = podcastFeeds.map { it.category.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (selectedPodcastCat.isNotEmpty() && selectedPodcastCat !in cats) selectedPodcastCat = ""
+        if (cats.size >= 2) {
+            val pickCat: (String) -> Unit = { cat ->
+                if (selectedPodcastCat != cat) {
+                    selectedPodcastCat = cat
+                    renderPodcastTab()
+                    fadeListContent()
+                }
+            }
+            addBarChip(cardsScroll, cardsContainer, tr("全部 (${podcastFeeds.size})", "All (${podcastFeeds.size})"), selectedPodcastCat.isEmpty()) { pickCat("") }
+            for (c in cats) {
+                val cnt = podcastFeeds.count { it.category.trim() == c }
+                addBarChip(cardsScroll, cardsContainer, "$c ($cnt)", selectedPodcastCat == c) { pickCat(c) }
+            }
+        }
     }
     cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
 
     ensureListAdapter(podcastFeedAdapter, isPodcastList = true)
+    val podQ = podcastQueryText.trim().lowercase()
     displayedPodcastFeeds = when {
         podcastSearchMode -> podcastSearchResults
-        !isPodRemote -> podcastFeeds
+        !isPodRemote -> podcastFeeds.filter { f ->
+            val cat = f.category.trim()
+            (selectedPodcastCat.isEmpty() || cat == selectedPodcastCat) &&
+                (podQ.isEmpty() || f.name.lowercase().contains(podQ) || cat.lowercase().contains(podQ))
+        }
         else -> podcastListFeeds
     }
     updateHeaderActions()
@@ -818,7 +854,8 @@ private fun PlayerActivity.renderRadioTabImpl() {
                 pickCat("")
             }
             for (c in cats) {
-                addBarChip(cardsScroll, cardsContainer, c, selectedRadioCat == c) {
+                val cnt = radios.count { it.displayCategory == c }
+                addBarChip(cardsScroll, cardsContainer, "$c ($cnt)", selectedRadioCat == c) {
                     pickCat(c)
                 }
             }

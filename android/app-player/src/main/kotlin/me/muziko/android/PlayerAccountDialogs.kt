@@ -818,7 +818,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             val on = m.id == selectedPf
             val mv = vipMap[m.id]
             val dotCol = vipDotColor(mv, th)
-            val label = m.name.ifEmpty { TrackItem.providerName(m.id) }
+            val label = m.short.ifEmpty { m.name.ifEmpty { TrackItem.providerName(m.id) } }
             val btn = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isFocusable = true
                 background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
@@ -908,7 +908,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             val qrPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
 
             var startQrRef: (() -> Unit)? = null
-            val (qrStage, qrIv) = makeQrStage(th) { if (!qrLoading) startQrRef?.invoke() }
+            val (qrStage, qrIv, qrSpin) = makeQrStage(th) { if (!qrLoading) startQrRef?.invoke() }
             qrPane.addView(qrStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
 
             val qrStatusTv = TextView(this).apply {
@@ -924,6 +924,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 val myGen = ++gen
                 sessionId = ""; qrLoading = true
                 val isRefresh = qrIv.drawable != null
+                qrSpin.visibility = View.VISIBLE
                 if (isRefresh) qrIv.alpha = 0.25f
                 qrStatusTv.setTextColor(th.text2); qrStatusTv.setTypeface(null, Typeface.NORMAL); qrStatusTv.background = null; qrStatusTv.setPadding(0, 0, 0, 0)
                 if (!isRefresh) qrStatusTv.text = tr("正在获取二维码…", "Loading QR code…")
@@ -936,6 +937,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                             if (!alive || gen != myGen || !isUiAlive()) return@post
                             val sid = res.id
                             sessionId = sid
+                            qrSpin.visibility = View.GONE
                             if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
                             if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
                             qrStatusTv.text = tr("使用 $pfName App 扫码并确认登录", "Scan with the $pfName app and confirm")
@@ -963,6 +965,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                         main.post {
                             qrLoading = false
                             if (!alive || gen != myGen) return@post
+                            qrSpin.visibility = View.GONE
                             qrIv.alpha = 1f
                             qrStatusTv.text = e.message ?: tr("获取二维码失败", "Failed to load QR code")
                         }
@@ -1441,8 +1444,12 @@ private fun <T> PlayerActivity.scheduleQrPoll(
     handler.postDelayed(task, intervalMs)
 }
 
-private fun PlayerActivity.makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): Pair<FrameLayout, ImageView> {
+private fun PlayerActivity.makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): Triple<FrameLayout, ImageView, ProgressBar> {
     val qrIv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0f }
+    val qrSpin = ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
+        isIndeterminate = true
+        indeterminateTintList = ColorStateList.valueOf(th.accent)
+    }
     val qrBox = FrameLayout(this).apply {
         background = focusableBorderBg(Color.WHITE, th.line, dp(16), th.accent)
         setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -1450,6 +1457,7 @@ private fun PlayerActivity.makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): 
         contentDescription = tr("点击刷新二维码", "Tap to refresh QR")
         setOnClickListener { onRefresh() }
         addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(qrSpin, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
     }
     val stage = object : FrameLayout(this) {
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1464,7 +1472,7 @@ private fun PlayerActivity.makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): 
     }.apply {
         addView(qrBox, FrameLayout.LayoutParams(dp(180), dp(180), Gravity.CENTER))
     }
-    return stage to qrIv
+    return Triple(stage, qrIv, qrSpin)
 }
 
 internal fun PlayerActivity.applyTransferImported(kind: String, health: ServerFeatures?, newVips: List<VIPStatus>?): Boolean {
@@ -1534,7 +1542,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     }
     card.addView(dialogHeader(kindLabel, th, centerView = seg, bottomPadDp = 12) { dlgRef?.dismiss() })
 
-    val (qrStage, qrIv) = makeQrStage(th) { startQrRef?.invoke() }
+    val (qrStage, qrIv, qrSpin) = makeQrStage(th) { startQrRef?.invoke() }
     val statusTv = TextView(this).apply { textSize = 12.5f; setTextColor(th.text2); gravity = Gravity.CENTER }
     val openBtn = dialogActionPill(tr("打开迁移页", "Open Transfer Page"), th.text, focusableBorderBg(th.card, th.line, dp(18), th.accent), 14, icon = "safari") {
         if (localUrl.isNotEmpty()) openExternalUrl(localUrl)
@@ -1552,6 +1560,8 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
         stopSession()
         val myGen = ++gen
         val isRefresh = qrIv.drawable != null
+        qrSpin.visibility = View.VISIBLE
+        if (isRefresh) qrIv.alpha = 0.25f
         statusTv.setTextColor(th.text2)
         if (!isRefresh) { statusTv.text = tr("正在准备局域网传输…", "Starting local transfer…"); openBtn.visibility = View.GONE }
         runIo {
@@ -1563,6 +1573,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
                     if (!alive || gen != myGen || !isUiAlive()) return@post
                     val sid = res.id
                     sessionId = sid; localUrl = res.localUrl
+                    qrSpin.visibility = View.GONE
                     qrStage.visibility = if (res.hasLan && bmp != null) View.VISIBLE else View.GONE
                     if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
                     openBtn.visibility = if (localUrl.isNotEmpty()) View.VISIBLE else View.GONE
@@ -1574,12 +1585,13 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
                             applyTransferImported(pr.kind.ifEmpty { kind }, pr.health, pr.vips)
                         } else if (pr.status == "expired") {
                             stopSession()
+                            qrIv.alpha = 0.2f
                             statusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
                         }
                     }
                 }
             } catch (e: Throwable) {
-                main.post { if (alive && gen == myGen) { statusTv.setTextColor(th.danger); statusTv.text = e.message ?: tr("启动迁移失败", "Failed to start transfer") } }
+                main.post { if (alive && gen == myGen) { qrSpin.visibility = View.GONE; qrIv.alpha = 1f; statusTv.setTextColor(th.danger); statusTv.text = e.message ?: tr("启动迁移失败", "Failed to start transfer") } }
             }
         }
     }

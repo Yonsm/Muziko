@@ -300,7 +300,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
                             loadLocalPage(reset = true)
                         }
                     }
-                    "podcast" -> podcastQueryText = raw
+                    "podcast" -> {
+                        podcastQueryText = raw
+                        if (!podcastSearchMode && !features.feedIsRemote("podcast", podcastSourceMode)) renderPodcastTab()
+                    }
                     "radio" -> {
                         radioQueryText = raw
                         if (!radioSearchMode) renderRadioTab()
