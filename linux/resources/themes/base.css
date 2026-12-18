@@ -262,12 +262,6 @@ textview.mz-mono > text {
   font-size: 14px;
 }
 
-.mz-search-entry:focus-within {
-  border-color: alpha(@mz_accent, 0.55);
-  box-shadow: 0 0 0 3px @mz_accent_soft;
-  outline: none;
-}
-
 entry.mz-search-input {
   background-color: transparent;
   background-image: none;
