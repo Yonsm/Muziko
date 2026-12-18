@@ -147,6 +147,10 @@
     .np-cover { cursor: pointer; }
     .np-right { padding-right: 4px; }
   }
+  @media (max-width: 999.98px) {
+    .np-layout > * { animation: panelIn 0.14s var(--ease); }
+    html.lite .np-layout > * { animation: none; }
+  }
   @media (min-width: 1000px) {
     .np-layout {
       grid-template-columns: repeat(3, minmax(0, 1fr));
