@@ -648,7 +648,7 @@ public struct NowPlayingSheetView: View {
                             }
                         }
                     }
-                    .muzikoSurfaceCard(pal: pal, minHeight: max(0, geo.size.height - bottomInset - 12), alignment: player.queue.isEmpty ? .center : .topLeading)
+                    .muzikoSurfaceCard(pal: pal, minHeight: player.queue.isEmpty ? 160 : nil, alignment: player.queue.isEmpty ? .center : .topLeading)
                     .padding(.top, 12)
                     .padding(.horizontal, sideBleed)
                     .padding(.bottom, bottomInset)
