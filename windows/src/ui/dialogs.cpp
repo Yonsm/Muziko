@@ -2170,12 +2170,13 @@ LRESULT CALLBACK multiline_edit_cue_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     InvalidateRect(hwnd, nullptr, TRUE);
     if (HWND p = GetParent(hwnd)) InvalidateRect(p, nullptr, FALSE);
   }
-  if (msg == WM_SIZE || msg == WM_SETTEXT || msg == WM_KEYUP || msg == WM_PASTE) { RECT r{}; GetClientRect(hwnd, &r); bool need = SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0) * scale_px(18, cue->dpi) > (r.bottom - r.top); if (need != ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0)) ShowScrollBar(hwnd, SB_VERT, need); }
+  if (msg == WM_PAINT || msg == WM_SIZE || msg == WM_SETTEXT || msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE) { RECT r{}; SendMessageW(hwnd, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&r)); bool need = SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0) * scale_px(17, cue->dpi) > (r.bottom - r.top); if (need != ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0)) ShowScrollBar(hwnd, SB_VERT, need); }
   return res;
 }
 
 void attach_multiline_placeholder(HWND edit, const std::wstring& placeholder, COLORREF color, UINT dpi) {
   if (!edit || GetPropW(edit, kPropEditCue)) return;
+  ShowScrollBar(edit, SB_VERT, FALSE);
   auto* cue = new MultilineEditCue{nullptr, placeholder, color, dpi};
   cue->orig = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(multiline_edit_cue_proc)));
   SetPropW(edit, kPropEditCue, reinterpret_cast<HANDLE>(cue));
