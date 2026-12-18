@@ -373,6 +373,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           bool can_lrc = ct && ct->kind != "radio" && ct->kind != "podcast";
           if (d2d_.dip_width() < 720.0f && !lyrics_in_cover_ && can_lrc) {
             lyrics_in_cover_ = true;
+            start_body_anim(130.0f);
             invalidate(false);
           } else {
             close_overlay();
@@ -472,8 +473,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           }
         }
         if (overlay_anim_active_) {
-          float dur = overlay_closing_ ? 150.0f : 200.0f;
-          float t = static_cast<float>(GetTickCount64() - overlay_anim_start_ms_) / dur;
+          float t = static_cast<float>(GetTickCount64() - overlay_anim_start_ms_) / overlay_anim_dur_;
           if (t >= 1.0f) {
             if (overlay_closing_) {
               if (!keep) KillTimer(hwnd_, kTimerInertia);

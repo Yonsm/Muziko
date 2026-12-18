@@ -468,7 +468,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         if (counts[f.category]++ == 0) cats.push_back(f.category);
       }
       if (cats.size() >= 2) {
-        auto pick_cat = [this](const std::string& cat) { active_podcast_cat_ = cat; apply_podcast_filter(); };
+        auto pick_cat = [this](const std::string& cat) { if (active_podcast_cat_ == cat) return; active_podcast_cat_ = cat; start_body_anim(130.0f); apply_podcast_filter(); };
         chips.push_back({fmt_count_label("全部", "All", feeds_.size()), active_podcast_cat_.empty(), [pick_cat](float) { pick_cat(""); }});
         for (const auto& c : cats) {
           std::string lbl = c + " (" + std::to_string(counts[c]) + ")";
@@ -490,7 +490,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
         }});
       }
     } else if (search_query_.empty() && !radio_all_stations_.empty()) {
-      auto pick_cat = [this](const std::string& cat) { active_radio_cat_ = cat; apply_radio_filter(); };
+      auto pick_cat = [this](const std::string& cat) { if (active_radio_cat_ == cat) return; active_radio_cat_ = cat; start_body_anim(130.0f); apply_radio_filter(); };
       chips.push_back({fmt_count_label("全部", "All", radio_all_stations_.size()), active_radio_cat_.empty(), [pick_cat](float) { pick_cat(""); }});
       for (const auto& c : radio_categories_) {
         size_t cnt = 0;
@@ -550,17 +550,6 @@ void MainWindow::on_paint() {
     dock_.icons().draw(dc, brush, rc, ico, ico_sz);
   };
 
-  bool ov_pushed = false;
-  if (overlay_ != OverlayMode::None && overlay_anim_active_ && overlay_anim_ < 0.999f) {
-    float alpha = overlay_closing_ ? overlay_anim_ : (0.15f + 0.85f * overlay_anim_);
-    float slide = overlay_closing_ ? 18.0f : 24.0f;
-    D2D1_LAYER_PARAMETERS1 lp = D2D1::LayerParameters1(
-        D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-        D2D1::IdentityMatrix(), alpha);
-    dc->PushLayer(lp, nullptr);
-    dc->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, (1.0f - overlay_anim_) * slide));
-    ov_pushed = true;
-  }
 
   // 顶栏始终保留左侧品牌（窄屏播放页隐藏文字）与右侧菜单；播放页居中显示 3/2/1 列分段控件
   {
@@ -743,7 +732,21 @@ void MainWindow::on_paint() {
   }
   dc->PopAxisAlignedClip();
 
-  // 主体内容：全窗沉浸播放页（3/2/1 列自适应）或虚拟化曲目列表（底部常驻 Dock）
+  // 主体内容：顶栏与 Dock 始终锚定不动，单图层统一承载浮层微抬与平级淡入
+  bool ov_pushed = false;
+  if (overlay_anim_active_ && overlay_anim_ < 0.999f) {
+    float base = overlay_anim_slide_ > 0.0f ? 0.15f : 0.35f;
+    float alpha = overlay_closing_ ? overlay_anim_ : (base + (1.0f - base) * overlay_anim_);
+    D2D1_LAYER_PARAMETERS1 lp = D2D1::LayerParameters1(
+        D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+        D2D1::IdentityMatrix(), alpha);
+    dc->PushLayer(lp, nullptr);
+    if (overlay_anim_slide_ > 0.0f) {
+      dc->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, (1.0f - overlay_anim_) * overlay_anim_slide_));
+    }
+    ov_pushed = true;
+  }
+
   if (np_cover_visible()) {
     bool three_col = np_is_three_col();
     bool is_wide = (w >= 720.0f);
@@ -1079,7 +1082,7 @@ void MainWindow::on_paint() {
   }
 
   if (ov_pushed) {
-    dc->SetTransform(D2D1::Matrix3x2F::Identity());
+    if (overlay_anim_slide_ > 0.0f) dc->SetTransform(D2D1::Matrix3x2F::Identity());
     dc->PopLayer();
   }
 
@@ -1616,6 +1619,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     } else if (!lyrics_in_cover_ && in_rect(np_stage_rc_, dip_x, dip_y)) {
       if (cur_tr && cur_tr->kind != "radio" && cur_tr->kind != "podcast" && !player_.lyrics().empty()) {
         lyrics_in_cover_ = true;
+        start_body_anim(130.0f);
         invalidate(false);
       }
     }

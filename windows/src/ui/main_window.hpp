@@ -165,6 +165,7 @@ class MainWindow {
   void apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus> vips,
                             const std::string& focus = "", bool preserve_connection = false);
   void clear_remote_caches();
+  void start_body_anim(float dur_ms, float slide_px = 0.0f, bool closing = false);
   void switch_tab(MainTab tab);
   void sync_scan_bar(bool scanning);
   void rescan_library();
@@ -275,6 +276,8 @@ class MainWindow {
   bool overlay_anim_active_ = false;
   bool overlay_closing_ = false;
   float overlay_anim_ = 1.0f;
+  float overlay_anim_dur_ = 210.0f;
+  float overlay_anim_slide_ = 0.0f;
   uint64_t overlay_anim_start_ms_ = 0;
   bool lyrics_in_cover_ = false;
   int lyric_scroll_offset_ = 0;
