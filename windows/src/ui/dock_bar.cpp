@@ -68,6 +68,7 @@ DockOverflow compute_dock_overflow(float player_w) {
 struct DockLayout {
   bool is_narrow = false;
   bool compact = false;
+  bool compact_wide = false;
   DockOverflow ov{};
   float tab_w = 66.0f, tab_gap = 4.0f;
   float tx = 0.0f, row_top = 0.0f, row_bot = 0.0f, tab_card_top = 0.0f, pw = 38.0f;
@@ -82,18 +83,21 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
   DockLayout L{};
   const float w = b.right - b.left;
   L.is_narrow = w < DockBar::kNarrowBreakW;
-  L.compact = w <= 430.0f;
-  L.tab_w = (w >= 992.0f) ? 66.0f : 54.0f;
+  L.compact = w <= DockBar::kCompactDockMaxW;
+  L.compact_wide = !L.is_narrow && w < DockBar::kCompactWideBreakW;
+  L.tab_w = L.compact_wide ? 52.0f : 66.0f;
   L.tab_gap = 4.0f;
   L.row_top = b.top;
   L.row_bot = L.is_narrow ? (b.top + 82.0f) : b.bottom;
   L.tab_card_top = L.row_bot + 10.0f;
   float tabs_total_w = static_cast<float>(tab_count) * L.tab_w +
                        static_cast<float>(tab_count > 0 ? tab_count - 1 : 0) * L.tab_gap;
-  L.tx = b.left + 12.0f + (L.is_narrow ? 0.0f : tabs_total_w + 14.0f);
+  const float pad_x = L.compact_wide ? 12.0f : 16.0f;
+  const float sep_pad = L.compact_wide ? 10.0f : 16.0f;
+  L.tx = b.left + pad_x + (L.is_narrow ? 0.0f : tabs_total_w + sep_pad + 0.5f);
 
-  const float player_left = L.is_narrow ? (b.left + 14.0f) : (L.tx + 14.0f);
-  const float player_right = b.right - (L.is_narrow ? 14.0f : 16.0f);
+  const float player_left = L.is_narrow ? (b.left + 14.0f) : (b.left + pad_x + tabs_total_w + sep_pad * 2.0f + 1.0f);
+  const float player_right = b.right - (L.is_narrow ? 14.0f : pad_x);
   const float player_w = std::max(0.0f, player_right - player_left);
   L.ov = compute_dock_overflow(player_w);
 
@@ -146,7 +150,8 @@ D2D1_RECT_F tab_rect(D2D1_RECT_F b, const DockLayout& L, size_t i, size_t n) {
     return {b.left + 8.0f + static_cast<float>(i) * tab_w + 2.0f, L.tab_card_top + 6.0f,
             b.left + 8.0f + static_cast<float>(i + 1) * tab_w - 2.0f, b.bottom - 6.0f};
   }
-  float tx = b.left + 12.0f + static_cast<float>(i) * (L.tab_w + L.tab_gap);
+  const float pad_x = L.compact_wide ? 12.0f : 16.0f;
+  float tx = b.left + pad_x + static_cast<float>(i) * (L.tab_w + L.tab_gap);
   return {tx, b.top + 10.0f, tx + L.tab_w, b.bottom - 10.0f};
 }
 

@@ -56,7 +56,9 @@ class DockBar {
  public:
   static constexpr float kHeight = 84.0f;
   static constexpr float kNarrowHeight = 160.0f;
-  static constexpr float kNarrowBreakW = 728.0f;
+  static constexpr float kNarrowBreakW = 688.0f;       // 720 - 32（Dock 自身宽 = 内容宽 - 2*hpad）
+  static constexpr float kCompactWideBreakW = 1088.0f; // 1120 - 32
+  static constexpr float kCompactDockMaxW = 406.0f;    // 430 - 24（超窄屏 hpad = 12）
 
   static float height_for_width(float width) {
     return width < kNarrowBreakW ? kNarrowHeight : kHeight;
