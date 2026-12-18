@@ -49,6 +49,7 @@ struct MainShellView: View {
     @State var podcastPresetCat: String = ""
     @State private var npQueueLocateToken: Int = 0
     @State private var npQueueTopToken: Int = 0
+    @State private var npQueueToggleToken: Int = 0
     @State private var npPodcastUnplayedOnly: Bool = false
     @State private var showSaveQueueAlert: Bool = false
     @State private var saveQueueName: String = ""
@@ -467,7 +468,7 @@ struct MainShellView: View {
             if showNpSeg {
                 NowPlayingSheetView.segmentBar(cols: npCols, selectedPanel: nowPlayingInitialPanel, player: player, pal: pal, reduceMotion: reduceMotion) { panel in
                     if panel == nowPlayingInitialPanel && panel == 1 {
-                        npQueueLocateToken += 1
+                        npQueueToggleToken += 1
                     } else {
                         nowPlayingInitialPanel = panel
                     }
@@ -1045,6 +1046,7 @@ struct MainShellView: View {
                 bottomInset: bottomPad,
                 externalLocateToken: npQueueLocateToken,
                 externalTopToken: npQueueTopToken,
+                externalToggleToken: npQueueToggleToken,
                 externalPodcastUnplayedOnly: $npPodcastUnplayedOnly,
                 onPanelChange: { nowPlayingInitialPanel = $0 }
             )
@@ -1206,35 +1208,33 @@ struct MainShellView: View {
         #else
         let topPad: CGFloat = 8
         #endif
-        GeometryReader { scrollGeo in
-            ScrollView {
-                MuzikoFillVStack(spacing: muzikoContentGap, minHeight: max(0, scrollGeo.size.height - topPad - muzikoContentGap)) {
-                    topHeader(winW: winW)
-                    switch tab {
-                    case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                    case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                    case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                    case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                    case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: muzikoContentGap) {
+                topHeader(winW: winW)
+                switch tab {
+                case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, m.hPad)
-                .padding(.top, topPad)
-                .padding(.bottom, muzikoContentGap)
-                #if os(iOS)
-                .background(Color.clear.contentShape(Rectangle()).onTapGesture { dismissKeyboard() })
-                #endif
-                .id("__top__")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, m.hPad)
+            .padding(.top, topPad)
+            .padding(.bottom, muzikoContentGap)
             #if os(iOS)
-            .scrollDismissesKeyboard(.immediately)
-            .refreshable { await refreshCurrentTabAsync() }
+            .background(Color.clear.contentShape(Rectangle()).onTapGesture { dismissKeyboard() })
             #endif
-            .scrollIndicators(.automatic)
-            .overlay(alignment: .top) { if sharedScroll || tab == selectedTab { topStatusOverlay } }
-            .muzikoScrollEdgeSoft([.top, .bottom])
+            .id("__top__")
         }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.immediately)
+        .refreshable { await refreshCurrentTabAsync() }
+        #endif
+        .scrollIndicators(.automatic)
+        .overlay(alignment: .top) { if sharedScroll || tab == selectedTab { topStatusOverlay } }
+        .muzikoScrollEdgeSoft([.top, .bottom])
     }
 
     // MARK: - Shared Web-Style Building Blocks
