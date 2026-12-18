@@ -784,7 +784,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     }
     card.addView(statusBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(12) })
 
-    val bodyFrame = FrameLayout(this).apply { minimumHeight = dp(300) }
+    val bodyFrame = FrameLayout(this)
     card.addView(bodyFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
     var activeInput: EditText? = null
@@ -1451,10 +1451,18 @@ private fun PlayerActivity.makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): 
         setOnClickListener { onRefresh() }
         addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
-    val stage = FrameLayout(this).apply {
-        val maxH = (resources.displayMetrics.heightPixels - dp(240)).coerceAtLeast(dp(120))
-        val side = minOf(dp(288), (resources.displayMetrics.widthPixels * 0.68f).toInt(), maxH)
-        addView(qrBox, FrameLayout.LayoutParams(side, side, Gravity.CENTER))
+    val stage = object : FrameLayout(this) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            val side = minOf(dp(288), w, h)
+            val lp = qrBox.layoutParams
+            if (lp.width != side || lp.height != side) {
+                lp.width = side; lp.height = side; post { qrBox.requestLayout() }
+            }
+        }
+    }.apply {
+        addView(qrBox, FrameLayout.LayoutParams(dp(180), dp(180), Gravity.CENTER))
     }
     return stage to qrIv
 }
