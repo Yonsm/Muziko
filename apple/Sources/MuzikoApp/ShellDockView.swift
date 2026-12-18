@@ -286,6 +286,7 @@ private struct DockTabButtonView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.muzikoPlain)
+        .animation(.easeOut(duration: 0.16), value: active)
         #if os(macOS)
         .onHover { isHovered = $0 }
         #endif
