@@ -345,7 +345,14 @@
   $('sheetTabQueue').onclick = () => {
     if ($('sheetBackdrop').classList.contains('open') && state.sheetMode === 'queue') {
       const q = document.querySelector('.queue-box');
-      if (q && q.scrollTop > 4) q.scrollTo({ top: 0, behavior: 'smooth' });
+      if (q) {
+        const cur = q.querySelector('.track-row.playing');
+        const qr = q.getBoundingClientRect();
+        const cr = cur && cur.getBoundingClientRect();
+        const curVis = cr && cr.bottom > qr.top + 16 && cr.top < qr.bottom - 16;
+        if (cur && !curVis) cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        else if (q.scrollTop > 4) q.scrollTo({ top: 0, behavior: 'smooth' });
+      }
       return;
     }
     openSheet('queue');
