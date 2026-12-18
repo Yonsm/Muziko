@@ -101,6 +101,8 @@ namespace Muziko {
 
         private bool updating_seek = false;
         private bool updating_vol = false;
+        private uint close_timer_id = 0;
+        private bool sheet_open = false;
 
         public signal void add_to_playlist_requested (TrackItem track);
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
@@ -166,6 +168,7 @@ namespace Muziko {
         }
 
         public override void dispose () {
+            if (close_timer_id > 0) { Source.remove (close_timer_id); close_timer_id = 0; }
             toast_host.detach ();
             foreach (ulong id in sig_ids) {
                 if (id > 0) controller.disconnect (id);
@@ -174,8 +177,8 @@ namespace Muziko {
             base.dispose ();
         }
 
-        public bool is_open () { return visible; }
-        public bool is_queue_visible () { return visible && (layout_cols == 3 || active_pane == "queue"); }
+        public bool is_open () { return sheet_open; }
+        public bool is_queue_visible () { return sheet_open && (layout_cols == 3 || active_pane == "queue"); }
         public Gtk.Widget segment_widget () { return seg_box; }
 
         public void set_dock_overflow (bool loop_h, bool speed_h, bool sleep_h, bool vol_slider_h) {
@@ -202,6 +205,9 @@ namespace Muziko {
         }
 
         public void open_sheet (string target_pane = "cover") {
+            if (close_timer_id > 0) { Source.remove (close_timer_id); close_timer_id = 0; }
+            sheet_open = true;
+            can_target = true;
             visible = true;
             toast_host.set_active (true);
             sync_track ();
@@ -211,9 +217,21 @@ namespace Muziko {
             sync_sleep ();
             switch_pane (target_pane, true);
             open_state_changed (true);
+            Idle.add (() => { if (sheet_open) add_css_class ("open"); return Source.REMOVE; });
         }
 
-        public void close_sheet () { toast_host.set_active (false); visible = false; open_state_changed (false); }
+        public void close_sheet () {
+            if (!sheet_open) return;
+            sheet_open = false;
+            can_target = false;
+            toast_host.set_active (false);
+            remove_css_class ("open");
+            open_state_changed (false);
+            var s = Gtk.Settings.get_default ();
+            if (s != null && !s.gtk_enable_animations) { visible = false; return; }
+            if (close_timer_id > 0) Source.remove (close_timer_id);
+            close_timer_id = Timeout.add (180, () => { close_timer_id = 0; if (!sheet_open) visible = false; return Source.REMOVE; });
+        }
 
         public void set_layout_width (int w, int h) {
             if (w <= 0) return;
@@ -786,7 +804,14 @@ namespace Muziko {
                 return;
             }
             active_pane = norm;
+            np_left.remove_css_class ("mz-pane-in");
+            lrc_overlay.remove_css_class ("mz-pane-in");
+            queue_pane.remove_css_class ("mz-pane-in");
             apply_responsive_np ();
+            if (!from_open && layout_cols < 3) {
+                Gtk.Widget pane = active_pane == "queue" ? (Gtk.Widget) queue_pane : (active_pane == "lyric" ? (Gtk.Widget) lrc_overlay : (Gtk.Widget) np_left);
+                pane.add_css_class ("mz-pane-in");
+            }
             sync_segment_bar ();
             if (layout_cols == 3 || active_pane == "queue") {
                 sync_queue ();
