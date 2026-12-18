@@ -91,14 +91,14 @@
   .sheet-body { position: relative; width: 100%; flex: 1; overflow: hidden; padding: 0 16px; display: flex; flex-direction: column; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px); mask-image: linear-gradient(to bottom, transparent, #000 12px); }
   .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, .update-notes, #accCookieInput, #srcText, #tfTextInput { overscroll-behavior: contain; }
   :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar { width: 8px; height: 8px; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-track:hover { background: var(--line); }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
-  :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-thumb:hover { background: var(--text-3); border: 1px solid transparent; background-clip: padding-box; }
+  :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar { width: 8px; height: 8px; }
+  :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-track { background: transparent; border-radius: 999px; }
+  :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-track:hover { background: var(--line); }
+  :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+  :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes)::-webkit-scrollbar-thumb:hover { background: var(--text-3); border: 1px solid transparent; background-clip: padding-box; }
   @media (hover: hover) {
     :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes):not(:hover) { scrollbar-color: transparent transparent; }
-    :is(.queue-box, .acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes):not(:hover)::-webkit-scrollbar-thumb { background: transparent; }
+    :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes):not(:hover)::-webkit-scrollbar-thumb { background: transparent; }
   }
   .np-layout {
     display: grid;
@@ -128,7 +128,8 @@
   }
   .np-bottom { width: 100%; max-width: 340px; }
   .np-right { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; }
-  .np-queue-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+  .np-queue-col { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+  .np-queue-col > .ov-sb { position: absolute; top: 12px; bottom: calc(var(--safe-b) + 6px); right: -14px; z-index: 5; }
   .np-embedded-deck { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; margin: 12px auto 0; }
   .np-deck-row { display: flex; align-items: stretch; gap: 8px; width: 100%; }
   .np-deck-row > .np-tool-btn { flex: 1; min-width: 0; }
@@ -349,7 +350,8 @@
     transform: scale(1);
     letter-spacing: -0.2px;
   }
-  .queue-box { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; margin-right: -16px; padding: 12px 8px var(--dock-clear) 0; }
+  .queue-box { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 12px 0 var(--dock-clear); }
+  .queue-box::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .queue-box .row-actions .icon-btn { width: 32px; height: 32px; }
   .queue-box .row-actions .drag-handle + .icon-btn { margin-left: 2px; }
   .queue-box.is-single .drag-handle { display: none; }
@@ -501,7 +503,6 @@
     .field-wrap input { font-size: 16px; }
     #aboutShortcutsSec, .chips-arrow { display: none; }
     body.sheet-embedded { padding-top: calc(var(--safe-t) + 62px); }
-    .queue-box { margin-right: 0; padding-right: 0; scrollbar-gutter: auto; }
     .brand-mark, .header-right .btn-more, .modal-head .icon-btn { width: 40px; height: 40px; }
     .brand-mark .ico { width: 26px; height: 26px; }
     .modal-head { grid-template-columns: 40px 1fr 40px; }
