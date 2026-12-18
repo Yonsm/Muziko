@@ -264,6 +264,18 @@ public struct NowPlayingSheetView: View {
         return 192 + extraRow + volRow + progressRow
     }
 
+    private var deckMaxWidth: CGFloat { dockHasProgress ? 320 : 340 }
+
+    private func compactCoverSide(usableH: CGFloat, availW: CGFloat) -> CGFloat {
+        #if os(iOS)
+        let volRow: CGFloat = 0
+        #else
+        let volRow: CGFloat = !embeddedDockTools.contains(.volumeSlider) ? 30 : 0
+        #endif
+        let vertBudget = usableH - (dockHasProgress ? 0 : 46) - (overflowToolCount >= 2 ? 90 : 44) - volRow - 26
+        return min(124, availW * 0.36, max(84, vertBudget))
+    }
+
     @ViewBuilder
     private func responsiveBody(cols: Int, size: CGSize) -> some View {
         let usableH = max(0, size.height - bottomInset)
@@ -272,7 +284,9 @@ public struct NowPlayingSheetView: View {
         if cols >= 2 {
             let rightIsQueue = (selectedPanel == 1)
             let colW = max(240, (size.width - hPad * 2 - CGFloat(cols - 1) * muzikoColumnGap) / CGFloat(cols))
-            let coverSide = min(colW - (cols == 3 ? 16 : 24), 300, max(tightH ? 84 : 140, usableH - reserve))
+            let coverSide = tightH
+                ? compactCoverSide(usableH: usableH, availW: colW)
+                : min(colW - (cols == 3 ? 16 : 24), 300, max(140, usableH - reserve))
             let coverTap: (() -> Void)? = cols == 2 ? { setPanel(rightIsQueue ? 2 : 1) } : nil
             HStack(alignment: .center, spacing: muzikoColumnGap) {
                 scrollableInfoColumn(coverSize: coverSide, usableH: usableH, compactHeight: tightH, onCoverTap: coverTap)
@@ -309,7 +323,10 @@ public struct NowPlayingSheetView: View {
                     .padding(.horizontal, hPad)
                     .transition(.opacity)
                 } else {
-                    let coverSide = min(296, (size.width - hPad * 2) * 0.78, max(tightH ? 84 : 120, usableH - reserve))
+                    let availW = min(380, size.width - hPad * 2)
+                    let coverSide = tightH
+                        ? compactCoverSide(usableH: usableH, availW: availW)
+                        : min(296, (size.width - hPad * 2) * 0.78, max(120, usableH - reserve))
                     scrollableInfoColumn(coverSize: coverSide, usableH: usableH, compactHeight: tightH, maxWidth: 380, hPadding: hPad, onCoverTap: { setPanel(2) })
                         .transition(.opacity)
                 }
@@ -319,11 +336,12 @@ public struct NowPlayingSheetView: View {
     }
 
     private func scrollableInfoColumn(coverSize: CGFloat, usableH: CGFloat, compactHeight: Bool, maxWidth: CGFloat? = nil, hPadding: CGFloat = 0, onCoverTap: (() -> Void)? = nil) -> some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        let topPad: CGFloat = compactHeight ? 6 : 12
+        return ScrollView(.vertical, showsIndicators: false) {
             npInfoColumn(coverSize: coverSize, compactHeight: compactHeight, onCoverTap: onCoverTap)
                 .frame(maxWidth: maxWidth ?? .infinity)
-                .frame(maxWidth: .infinity, minHeight: max(0, usableH - 12))
-                .padding(.top, 12)
+                .frame(maxWidth: .infinity, minHeight: max(0, usableH - topPad))
+                .padding(.top, topPad)
                 .padding(.horizontal, hPadding)
                 .padding(.bottom, bottomInset)
         }
@@ -334,29 +352,32 @@ public struct NowPlayingSheetView: View {
     private func npInfoColumn(coverSize: CGFloat, compactHeight: Bool = false, onCoverTap: (() -> Void)? = nil) -> some View {
         VStack(spacing: 0) {
             Spacer(minLength: compactHeight ? 0 : 4)
-            let art = largeArtwork(size: coverSize)
-            if let onCoverTap {
-                art
-                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .onTapGesture(perform: onCoverTap)
+            if compactHeight {
+                HStack(alignment: .center, spacing: 14) {
+                    largeArtwork(size: coverSize, onTap: onCoverTap)
+                    trackHeaderBlock(aligned: .leading)
+                }
+                .frame(maxWidth: deckMaxWidth)
             } else {
-                art
+                largeArtwork(size: coverSize, onTap: onCoverTap)
+                trackHeaderBlock(aligned: .center)
+                    .padding(.top, dockHasProgress ? 18 : 14)
             }
-            trackHeaderBlock
-                .padding(.top, compactHeight ? 10 : (dockHasProgress ? 18 : 14))
             if !dockHasProgress {
                 NowPlayingProgressSection(pal: pal)
                     .frame(maxWidth: 340)
                     .padding(.top, compactHeight ? 6 : 10)
             }
-            actionDeck
+            actionDeck(compactHeight: compactHeight)
                 .padding(.top, compactHeight ? 8 : 12)
             Spacer(minLength: compactHeight ? 0 : 4)
         }
     }
 
-    private func largeArtwork(size: CGFloat) -> some View {
-        ZStack {
+    @ViewBuilder
+    private func largeArtwork(size: CGFloat, onTap: (() -> Void)? = nil) -> some View {
+        let shape = RoundedRectangle(cornerRadius: min(22, max(12, size * 0.16)), style: .continuous)
+        let art = ZStack {
             if let pic = player.currentTrack?.pic, let url = URL(string: pic), !pic.isEmpty {
                 CoverImage(url: url, maxPixelSize: 768) { phase in
                     if case .success(let img) = phase {
@@ -370,15 +391,13 @@ public struct NowPlayingSheetView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(pal.line, lineWidth: 1)
-        )
-        .shadow(color: pal.dockShadow, radius: 22, y: 10)
-        .shadow(color: pal.accent.opacity(pal.theme.isDark ? 0.16 : 0.08), radius: 32, y: 6)
+        .clipShape(shape)
+        .overlay(shape.stroke(pal.line, lineWidth: 1))
+        .shadow(color: pal.dockShadow, radius: size < 140 ? 14 : 22, y: size < 140 ? 6 : 10)
+        .shadow(color: pal.accent.opacity(pal.theme.isDark ? 0.16 : 0.08), radius: size < 140 ? 18 : 32, y: 6)
         .scaleEffect(player.isPlayingOrLoading ? 1.0 : 0.94)
         .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.36), value: player.isPlayingOrLoading)
+        if let onTap { art.contentShape(shape).onTapGesture(perform: onTap) } else { art }
     }
 
     private var artworkFallback: some View {
@@ -392,7 +411,7 @@ public struct NowPlayingSheetView: View {
     // MARK: - Head Info + Meta Tags + Unified Action Deck
 
     @ViewBuilder
-    private var actionDeck: some View {
+    private func actionDeck(compactHeight: Bool) -> some View {
         let track = player.currentTrack
         let isFav = track.map { state.isFavorite($0) } ?? false
         let isLive = track?.isLive ?? false
@@ -407,44 +426,46 @@ public struct NowPlayingSheetView: View {
         let mergeSingleOverflow = (overflowCount == 1)
         let speedActive = !isLive && abs(player.playbackRate - 1.0) > 0.05
         let speedLabel = DockPlayerConsole.speedText(rate: player.playbackRate, isLive: isLive)
+        let tileH: CGFloat = compactHeight ? 40 : 48
+        let rowGap: CGFloat = compactHeight ? 6 : 8
 
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(spacing: rowGap) {
+            HStack(spacing: rowGap) {
                 if track == nil || state.canFavorite(track!) {
-                    toolTileButton(symbol: isFav ? "heart.fill" : "heart", label: isFav ? tr("已收藏", "Saved") : tr("收藏", "Favorite"), active: isFav, disabled: track == nil, helpText: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")) {
+                    toolTileButton(symbol: isFav ? "heart.fill" : "heart", label: isFav ? tr("已收藏", "Saved") : tr("收藏", "Favorite"), active: isFav, disabled: track == nil, height: tileH, helpText: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")) {
                         if let track { Task { await state.toggleFavorite(track) } }
                     }
                 }
                 if track == nil || canAddPl {
-                    toolTileButton(symbol: "text.badge.plus", label: tr("歌单", "Playlist"), active: false, disabled: !canAddPl, helpText: tr("添加到自定义歌单", "Add to playlist")) {
+                    toolTileButton(symbol: "text.badge.plus", label: tr("歌单", "Playlist"), active: false, disabled: !canAddPl, height: tileH, helpText: tr("添加到自定义歌单", "Add to playlist")) {
                         if let track { presentAddToPlaylist(track) }
                     }
                 }
                 if let track, canDownload {
-                    toolTileButton(symbol: "arrow.down.to.line", label: tr("下载", "Download"), active: false, helpText: tr("下载当前曲目到曲库", "Download current track to library")) {
+                    toolTileButton(symbol: "arrow.down.to.line", label: tr("下载", "Download"), active: false, height: tileH, helpText: tr("下载当前曲目到曲库", "Download current track to library")) {
                         state.enqueueDownloads([track])
                     }
                 } else if let track, canDeleteLocal {
-                    toolTileButton(symbol: "trash", label: tr("删除", "Delete"), active: false, helpText: tr("从曲库删除", "Delete from library")) {
+                    toolTileButton(symbol: "trash", label: tr("删除", "Delete"), active: false, height: tileH, helpText: tr("从曲库删除", "Delete from library")) {
                         deletingTrack = track
                     }
                 }
-                toolTileButton(symbol: "info.circle", label: tr("详情", "Info"), active: false, disabled: track == nil, helpText: tr("曲目详情与链接", "Track Info & Links")) {
+                toolTileButton(symbol: "info.circle", label: tr("详情", "Info"), active: false, disabled: track == nil, height: tileH, helpText: tr("曲目详情与链接", "Track Info & Links")) {
                     if let track { presentTrackInfo(track) }
                 }
                 if mergeSingleOverflow {
-                    overflowControlTiles(missLoop: missLoop, missSpeed: missSpeed, missSleep: missSleep, isLive: isLive, speedActive: speedActive, speedLabel: speedLabel)
+                    overflowControlTiles(missLoop: missLoop, missSpeed: missSpeed, missSleep: missSleep, isLive: isLive, speedActive: speedActive, speedLabel: speedLabel, tileHeight: tileH)
                     #if os(iOS)
-                    airPlayTile
+                    airPlayTile(height: tileH)
                     #endif
                 }
             }
 
             if overflowCount >= 2 {
-                HStack(spacing: 8) {
-                    overflowControlTiles(missLoop: missLoop, missSpeed: missSpeed, missSleep: missSleep, isLive: isLive, speedActive: speedActive, speedLabel: speedLabel)
+                HStack(spacing: rowGap) {
+                    overflowControlTiles(missLoop: missLoop, missSpeed: missSpeed, missSleep: missSleep, isLive: isLive, speedActive: speedActive, speedLabel: speedLabel, tileHeight: tileH)
                     #if os(iOS)
-                    airPlayTile
+                    airPlayTile(height: tileH)
                     #endif
                 }
             }
@@ -464,34 +485,34 @@ public struct NowPlayingSheetView: View {
             }
             #endif
         }
-        .frame(maxWidth: dockHasProgress ? 320 : 340)
+        .frame(maxWidth: deckMaxWidth)
     }
 
     @ViewBuilder
-    private func overflowControlTiles(missLoop: Bool, missSpeed: Bool, missSleep: Bool, isLive: Bool, speedActive: Bool, speedLabel: String) -> some View {
+    private func overflowControlTiles(missLoop: Bool, missSpeed: Bool, missSleep: Bool, isLive: Bool, speedActive: Bool, speedLabel: String, tileHeight: CGFloat) -> some View {
         if missLoop {
-            toolTileButton(symbol: player.playMode.sfSymbol, label: player.playMode.label, active: player.playMode != .list, helpText: tr("切换播放模式", "Switch playback mode")) {
+            toolTileButton(symbol: player.playMode.sfSymbol, label: player.playMode.label, active: player.playMode != .list, height: tileHeight, helpText: tr("切换播放模式", "Switch playback mode")) {
                 let m = player.cyclePlayMode()
                 state.showToast(m.label)
             }
         }
         if missSpeed {
-            toolTileButton(symbol: "gauge.with.needle", label: speedLabel, active: speedActive, disabled: isLive, helpText: isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("切换播放倍速", "Switch playback speed")) {
+            toolTileButton(symbol: "gauge.with.needle", label: speedLabel, active: speedActive, disabled: isLive, height: tileHeight, helpText: isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("切换播放倍速", "Switch playback speed")) {
                 guard !isLive else { return }
                 let r = player.cyclePlaybackRate()
                 state.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
             }
         }
         if missSleep {
-            sleepTimerTileView(defaultLabel: tr("定时", "Sleep"))
+            sleepTimerTileView(defaultLabel: tr("定时", "Sleep"), height: tileHeight)
         }
     }
 
     #if os(iOS)
-    private var airPlayTile: some View {
+    private func airPlayTile(height: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return ZStack {
-            VStack(spacing: 4) {
+            VStack(spacing: height < 44 ? 2 : 4) {
                 MuzikoSymbolView("airplayaudio", size: 15, weight: .regular)
                     .frame(width: 18, height: 18)
                 Text(tr("隔空播放", "AirPlay"))
@@ -501,7 +522,7 @@ public struct NowPlayingSheetView: View {
             }
             .foregroundStyle(pal.text2)
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
+            .frame(height: height)
             .background(pal.card, in: shape)
             .overlay(shape.stroke(pal.line, lineWidth: 1))
             .allowsHitTesting(false)
@@ -509,26 +530,27 @@ public struct NowPlayingSheetView: View {
             iOSAirPlayRoutePicker(tint: pal.text2, activeTint: pal.accent)
                 .opacity(0.015)
                 .frame(maxWidth: .infinity)
-                .frame(height: 48)
+                .frame(height: height)
                 .clipShape(shape)
         }
         .contentShape(shape)
     }
     #endif
 
-    private var trackHeaderBlock: some View {
+    private func trackHeaderBlock(aligned: HorizontalAlignment = .center) -> some View {
         let track = player.currentTrack
         let tags = metaTags(for: track)
-        return VStack(alignment: .center, spacing: 4) {
+        let boxAlign = Alignment(horizontal: aligned, vertical: .center)
+        return VStack(alignment: aligned, spacing: aligned == .leading ? 3 : 4) {
             Text(track?.title ?? tr("未在播放", "Not Playing"))
-                .font(.system(size: 19, weight: .bold))
+                .font(.system(size: aligned == .leading ? 17 : 19, weight: .bold))
                 .foregroundStyle(pal.text)
                 .lineLimit(1)
             Text(track.map { $0.playerSubtitle + (player.isProxied ? " · " + tr("代理", "Proxy") : "") } ?? tr("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"))
                 .font(.system(size: 13))
                 .foregroundStyle(pal.text2)
                 .lineLimit(1)
-                .frame(height: 18, alignment: .center)
+                .frame(height: 18, alignment: boxAlign)
             HStack(spacing: 6) {
                 ForEach(tags, id: \.self) { tag in
                     Text(tag)
@@ -539,10 +561,10 @@ public struct NowPlayingSheetView: View {
                         .background(pal.line, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }
-            .padding(.top, 4)
-            .frame(minHeight: 20, alignment: .center)
+            .padding(.top, aligned == .leading ? 2 : 4)
+            .frame(minHeight: 20, alignment: boxAlign)
         }
-        .frame(maxWidth: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, alignment: boxAlign)
     }
 
     private func metaTags(for item: TrackItem?) -> [String] {
@@ -570,19 +592,19 @@ public struct NowPlayingSheetView: View {
 
 
     @ViewBuilder
-    private func sleepTimerTileView(defaultLabel: String) -> some View {
+    private func sleepTimerTileView(defaultLabel: String, height: CGFloat) -> some View {
         if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let remaining = max(0, Int(ceil(end.timeIntervalSince(context.date))))
-                sleepTimerTile(label: remaining > 0 ? AppState.formatTime(TimeInterval(remaining)) : defaultLabel, active: remaining > 0)
+                sleepTimerTile(label: remaining > 0 ? AppState.formatTime(TimeInterval(remaining)) : defaultLabel, active: remaining > 0, height: height)
             }
         } else {
-            sleepTimerTile(label: defaultLabel, active: false)
+            sleepTimerTile(label: defaultLabel, active: false, height: height)
         }
     }
 
-    private func sleepTimerTile(label: String, active: Bool) -> some View {
-        toolTileButton(symbol: "moon.zzz", label: label, active: active, helpText: tr("设置睡眠定时", "Sleep timer")) {
+    private func sleepTimerTile(label: String, active: Bool, height: CGFloat) -> some View {
+        toolTileButton(symbol: "moon.zzz", label: label, active: active, height: height, helpText: tr("设置睡眠定时", "Sleep timer")) {
             let mins = player.cycleSleepTimer()
             state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
         }
@@ -593,10 +615,11 @@ public struct NowPlayingSheetView: View {
         label: String,
         active: Bool,
         disabled: Bool = false,
+        height: CGFloat = 48,
         helpText: String,
         action: @escaping () -> Void
     ) -> some View {
-        NowPlayingToolTile(pal: pal, symbol: symbol, label: label, active: active, action: action)
+        NowPlayingToolTile(pal: pal, symbol: symbol, label: label, active: active, height: height, action: action)
             .disabled(disabled)
             .transaction { $0.animation = nil }
             #if os(macOS)
@@ -909,6 +932,7 @@ private struct NowPlayingLyricsPanel: View {
                     .onTapGesture { onBackgroundTap?() }
             } else {
                 GeometryReader { geo in
+                    let vPad = min(centered ? 80 : 120, max(24, geo.size.height * 0.28))
                     ScrollViewReader { proxy in
                         ScrollView(showsIndicators: false) {
                             LazyVStack(alignment: centered ? .center : .leading, spacing: 14) {
@@ -940,8 +964,8 @@ private struct NowPlayingLyricsPanel: View {
                                         .id(line.id)
                                 }
                             }
-                            .padding(.top, centered ? 80 : 120)
-                            .padding(.bottom, (centered ? 80 : 120) + bottomInset)
+                            .padding(.top, vPad)
+                            .padding(.bottom, vPad + bottomInset)
                             .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
                             .contentShape(Rectangle())
                             .onTapGesture { onBackgroundTap?() }
@@ -1016,19 +1040,19 @@ private struct NowPlayingLyricsPanel: View {
 }
 
 private struct NowPlayingToolTile: View {
-    let pal: WebPalette; let symbol: String; let label: String; let active: Bool; let action: () -> Void
+    let pal: WebPalette; let symbol: String; let label: String; let active: Bool; var height: CGFloat = 48; let action: () -> Void
     @State private var hovered = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: height < 44 ? 2 : 4) {
                 MuzikoSymbolView(symbol, size: 15, weight: active ? .semibold : .regular).frame(width: 18, height: 18)
                 Text(label).font(.system(size: 11.5, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(active ? pal.accent : (hovered && isEnabled ? pal.text : pal.text2))
-            .frame(maxWidth: .infinity).frame(height: 48)
+            .frame(maxWidth: .infinity).frame(height: height)
             .background(active ? pal.accentSoft : (hovered && isEnabled ? pal.cardHover : pal.card), in: shape)
             .overlay(shape.stroke(active ? pal.accent.opacity(0.32) : (hovered && isEnabled ? pal.lineStrong : pal.line), lineWidth: 1))
             .opacity(isEnabled ? 1.0 : 0.38)
