@@ -859,7 +859,7 @@ struct SourcesManageSheet: View {
                 if let errText { Text(errText).font(.system(size: 12)).foregroundStyle(pal.danger).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
                 Group {
                     if editMode {
-                        MuzikoTextEditorCard(text: $jsonText, placeholder: tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"), pal: pal, fontSize: 12, minHeight: 120, noWrap: true, disabled: !interactive)
+                        MuzikoTextEditorCard(text: $jsonText, placeholder: tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"), pal: pal, fontSize: 12, minHeight: 64, noWrap: true, disabled: !interactive)
                     } else if !isLoaded {
                         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
@@ -1110,7 +1110,7 @@ struct DataTransferSheet: View {
                 .foregroundStyle(pal.text2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            MuzikoTextEditorCard(text: $inputText, placeholder: tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"), pal: pal, minHeight: 120)
+            MuzikoTextEditorCard(text: $inputText, placeholder: tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"), pal: pal, minHeight: 64)
                 .onValueChange(of: inputText) { _ in textError = nil }
 
             if let textError, !textError.isEmpty {
@@ -1210,65 +1210,68 @@ struct MuzikoQRStageView: View {
         let hasImage = !(imageData?.isEmpty ?? true)
         let isLoading = refreshing || (!hasImage && !failed)
         let needPrompt = !isLoading && (failed || expired)
-        let imgSize = cardSize - 24
-        Group {
+        VStack(spacing: 10) {
             if showStage {
                 let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
-                ZStack {
-                    card.fill(Color.white)
-                        .frame(width: cardSize, height: cardSize)
-                        .overlay(card.stroke(pal.line, lineWidth: 1))
-                    if let data = imageData, !data.isEmpty {
-                        #if os(macOS)
-                        if let img = NSImage(data: data) {
-                            Image(nsImage: img).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: imgSize, height: imgSize)
-                                .opacity(refreshing ? 0.25 : (needPrompt ? 0.2 : 1))
+                GeometryReader { geo in
+                    let side = max(0, min(cardSize, geo.size.width, geo.size.height))
+                    let imgSize = max(0, side - min(24, side * 0.2))
+                    ZStack {
+                        card.fill(Color.white)
+                            .overlay(card.stroke(pal.line, lineWidth: 1))
+                        if let data = imageData, !data.isEmpty {
+                            #if os(macOS)
+                            if let img = NSImage(data: data) {
+                                Image(nsImage: img).interpolation(.none).resizable().scaledToFit()
+                                    .frame(width: imgSize, height: imgSize)
+                                    .opacity(refreshing ? 0.25 : (needPrompt ? 0.2 : 1))
+                            }
+                            #else
+                            if let img = UIImage(data: data) {
+                                Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
+                                    .frame(width: imgSize, height: imgSize)
+                                    .opacity(refreshing ? 0.25 : (needPrompt ? 0.2 : 1))
+                            }
+                            #endif
                         }
-                        #else
-                        if let img = UIImage(data: data) {
-                            Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: imgSize, height: imgSize)
-                                .opacity(refreshing ? 0.25 : (needPrompt ? 0.2 : 1))
-                        }
-                        #endif
-                    }
-                    if isLoading {
-                        ProgressView()
-                            .tint(Color(white: 0.25))
-                    } else if needPrompt {
-                        Label(tr("点击刷新", "Tap to refresh"), systemImage: "arrow.clockwise")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(Color.black.opacity(0.76), in: Capsule())
-                    } else {
-                        #if os(macOS)
-                        if hovered {
-                            Label(tr("点击刷新", "Click to refresh"), systemImage: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .medium))
+                        if isLoading {
+                            ProgressView()
+                                .tint(Color(white: 0.25))
+                        } else if needPrompt {
+                            Label(tr("点击刷新", "Tap to refresh"), systemImage: "arrow.clockwise")
+                                .font(.system(size: 13, weight: .semibold))
+                                .lineLimit(1).minimumScaleFactor(0.75)
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 11).padding(.vertical, 5)
-                                .background(Color.black.opacity(0.72), in: Capsule())
-                                .frame(maxHeight: .infinity, alignment: .bottom)
-                                .padding(.bottom, 12)
-                                .transition(.opacity)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .background(Color.black.opacity(0.76), in: Capsule())
+                        } else {
+                            #if os(macOS)
+                            if hovered {
+                                Label(tr("点击刷新", "Click to refresh"), systemImage: "arrow.clockwise")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 11).padding(.vertical, 5)
+                                    .background(Color.black.opacity(0.72), in: Capsule())
+                                    .frame(maxHeight: .infinity, alignment: .bottom)
+                                    .padding(.bottom, 12)
+                                    .transition(.opacity)
+                            }
+                            #endif
                         }
-                        #endif
                     }
+                    .frame(width: side, height: side)
+                    .clipShape(card)
+                    .contentShape(card)
+                    .onTapGesture { if !isLoading { onRefresh() } }
+                    #if os(macOS)
+                    .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovered = h } }
+                    .help(tr("点击刷新二维码", "Click to refresh QR"))
+                    #endif
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(width: cardSize, height: cardSize)
-                .clipShape(card)
-                .fixedSize()
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { if !isLoading { onRefresh() } }
-                #if os(macOS)
-                .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovered = h } }
-                .help(tr("点击刷新二维码", "Click to refresh QR"))
-                #endif
+                .frame(maxWidth: .infinity, maxHeight: cardSize)
             } else {
-                Spacer(minLength: 24)
+                Spacer(minLength: 16)
             }
 
             if failed {

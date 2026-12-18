@@ -628,11 +628,14 @@ public struct MuzikoSegmentBar: View {
         .transaction { $0.animation = nil }
 
         if let pad = scrollPadding {
-            ViewThatFits(in: .horizontal) {
-                track.padding(.horizontal, pad).frame(maxWidth: .infinity)
-                ScrollView(.horizontal, showsIndicators: true) { track.padding(.horizontal, pad) }
+            let h = isChip ? MuzikoBtnSize.sm.height : muzikoNavSide
+            GeometryReader { geo in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    track.padding(.horizontal, pad).frame(minWidth: geo.size.width)
+                }
+                .muzikoScrollBounceBasedOnSize()
             }
-            .frame(height: isChip ? MuzikoBtnSize.sm.height : muzikoNavSide)
+            .frame(height: h)
         } else if isChip {
             track.fixedSize(horizontal: true, vertical: false)
         } else {
@@ -1150,6 +1153,7 @@ struct MuzikoTabbedDialog<Content: View>: View {
                     MuzikoSegmentBar(items: tabs, pal: pal, style: .bar, scrollPadding: pad)
                         .disabled(tabsDisabled)
                         .padding(.bottom, 12)
+                        .zIndex(2)
                 }
             } else {
                 MuzikoModalHeader(pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) {
@@ -1166,6 +1170,7 @@ struct MuzikoTabbedDialog<Content: View>: View {
                 MuzikoSegmentBar(items: tabs, pal: pal, style: .bar, scrollPadding: scrollPadding)
                     .disabled(tabsDisabled)
                     .padding(.horizontal, scrollPadding == nil ? 22 : 0).padding(.top, 14).padding(.bottom, 12)
+                    .zIndex(2)
             }
             #endif
             content()
@@ -1173,6 +1178,7 @@ struct MuzikoTabbedDialog<Content: View>: View {
                 #if os(macOS)
                 .frame(height: tabHeight, alignment: .top)
                 #endif
+                .clipped()
         }
         #if os(macOS)
         .muzikoModalCard(pal: pal, state: state, fillHeight: false)
