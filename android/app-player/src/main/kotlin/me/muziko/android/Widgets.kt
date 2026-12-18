@@ -72,6 +72,24 @@ internal fun roundRect(color: Int, radius: Int) = GradientDrawable().apply {
     cornerRadius = radius.toFloat()
 }
 
+internal fun Context.segTrack(t: MuzikoTheme? = null, padDp: Int = 3) = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+    setPadding(dp(padDp), dp(padDp), dp(padDp), dp(padDp))
+    if (t != null) background = roundRect(t.line, dp(999))
+}
+
+internal fun Context.segTabButton(label: String, textSp: Float = 13.5f, padHDp: Int = 16, onClick: () -> Unit) = TextView(this).apply {
+    text = label; textSize = textSp; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER
+    setSingleLine(true); isFocusable = true; setPadding(dp(padHDp), 0, dp(padHDp), 0)
+    setOnClickListener { onClick() }
+}
+
+internal fun Context.styleSegTab(btn: TextView, active: Boolean, t: MuzikoTheme, locked: Boolean = false, chipStyle: Boolean = false) {
+    val fill = if (locked || !active) Color.TRANSPARENT else if (chipStyle) t.text else t.card
+    btn.background = focusableBg(fill, dp(999), t.accent)
+    btn.setTextColor(if (locked) t.text else if (active) (if (chipStyle) t.card else t.text) else t.text2)
+}
+
 internal fun Context.cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int) = GradientDrawable().apply {
     setColor(fillColor)
     cornerRadius = radius.toFloat()

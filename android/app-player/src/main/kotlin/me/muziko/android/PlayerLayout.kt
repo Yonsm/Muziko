@@ -477,7 +477,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
     emptyHintBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(dp(20), dp(44), dp(20), dp(44))
+        setPadding(dp(20), dp(24), dp(20), dp(24))
         visibility = View.GONE
         addView(emptyHintIcon, LinearLayout.LayoutParams(dp(34), dp(34)).apply { bottomMargin = dp(10) })
         addView(emptyHintTv)
@@ -901,10 +901,10 @@ internal fun PlayerActivity.syncDockLayout() {
     // 0.9.0 统一宽度预算：常驻 上一首/播放/下一首/队列（>430dp 常驻歌词）；按顺序溢出 收藏→循环→倍速→定时
     val lrcVis = if (screenW <= 430) View.GONE else View.VISIBLE
     if (miniLyricBtn.visibility != lrcVis) miniLyricBtn.visibility = lrcVis
-    val compactWide = screenW < 960
-    val tabDp = if (compactWide) 54 else 66
-    val visTabs = bottomNav.childCount.coerceAtLeast(1)
-    val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 43 else 63)) else (screenW - (if (screenW <= 430) 46 else 54))
+    val compactWide = screenW < 1120
+    val tabDp = if (compactWide) 52 else 66
+    val visTabs = (0 until bottomNav.childCount).count { bottomNav.getChildAt(it).visibility == View.VISIBLE }.coerceAtLeast(1)
+    val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 45 else 65)) else (screenW - (if (screenW <= 430) 46 else 54))
     var leftDp = playerW - 410
     val curTrack = playerService?.engine?.currentTrack
     val curCanFav = curTrack == null || curTrack.kind != "podcast" || curTrack.feedUrl.isNotEmpty()
@@ -915,6 +915,9 @@ internal fun PlayerActivity.syncDockLayout() {
         if (v.visibility != vis) v.visibility = vis
         leftDp = if (ok) leftDp - cost else -1
     }
+    val dockStyleKey = "${screenW}|${compactH}|${unified}|${hasMini}|${visTabs}|${th.id}"
+    if (dockMainRow.tag == dockStyleKey) return
+    dockMainRow.tag = dockStyleKey
     val plp = miniPlayBtn.layoutParams
     if (plp.width != miniPlayPx) {
         plp.width = miniPlayPx; plp.height = miniPlayPx; miniPlayBtn.layoutParams = plp
@@ -928,10 +931,9 @@ internal fun PlayerActivity.syncDockLayout() {
     miniBar.getChildAt(1)?.setPadding(dp(if (unified) 4 else 12), dp(2), dp(if (unified) 2 else 10), dp(if (unified) 0 else 4))
     dockMainRow.clipToOutline = unified
     miniBar.clipToOutline = !unified
-    val fixedTabW = if (unified && hasMini) dp(if (screenW < 960) 54 else 66) else 0
+    val fixedTabW = if (unified && hasMini) dp(tabDp) else 0
     if (unified) {
-        val compactWide = screenW < 960
-        val padX = dp(if (compactWide) 10 else 14)
+        val padX = dp(if (compactWide) 12 else 16)
         dockMainRow.background = cardBorderBg(dockCardBg, th.lineStrong, dp(22))
         dockMainRow.elevation = dp(8).toFloat()
         dockMainRow.setPadding(padX, dp(4), padX, dp(4))
@@ -943,7 +945,7 @@ internal fun PlayerActivity.syncDockLayout() {
         dockDivider.setBackgroundColor(th.lineStrong)
         dockDivider.visibility = if (hasMini) View.VISIBLE else View.GONE
         dockDivider.layoutParams = LinearLayout.LayoutParams(dp(1), dp(32)).apply {
-            val m = dp(if (compactWide) 8 else 14)
+            val m = dp(if (compactWide) 10 else 16)
             leftMargin = m; rightMargin = m
         }
         miniBar.background = null
@@ -1221,6 +1223,7 @@ private class CoverBoxView(ctx: Context, private val paint: android.graphics.Pai
 private class TrackRowHolder(
     val coverBox: CoverBoxView,
     val cover: ImageView,
+    val stateIv: ImageView,
     val spinScrim: FrameLayout,
     val titleTv: TextView,
     val subTv: TextView,
@@ -1245,8 +1248,14 @@ internal fun PlayerActivity.createTrackRowView(): LinearLayout {
     val coverBox = CoverBoxView(this, collStackPaint)
     val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true }
     coverBox.addView(cover, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
+    val stateIv = ImageView(this).apply {
+        scaleType = ImageView.ScaleType.CENTER
+        background = roundRect(0x6B000000, dp(10))
+        visibility = View.GONE
+    }
+    coverBox.addView(stateIv, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
     val spinScrim = FrameLayout(this).apply {
-        setBackgroundColor(0x70000000)
+        background = roundRect(0x70000000, dp(10))
         visibility = View.GONE
         addView(ProgressBar(this@createTrackRowView, null, android.R.attr.progressBarStyleSmall).apply {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
@@ -1266,7 +1275,7 @@ internal fun PlayerActivity.createTrackRowView(): LinearLayout {
     row.addView(tagTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
     val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER; alpha = 0.75f; contentDescription = tr("更多操作", "More") }
     row.addView(qIv, LinearLayout.LayoutParams(dp(36), dp(36)))
-    row.tag = TrackRowHolder(coverBox, cover, spinScrim, titleTv, subTv, vipTv, tagTv, qIv)
+    row.tag = TrackRowHolder(coverBox, cover, stateIv, spinScrim, titleTv, subTv, vipTv, tagTv, qIv)
     return row
 }
 
@@ -1301,7 +1310,12 @@ internal fun PlayerActivity.bindTrackRow(row: LinearLayout, item: TrackItem, pos
         else -> MuzikoIcons.Kind.LIBRARY
     }
     ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)) })
-    h.spinScrim.visibility = if (isFeed && feed!!.url.isNotEmpty() && loadingPodcastUrl == feed.url) View.VISIBLE else View.GONE
+    val isLoading = (isFeed && feed!!.url.isNotEmpty() && loadingPodcastUrl == feed.url) || (isPl && loadingPlaylistKey == item.key)
+    h.spinScrim.visibility = if (isLoading) View.VISIBLE else View.GONE
+    if (!isLoading && active) {
+        h.stateIv.visibility = View.VISIBLE
+        h.stateIv.setImageDrawable(MuzikoIcons.drawable(if (eng?.isPlaying == true || eng?.isBuffering == true) MuzikoIcons.Kind.PAUSE else MuzikoIcons.Kind.PLAY, 0xFFFFFFFF.toInt(), dp(16)))
+    } else h.stateIv.visibility = View.GONE
     h.coverBox.setOnClickListener(when {
         isFeed -> View.OnClickListener { enterPodcastChannel(feed!!, openQueue = false) }
         isPl -> View.OnClickListener { enterPlaylist(item, openQueue = false) }
@@ -1387,6 +1401,7 @@ internal fun PlayerActivity.addBarChip(
     active: Boolean,
     onClick: () -> Unit
 ): View {
+    scroll.setOnTouchListener(null)
     lateinit var v: View
     v = chipView(label, active, currentTheme, 14, 13f) {
         scrollHIntoView(scroll, v)
@@ -1398,5 +1413,24 @@ internal fun PlayerActivity.addBarChip(
     )
     if (active) scrollHIntoView(scroll, v)
     return v
+}
+
+internal fun PlayerActivity.addChipSkeletons(scroll: HorizontalScrollView, container: LinearLayout) {
+    scroll.scrollTo(0, 0)
+    scroll.setOnTouchListener { _, _ -> true }
+    val th = currentTheme
+    val sw = listOf(64, 82, 68, 76, 60)
+    var used = 0
+    val maxW = resources.displayMetrics.widthPixels
+    var i = 0
+    while (used < maxW) {
+        val w = dp(sw[i++ % 5])
+        container.addView(View(this).apply {
+            background = cardBorderBg(th.card, th.line, dp(14)).apply { alpha = 166 }
+            isClickable = false
+            isFocusable = false
+        }, LinearLayout.LayoutParams(w, dp(32)).apply { rightMargin = dp(8) })
+        used += w + dp(8)
+    }
 }
 

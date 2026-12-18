@@ -249,7 +249,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
                 toast(if (!autoUpdateOn) tr("已开启启动时自动检查更新", "Auto-check updates on launch enabled") else tr("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"))
                 showAboutDialog(animate = false)
             },
-            if (upd != null && !updateChecking) settingPill(displayUpdateVersion(upd.latestVersion), accent = true) { showUpdateDialog(upd) }
+            if (upd != null && !updateChecking) settingPill(upd.latestVersion, accent = true) { showUpdateDialog(upd) }
             else settingPill(tr("检查", "Check"), icon = MuzikoIcons.Kind.REFRESH, loading = updateChecking) { checkForUpdatesManual() }
         )
     })
@@ -263,7 +263,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
             val r = arr?.optJSONArray(i) ?: continue; val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
             if (k.isNotEmpty()) infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = infoCard.childCount == 0, mono = true, linkUrl = url.ifEmpty { null }))
         }
-        if (infoCard.childCount == 0) infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), displayUpdateVersion(BuildConfig.VERSION_NAME), th, first = true, mono = true))
+        if (infoCard.childCount == 0) infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), BuildConfig.VERSION_NAME, th, first = true, mono = true))
         card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     fun fetchAboutRows() = runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", MuzikoL10n.langCode)).optJSONArray("rows") }.getOrNull()
@@ -407,10 +407,8 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     render = { focusTag, focusFirst ->
         rowsWrap.visibility = if (editMode) View.GONE else View.VISIBLE
         et.visibility = if (editMode) View.VISIBLE else View.GONE
-        segSwitch.setTextColor(if (!editMode) th.text else th.text2)
-        segSwitch.background = focusableBg(if (!editMode) th.card else Color.TRANSPARENT, dp(999), th.accent)
-        segEdit.setTextColor(if (editMode) th.text else th.text2)
-        segEdit.background = focusableBg(if (editMode) th.card else Color.TRANSPARENT, dp(999), th.accent)
+        styleSegTab(segSwitch, !editMode, th)
+        styleSegTab(segEdit, editMode, th)
         syncActions()
         val c = cur
         if (c != null && !editMode) {
@@ -485,25 +483,18 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         }
     }
 
-    fun makeSrcSeg(label: String, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 13.5f; gravity = Gravity.CENTER; isFocusable = true
-        typeface = MUZIKO_MEDIUM_TYPEFACE; setPadding(dp(16), 0, dp(16), 0)
-        setOnClickListener { onClick() }
-    }
-    segSwitch = makeSrcSeg(tr("开关", "Switches")) {
-        val c = cur ?: return@makeSrcSeg
-        if (!editMode || busy || saving) return@makeSrcSeg
+    segSwitch = segTabButton(tr("开关", "Switches")) {
+        val c = cur ?: return@segTabButton
+        if (!editMode || busy || saving) return@segTabButton
         val raw = et.text.toString()
         if (raw == c.json) { editMode = false; render(null, false) }
         else runOp(raw = raw.ifBlank { "{}" }, exitEdit = true)
     }
-    segEdit = makeSrcSeg(tr("编辑", "Edit")) {
-        if (editMode || cur == null || busy || saving) return@makeSrcSeg
+    segEdit = segTabButton(tr("编辑", "Edit")) {
+        if (editMode || cur == null || busy || saving) return@segTabButton
         editMode = true; render(null, false)
     }
-    val modeSeg = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
+    val modeSeg = segTrack(th).apply {
         addView(segSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
         addView(segEdit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
     }
@@ -754,7 +745,6 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     var alive = true
     var gen = 0
     var sessionId = ""
-    var polling = false
     var qrLoading = false
     fun needsLogin(m: SourceMeta): Boolean {
         val v = vips.firstOrNull { it.platform == m.id }
@@ -768,14 +758,11 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     var mode = defaultMode(vipMetas.first { it.id == selectedPf })
 
     fun stopQr() {
-        gen++; sessionId = ""; polling = false; qrLoading = false
+        gen++; sessionId = ""; qrLoading = false
         pollHandler.removeCallbacksAndMessages(null)
     }
 
-    val segBar = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
-    }
+    val segBar = segTrack(th)
     val segScroll = android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false; isFocusable = false
         addView(segBar)
@@ -839,7 +826,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 addView(View(this@showVipDialog).apply { background = roundRect(dotCol, dp(3)) },
                     LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(6) })
                 addView(TextView(this@showVipDialog).apply {
-                    text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; setSingleLine(true)
+                    text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setSingleLine(true)
                     setTextColor(if (on) th.text else th.text2)
                 })
                 setOnClickListener {
@@ -889,28 +876,14 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { if (meta.supportsQr) rightMargin = dp(6) })
         }
         if (meta.supportsQr) {
-            val modeSeg = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = roundRect(th.line, dp(999))
-                setPadding(dp(2), dp(2), dp(2), dp(2))
-            }
+            val modeSeg = segTrack(th, padDp = 2)
             for ((mKey, mLbl) in listOf("qr" to tr("扫码", "Scan"), "manual" to tr("凭据", "Cookie"))) {
                 val active = (mode == mKey)
-                val segBtn = TextView(this).apply {
-                    text = mLbl; textSize = 12f
-                    typeface = if (active) Typeface.DEFAULT_BOLD else MUZIKO_MEDIUM_TYPEFACE
-                    setTextColor(if (active) th.card else th.text2)
-                    gravity = Gravity.CENTER
-                    setPadding(dp(10), 0, dp(10), 0)
-                    background = if (active) focusableBg(th.text, dp(999), th.accent) else focusableBg(Color.TRANSPARENT, dp(999), th.accent)
-                    isClickable = true; isFocusable = true
-                    setOnClickListener {
-                        if (mode != mKey) {
-                            mode = mKey
-                            renderAll()
-                        }
-                    }
+                val segBtn = segTabButton(mLbl, textSp = 12f, padHDp = 10) {
+                    if (mode != mKey) { mode = mKey; renderAll() }
+                }.apply {
+                    if (active) typeface = Typeface.DEFAULT_BOLD
+                    styleSegTab(this, active, th, chipStyle = true)
                 }
                 modeSeg.addView(segBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)))
             }
@@ -949,7 +922,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 if (qrLoading) return
                 pollHandler.removeCallbacksAndMessages(null)
                 val myGen = ++gen
-                sessionId = ""; polling = false; qrLoading = true
+                sessionId = ""; qrLoading = true
                 val isRefresh = qrIv.drawable != null
                 if (isRefresh) qrIv.alpha = 0.25f
                 qrStatusTv.setTextColor(th.text2); qrStatusTv.setTypeface(null, Typeface.NORMAL); qrStatusTv.background = null; qrStatusTv.setPadding(0, 0, 0, 0)
@@ -961,49 +934,30 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                         main.post {
                             qrLoading = false
                             if (!alive || gen != myGen || !isUiAlive()) return@post
-                            sessionId = res.id
+                            val sid = res.id
+                            sessionId = sid
                             if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
                             if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
                             qrStatusTv.text = tr("使用 $pfName App 扫码并确认登录", "Scan with the $pfName app and confirm")
-                            val task = object : Runnable {
-                                override fun run() {
-                                    if (!alive || gen != myGen || sessionId.isEmpty() || !isUiAlive()) return
-                                    if (!polling) {
-                                        polling = true
-                                        val sid = sessionId
-                                        runIo {
-                                            try {
-                                                val pr = client.pollVipQr(meta.id, sid)
-                                                main.post {
-                                                    polling = false
-                                                    if (!alive || gen != myGen || sessionId != sid) return@post
-                                                    when (pr.status) {
-                                                        "scanned" -> qrStatusTv.text = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
-                                                        "expired" -> { sessionId = ""; qrIv.alpha = 0.2f; qrStatusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh") }
-                                                        "failed" -> {
-                                                            sessionId = ""; qrIv.alpha = 0.2f
-                                                            qrStatusTv.setTextColor(th.danger); qrStatusTv.setTypeface(null, Typeface.BOLD)
-                                                            qrStatusTv.background = roundRect(alphaColor(th.danger, 0.12f), dp(10)); qrStatusTv.setPadding(dp(12), dp(8), dp(12), dp(8))
-                                                            qrStatusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换为凭据或网页登录", "QR login blocked — try Cookie or Web") }
-                                                        }
-                                                        "ok" -> {
-                                                            sessionId = ""
-                                                            applyVips(pr.vips ?: vips, refreshOnline = true)
-                                                            toast(tr("已登录：$pfName", "Signed in: $pfName"))
-                                                            mode = "manual"
-                                                            renderAll()
-                                                        }
-                                                    }
-                                                }
-                                            } catch (_: Throwable) {
-                                                main.post { polling = false }
-                                            }
-                                        }
+                            scheduleQrPoll(pollHandler, 2000L, { alive && gen == myGen && sessionId == sid && sid.isNotEmpty() }, { client.pollVipQr(meta.id, sid) }) { pr ->
+                                when (pr.status) {
+                                    "scanned" -> qrStatusTv.text = tr("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device")
+                                    "expired" -> { sessionId = ""; qrIv.alpha = 0.2f; qrStatusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh") }
+                                    "failed" -> {
+                                        sessionId = ""; qrIv.alpha = 0.2f
+                                        qrStatusTv.setTextColor(th.danger); qrStatusTv.setTypeface(null, Typeface.BOLD)
+                                        qrStatusTv.background = roundRect(alphaColor(th.danger, 0.12f), dp(10)); qrStatusTv.setPadding(dp(12), dp(8), dp(12), dp(8))
+                                        qrStatusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换为凭据或网页登录", "QR login blocked — try Cookie or Web") }
                                     }
-                                    if (alive && gen == myGen && sessionId.isNotEmpty()) pollHandler.postDelayed(this, 2000L)
+                                    "ok" -> {
+                                        sessionId = ""
+                                        applyVips(pr.vips ?: vips, refreshOnline = true)
+                                        toast(tr("已登录：$pfName", "Signed in: $pfName"))
+                                        mode = "manual"
+                                        renderAll()
+                                    }
                                 }
                             }
-                            pollHandler.postDelayed(task, 2000L)
                         }
                     } catch (e: Throwable) {
                         main.post {
@@ -1460,6 +1414,33 @@ internal fun PlayerActivity.dialogActionPill(label: String, fg: Int, bg: android
 }
 
 
+private fun <T> PlayerActivity.scheduleQrPoll(
+    handler: Handler,
+    intervalMs: Long,
+    isActive: () -> Boolean,
+    poll: () -> T,
+    onResult: (T) -> Unit
+) {
+    var inFlight = false
+    val task = object : Runnable {
+        override fun run() {
+            if (!isActive() || !isUiAlive()) return
+            if (!inFlight) {
+                inFlight = true
+                runIo {
+                    val res = runCatching { poll() }.getOrNull()
+                    main.post {
+                        inFlight = false
+                        if (res != null && isActive()) onResult(res)
+                    }
+                }
+            }
+            if (isActive()) handler.postDelayed(this, intervalMs)
+        }
+    }
+    handler.postDelayed(task, intervalMs)
+}
+
 private fun PlayerActivity.makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): Pair<FrameLayout, ImageView> {
     val qrIv = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0f }
     val qrBox = FrameLayout(this).apply {
@@ -1510,14 +1491,12 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     var tab = defaultTab
     var gen = 0
     var sessionId = ""
-    var polling = false
     var localUrl = ""
     var dlgRef: MuzikoCardDialog? = null
 
     fun stopSession() {
         gen++
         pollHandler.removeCallbacksAndMessages(null)
-        polling = false
         sessionId = ""
     }
 
@@ -1533,23 +1512,14 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
 
     fun syncTab(next: String) {
         tab = next
-        for ((k, tv) in segBtns) {
-            val on = k == tab
-            tv.setTextColor(if (on) th.text else th.text2)
-            tv.background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
-        }
+        for ((k, tv) in segBtns) styleSegTab(tv, k == tab, th)
         qrPanel.visibility = if (tab == "qr") View.VISIBLE else View.GONE
         textPanel.visibility = if (tab == "text") View.VISIBLE else View.GONE
         if (tab == "qr") startQrRef?.invoke() else stopSession()
     }
-    val seg = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
+    val seg = segTrack(th).apply {
         for ((k, lbl) in listOf("qr" to tr("扫码", "Scan"), "text" to tr("天书", "Tianshu"))) {
-            val tv = TextView(this@showTransferDialog).apply {
-                text = lbl; textSize = 13.5f; gravity = Gravity.CENTER; isFocusable = true; typeface = MUZIKO_MEDIUM_TYPEFACE
-                setPadding(dp(16), 0, dp(16), 0); setOnClickListener { if (tab != k) syncTab(k) }
-            }
+            val tv = segTabButton(lbl) { if (tab != k) syncTab(k) }
             segBtns.add(k to tv)
             addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
         }
@@ -1583,39 +1553,22 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
                 val bmp = if (res.qrBytes.isNotEmpty()) android.graphics.BitmapFactory.decodeByteArray(res.qrBytes, 0, res.qrBytes.size) else null
                 main.post {
                     if (!alive || gen != myGen || !isUiAlive()) return@post
-                    sessionId = res.id; localUrl = res.localUrl
+                    val sid = res.id
+                    sessionId = sid; localUrl = res.localUrl
                     qrStage.visibility = if (res.hasLan && bmp != null) View.VISIBLE else View.GONE
                     if (bmp != null) { qrIv.setImageBitmap(bmp); qrIv.alpha = 1f }
                     openBtn.visibility = if (localUrl.isNotEmpty()) View.VISIBLE else View.GONE
                     if (isRefresh) toast(tr("二维码已刷新", "QR refreshed"))
                     statusTv.text = if (res.hasLan) tr("扫码迁移「$kindLabel」", "Scan to transfer $kindLabel") else tr("未检测到局域网，可点击下方打开迁移页", "No LAN detected — open transfer page below")
-                    val task = object : Runnable {
-                        override fun run() {
-                            if (!alive || gen != myGen || sessionId.isEmpty() || !isUiAlive()) return
-                            if (!polling) {
-                                polling = true
-                                val sid = sessionId
-                                runIo {
-                                    try {
-                                        val pr = client.transferPoll(sid)
-                                        main.post {
-                                            polling = false
-                                            if (!alive || gen != myGen || sessionId != sid) return@post
-                                            if (pr.received) {
-                                                statusTv.text = tr("已接收数据，可继续传输或关闭窗口", "Data received — continue transferring or close")
-                                                applyTransferImported(pr.kind.ifEmpty { kind }, pr.health, pr.vips)
-                                            } else if (pr.status == "expired") {
-                                                stopSession()
-                                                statusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
-                                            }
-                                        }
-                                    } catch (_: Throwable) { main.post { polling = false } }
-                                }
-                            }
-                            if (alive && gen == myGen && sessionId.isNotEmpty()) pollHandler.postDelayed(this, 1500L)
+                    scheduleQrPoll(pollHandler, 1500L, { alive && gen == myGen && sessionId == sid && sid.isNotEmpty() }, { client.transferPoll(sid) }) { pr ->
+                        if (pr.received) {
+                            statusTv.text = tr("已接收数据，可继续传输或关闭窗口", "Data received — continue transferring or close")
+                            applyTransferImported(pr.kind.ifEmpty { kind }, pr.health, pr.vips)
+                        } else if (pr.status == "expired") {
+                            stopSession()
+                            statusTv.text = tr("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh")
                         }
                     }
-                    pollHandler.postDelayed(task, 1500L)
                 }
             } catch (e: Throwable) {
                 main.post { if (alive && gen == myGen) { statusTv.setTextColor(th.danger); statusTv.text = e.message ?: tr("启动迁移失败", "Failed to start transfer") } }
