@@ -343,8 +343,12 @@
   if ($('sheetTabCover')) $('sheetTabCover').onclick = () => openSheet('cover');
   if ($('sheetTabLyric')) $('sheetTabLyric').onclick = () => openSheet('lyric');
   $('sheetTabQueue').onclick = () => {
-    const q = $('sheetBackdrop').classList.contains('open') && state.sheetMode === 'queue' && document.querySelector('.queue-box');
-    if (q && q.scrollTop > 4) q.scrollTo({ top: 0, behavior: 'smooth' }); else openSheet('queue');
+    if ($('sheetBackdrop').classList.contains('open') && state.sheetMode === 'queue') {
+      const q = document.querySelector('.queue-box');
+      if (q && q.scrollTop > 4) q.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    openSheet('queue');
   };
   document.querySelector('.np-cover').onclick = () => {
     const cols = sheetCols();
