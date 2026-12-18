@@ -1170,6 +1170,7 @@ struct MainShellView: View {
                         .zIndex(1)
                     }
                 }
+                .frame(width: winW, height: winH)
                 .animation(npTransitionAnimation, value: showNowPlaying)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
@@ -1177,9 +1178,9 @@ struct MainShellView: View {
                             scrollProxy.scrollTo("__top__", anchor: .top)
                         }
                     }
-                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, m.hPad)
                     .padding(.bottom, dockBottomInset)
+                    .frame(width: winW)
                     .animation(.snappy(duration: 0.22), value: isUnifiedDock)
                     .animation(.snappy(duration: 0.2), value: winW < Self.dockCompactWideBreak)
                 }
