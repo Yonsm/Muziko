@@ -383,7 +383,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                          bool is_queue_mode,
                          bool show_badge,
                          const std::map<std::string, ProgressEntry>* progress,
-                         bool is_playing) {
+                         bool is_playing,
+                         const std::string& active_coll_key) {
   if (!dc || !dwrite) return;
   float view_w = bounds_.right - bounds_.left;
   float view_h = bounds_.bottom - bounds_.top;
@@ -534,7 +535,10 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     float cell_l = inner_l + static_cast<float>(col) * (cell_w + kGap);
     float cell_r = cell_l + cell_w;
     D2D1_RECT_F row_rc = D2D1::RectF(cell_l, y0 + 2.0f, cell_r, y0 + rh - 2.0f);
-    bool is_active = !active_key.empty() && t.canonical_key() == active_key;
+    bool is_coll = (t.kind == "podcast_feed" || t.kind == "playlist");
+    std::string coll_key = (t.kind == "podcast_feed") ? t.url : (t.kind == "playlist" ? (t.source + ":" + t.rid) : std::string());
+    bool is_active = is_coll ? (!active_coll_key.empty() && coll_key == active_coll_key)
+                             : (!active_key.empty() && t.canonical_key() == active_key);
     bool is_hover = (i == hover_idx_);
     bool is_dragged = is_queue_mode && (i == drag_from_idx_);
 
@@ -552,7 +556,6 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
 
     // 封面占位或位图（合集行顶部叠层卡边：不透明预混色 + 行底色镂空缝隙，零重叠色阶）
-    bool is_coll = (t.kind == "podcast_feed" || t.kind == "playlist");
     float cov_off = 8.0f;
     float cov_y = y0 + (rh - cov_sz) * 0.5f;
     D2D1_RECT_F cover_rc = D2D1::RectF(row_rc.left + cov_off, cov_y,
@@ -594,7 +597,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     } else {
       draw_cover_placeholder(dc, brush, icons_, cover_rc, cov_r, t.kind, theme);
     }
-    bool is_loading_coll = is_coll && !loading_feed_url_.empty() && t.url == loading_feed_url_;
+    bool is_loading_coll = is_coll && !loading_feed_url_.empty() && coll_key == loading_feed_url_;
     if (is_loading_coll) {
       brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.44f));
       dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, cov_r, cov_r), brush);
