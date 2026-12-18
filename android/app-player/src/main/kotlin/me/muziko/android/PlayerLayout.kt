@@ -152,17 +152,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
         ellipsize = TextUtils.TruncateAt.END
     }
     brandBox.addView(headerTitleTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    headerSubTv = TextView(this).apply {
-        text = tr("独乐乐 · 不如众乐乐", "One World · One Rhythm")
-        textSize = 12f
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
     val headerLeftWrap = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         addView(brandBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(headerSubTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(10) })
     }
     headerBar.addView(headerLeftWrap, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
 
@@ -772,7 +765,6 @@ internal fun PlayerActivity.applyTheme() {
     brandBox.background = focusableBg(Color.TRANSPARENT, dp(15), th.accent)
     logoBadge.background = cardBorderBg(th.card, th.line, dp(11))
     headerTitleTv.setTextColor(th.text)
-    headerSubTv.setTextColor(th.text3)
     updateHeaderBrand()
 
     searchBarBox.setBackgroundColor(Color.TRANSPARENT)
@@ -839,15 +831,11 @@ internal fun PlayerActivity.alphaColor(color: Int, alpha: Float): Int =
     Color.argb((alpha * 255).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
 
-private fun PlayerActivity.shouldShowHeaderSub(): Boolean =
-    resources.configuration.screenHeightDp !in 1..480 && resources.configuration.screenWidthDp >= 720
-
 internal fun PlayerActivity.updateHeaderBrand() {
     val th = currentTheme
     logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(26)))
     brandUpdateDot?.apply { background = roundRect(th.accent, dp(4)); visibility = if (hasVisibleUpdateBadge()) View.VISIBLE else View.GONE }
     headerTitleTv.text = tr("众乐乐", "Muziko")
-    headerSubTv.visibility = if (shouldShowHeaderSub()) View.VISIBLE else View.GONE
     brandBox.setOnClickListener { showAboutDialog() }
 }
 

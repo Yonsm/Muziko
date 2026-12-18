@@ -247,18 +247,6 @@
     white-space: nowrap;
     flex-shrink: 0;
   }
-  .brand-sub {
-    font-size: 13.5px;
-    color: var(--text-3);
-    margin-left: 2px;
-    letter-spacing: 0.2px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* 底部为两行 Bar 的窄屏不显示品牌口号 */
-  @media (max-width: 799.98px) { .brand-sub { display: none; } }
   .header-right {
     margin-left: auto;
     display: flex;

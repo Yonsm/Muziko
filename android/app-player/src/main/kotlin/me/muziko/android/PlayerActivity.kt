@@ -223,7 +223,6 @@ class PlayerActivity : Activity() {
     internal lateinit var brandBox: LinearLayout
     internal lateinit var logoBadge: ImageView
     internal lateinit var headerTitleTv: TextView
-    internal lateinit var headerSubTv: TextView
     internal lateinit var headerActionsBox: LinearLayout
 
     internal lateinit var searchBarBox: LinearLayout

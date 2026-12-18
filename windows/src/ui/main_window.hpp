@@ -259,7 +259,6 @@ class MainWindow {
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_title_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_sub_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_tag_fmt_;
-  Microsoft::WRL::ComPtr<IDWriteTextFormat> sub_brand_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> menu_fmt_;
   uint32_t paint_res_gen_ = 0;
   ImageCache img_cache_;

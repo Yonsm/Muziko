@@ -957,7 +957,6 @@ void MainWindow::on_destroy() {
   np_title_fmt_.Reset();
   np_sub_fmt_.Reset();
   np_tag_fmt_.Reset();
-  sub_brand_fmt_.Reset();
   menu_fmt_.Reset();
   if (search_edit_font_) { DeleteObject(search_edit_font_); search_edit_font_ = nullptr; }
   if (search_edit_brush_) { DeleteObject(search_edit_brush_); search_edit_brush_ = nullptr; }

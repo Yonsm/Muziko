@@ -15,7 +15,6 @@ namespace Muziko {
         private Gtk.Overlay header_overlay;
         private Gtk.Box header_seg_slot;
         private Gtk.Label lbl_brand_title;
-        private Gtk.Label lbl_slogan;
         private Gtk.Box? update_dot_brand = null; private uint silent_update_timer_id = 0;
         private UpdateInfo? available_update = null; private AboutDialog? active_about_dialog = null;
 
@@ -241,10 +240,6 @@ namespace Muziko {
             lbl_brand_title = new Gtk.Label (tr ("众乐乐", "Muziko"));
             lbl_brand_title.add_css_class ("mz-brand-title");
 
-            lbl_slogan = new Gtk.Label (tr ("独乐乐 · 不如众乐乐", "One World · One Rhythm"));
-            lbl_slogan.add_css_class ("mz-brand-sub");
-            lbl_slogan.ellipsize = Pango.EllipsizeMode.END;
-
             update_dot_brand = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.END, valign = Gtk.Align.START, can_target = false, visible = false };
             update_dot_brand.add_css_class ("mz-update-dot");
             var mark_ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = mark_wrap };
@@ -254,8 +249,6 @@ namespace Muziko {
             brand_btn.child = brand_box;
             brand_btn.clicked.connect (open_about_dialog);
             header.append (brand_btn);
-
-            header.append (lbl_slogan);
 
             var spacer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
             spacer.hexpand = true;
@@ -535,7 +528,6 @@ namespace Muziko {
         private void sync_np_embed () {
             bool open = now_playing_sheet.is_open ();
             lbl_brand_title.visible = !open || last_layout_width >= 580;
-            lbl_slogan.visible = !open && last_layout_width >= 800;
             dock.set_overlay_mode (open, now_playing_sheet.active_pane, now_playing_sheet.layout_cols);
             dl_bar.margin_top = open ? 54 : 10;
             var seg = now_playing_sheet.segment_widget ();
