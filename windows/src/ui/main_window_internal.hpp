@@ -103,10 +103,10 @@ inline TrackItem feed_to_row(const PodcastFeed& f) {
 }
 
 inline const wchar_t* sort_label_w(const std::string& s) {
-  if (s == "title") return tr(L"标题升序", L"Title ↑");
-  if (s == "title_desc") return tr(L"标题降序", L"Title ↓");
-  if (s == "artist") return tr(L"歌手升序", L"Artist ↑");
-  if (s == "artist_desc") return tr(L"歌手降序", L"Artist ↓");
+  if (s == "title") return tr(L"标题升序", L"Title↑");
+  if (s == "title_desc") return tr(L"标题降序", L"Title↓");
+  if (s == "artist") return tr(L"歌手升序", L"Artist↑");
+  if (s == "artist_desc") return tr(L"歌手降序", L"Artist↓");
   return tr(L"默认排序", L"Default");
 }
 
