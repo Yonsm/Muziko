@@ -642,9 +642,9 @@ void MainWindow::on_paint() {
         const auto& item = sb.items[static_cast<size_t>(i)];
         bool hov = (i == source_bar_hover_idx_);
         float item_r = sb.is_standalone_drop ? 12.0f : 10.0f;
-        if (item.active) fill_rr(dc, brush, item.rc, item_r, theme_.accent_soft);
+        if (item.active) fill_rr(dc, brush, item.rc, item_r, theme_.text_primary);
         else if (hov) fill_rr(dc, brush, item.rc, item_r, theme_.surface_hover);
-        D2D1_COLOR_F fg = item.active ? theme_.accent : (hov ? theme_.text_primary : theme_.text_secondary);
+        D2D1_COLOR_F fg = item.active ? theme_.card : (hov ? theme_.text_primary : theme_.text_secondary);
         float text_r = item.has_dropdown ? (item.rc.right - 20.0f) : item.rc.right;
         draw_txt(dc, brush, btn_fmt, {item.rc.left + (item.has_dropdown ? 8.0f : 0.0f), item.rc.top, text_r, item.rc.bottom}, item.label, fg);
         if (item.has_dropdown) {
