@@ -1044,15 +1044,15 @@ void MainWindow::layout() {
       list_.set_bounds(qrc);
       list_.set_bottom_inset(8.0f);
     } else {
-      list_.set_bounds(D2D1::RectF(14.0f, kTopBarH + 4.0f, w - 14.0f, h));
-      list_.set_bottom_inset(dock_h + 36.0f);
+      list_.set_bounds(D2D1::RectF(14.0f, kTopBarH + 4.0f, w - 14.0f, dock_top - 10.0f));
+      list_.set_bottom_inset(8.0f);
     }
   } else {
     if (overlay_ != OverlayMode::None && list_.queue_mode()) {
       list_.set_queue_mode(false);
     }
-    list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, h));
-    list_.set_bottom_inset(dock_h + 36.0f);
+    list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, dock_top - 10.0f));
+    list_.set_bottom_inset(8.0f);
   }
   sync_search_edit_layout();
 }
