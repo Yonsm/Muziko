@@ -92,8 +92,6 @@ class PlayerActivity : Activity() {
     internal var vipDialog: MuzikoCardDialog? = null
     internal var vipCleanup: (() -> Unit)? = null
     internal var vipRefreshUi: (() -> Unit)? = null
-    internal var vipSubDialog: MuzikoCardDialog? = null
-    internal var vipSubCleanup: (() -> Unit)? = null
 
     internal var latestUpdateInfo: UpdateInfo? = null
     internal var updateChecking = false
@@ -868,10 +866,8 @@ class PlayerActivity : Activity() {
         activeDropdown?.dismiss()
         updateDialog?.dismissImmediate()
         aboutDialog?.dismissImmediate()
-        vipSubCleanup?.invoke(); vipSubCleanup = null
         vipCleanup?.invoke(); vipCleanup = null
         vipRefreshUi = null
-        vipSubDialog?.dismissImmediate()
         vipDialog?.dismissImmediate()
         nowPlayingDialog?.dismissImmediate()
         super.onDestroy()
@@ -1346,7 +1342,6 @@ class PlayerActivity : Activity() {
         if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false }
         dismissToastPopup()
         val anchor: View? = listOfNotNull(
-            vipSubDialog?.takeIf { it.isShowing }?.window?.decorView,
             vipDialog?.takeIf { it.isShowing }?.window?.decorView,
             updateDialog?.takeIf { it.isShowing }?.window?.decorView,
             aboutDialog?.takeIf { it.isShowing }?.window?.decorView,

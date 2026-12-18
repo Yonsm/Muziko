@@ -84,40 +84,9 @@ internal fun Context.segTabButton(label: String, textSp: Float = 13.5f, padHDp: 
     setOnClickListener { onClick() }
 }
 
-private const val TAG_SEG_BG = 0x7f0e0011
-
-private class SegTabBg(
-    val normal: GradientDrawable,
-    val focused: GradientDrawable,
-    val hovered: GradientDrawable,
-    val bg: Drawable,
-    val strokeColor: Int
-)
-
 internal fun Context.styleSegTab(btn: TextView, active: Boolean, t: MuzikoTheme, locked: Boolean = false, chipStyle: Boolean = false) {
     val fill = if (locked || !active) Color.TRANSPARENT else if (chipStyle) t.text else t.card
-    val holder = (btn.getTag(TAG_SEG_BG) as? SegTabBg)?.takeIf { it.strokeColor == t.accent && btn.background === it.bg }
-    if (holder != null) {
-        holder.normal.setColor(fill)
-        holder.focused.setColor(focusFillColor(fill, t.accent))
-        holder.hovered.setColor(hoverTintColor(fill, false))
-        btn.invalidateDrawable(holder.bg)
-    } else {
-        val r = dp(999)
-        val normal = roundRect(fill, r)
-        val focused = GradientDrawable().apply {
-            setColor(focusFillColor(fill, t.accent)); cornerRadius = r.toFloat(); setStroke(dp(if (isTelevision()) 3 else 2), t.accent)
-        }
-        val hovered = roundRect(hoverTintColor(fill, false), r)
-        val base = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), focused)
-            addState(intArrayOf(android.R.attr.state_hovered), hovered)
-            addState(intArrayOf(), normal)
-        }
-        val bg = wrapRipple(base, r)
-        btn.setTag(TAG_SEG_BG, SegTabBg(normal, focused, hovered, bg, t.accent))
-        btn.background = bg
-    }
+    btn.background = focusableBg(fill, dp(999), t.accent, ripple = false)
     btn.setTextColor(if (locked) t.text else if (active) (if (chipStyle) t.card else t.text) else t.text2)
 }
 
@@ -137,7 +106,7 @@ private fun hoverTintColor(baseColor: Int, light: Boolean): Int {
     return Color.argb(Color.alpha(baseColor), r, g, b)
 }
 
-internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, lightRipple: Boolean = false): Drawable {
+internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, lightRipple: Boolean = false, ripple: Boolean = true): Drawable {
     val focused = GradientDrawable().apply {
         setColor(focusFillColor(color, strokeColor))
         cornerRadius = radius.toFloat()
@@ -149,7 +118,7 @@ internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, ligh
         addState(intArrayOf(android.R.attr.state_hovered), hovered)
         addState(intArrayOf(), roundRect(color, radius))
     }
-    return wrapRipple(base, radius, lightRipple)
+    return if (ripple) wrapRipple(base, radius, lightRipple) else base
 }
 
 internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius: Int, focusStroke: Int): Drawable {

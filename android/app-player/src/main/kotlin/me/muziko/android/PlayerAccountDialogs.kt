@@ -617,35 +617,6 @@ private fun PlayerActivity.isPhoneSheet(): Boolean = !isTv
 private fun PlayerActivity.sheetCardBg(th: MuzikoTheme): android.graphics.drawable.Drawable =
     if (isPhoneSheet()) android.graphics.drawable.ColorDrawable(th.card) else cardBorderBg(th.card, th.line, dp(22))
 
-private fun PlayerActivity.showVipSubDialog(
-    content: View,
-    maxWidthDp: Int = 500,
-    widthRatio: Float = 0.92f,
-    autoFocusEmptyInput: Boolean = true,
-    onCleanup: (() -> Unit)? = null
-): MuzikoCardDialog {
-    val th = currentTheme
-    vipSubCleanup?.invoke()
-    vipSubCleanup = onCleanup
-    if (!isPhoneSheet()) {
-        val maxH = modalMaxHeightPx()
-        content.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), maxH))
-    }
-    val existing = vipSubDialog?.takeIf { it.isShowing }
-    if (existing != null) {
-        existing.replaceContent(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, autoFocusEmptyInput = autoFocusEmptyInput, sheetBgColor = th.card)
-        return existing
-    }
-    var dlgRef: MuzikoCardDialog? = null
-    val dlg = showCardDialog(content, maxWidthDp, widthRatio, canceledOnTouchOutside = false, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = autoFocusEmptyInput) {
-        vipSubCleanup?.invoke(); vipSubCleanup = null
-        if (vipSubDialog === dlgRef) vipSubDialog = null
-    }
-    dlgRef = dlg
-    vipSubDialog = dlg
-    return dlg
-}
-
 private fun PlayerActivity.vipDotColor(vip: VIPStatus?, th: MuzikoTheme): Int = when {
     vip?.loggedIn != true -> alphaColor(th.text3, 0.4f)
     vip.tokenState == "valid" -> Color.parseColor(if (th.isDark) "#4ADE80" else "#15803D")
@@ -675,25 +646,28 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     if (vipMetas.isEmpty()) return
     vipCleanup?.invoke(); vipCleanup = null; vipRefreshUi = null
     val th = currentTheme
+    val phoneSheet = isPhoneSheet()
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = sheetCardBg(th)
-        setPadding(dp(20), dp(16), dp(20), dp(16))
+        clipToOutline = !phoneSheet
+        setPadding(0, dp(16), 0, 0)
     }
-    val phoneSheet = isPhoneSheet()
     if (!phoneSheet) {
         card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), modalMaxHeightPx()))
     }
 
-    card.addView(dialogHeader(tr("平台账号", "Accounts"), th, bottomPadDp = 10) { vipDialog?.dismiss() })
+    card.addView(dialogHeader(tr("平台账号", "Accounts"), th, bottomPadDp = 10) { vipDialog?.dismiss() }.apply {
+        setPadding(dp(20), 0, dp(20), dp(10))
+    })
 
     // 只读模式：纯状态列表回退
     if (features.readOnly) {
         card.addView(TextView(this).apply {
             text = tr("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account cookies are managed by the primary user; view status here")
-            textSize = 12.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(10))
+            textSize = 12.5f; setTextColor(th.text2); setPadding(dp(20), 0, dp(20), dp(10))
         })
-        val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), dp(16)) }
         fun renderReadOnlyRows() {
             rowsBox.removeAllViews()
             val vipMap = vips.associateBy { it.platform }
@@ -740,12 +714,13 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         return
     }
 
-    // 单层平铺模式：平台分段条 + 固定 46dp 状态操作条 + 等高扫码/凭据主体
+    // 单层平铺模式：平台分段条 + 固定 46dp 状态操作条 + 等高扫码/网页/凭据主体
     val pollHandler = Handler(Looper.getMainLooper())
     var alive = true
     var gen = 0
     var sessionId = ""
     var qrLoading = false
+    var webCleanup: (() -> Unit)? = null
     fun needsLogin(m: SourceMeta): Boolean {
         val v = vips.firstOrNull { it.platform == m.id }
         return v == null || !v.loggedIn || v.tokenState == "invalid"
@@ -761,10 +736,14 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         gen++; sessionId = ""; qrLoading = false
         pollHandler.removeCallbacksAndMessages(null)
     }
+    fun stopWeb() {
+        webCleanup?.invoke(); webCleanup = null
+    }
 
     val segBar = segTrack(th)
     val segScroll = android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false; isFocusable = false
+        clipToPadding = false; setPadding(dp(20), 0, dp(20), 0)
         addView(segBar)
     }
     card.addView(segScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
@@ -782,7 +761,9 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         addView(statusSummaryTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
         addView(statusActions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
-    card.addView(statusBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(12) })
+    card.addView(statusBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
+        leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(12)
+    })
 
     val bodyFrame = FrameLayout(this)
     card.addView(bodyFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -809,6 +790,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         val meta = vipMetas.firstOrNull { it.id == selectedPf } ?: vipMetas.first()
         selectedPf = meta.id
         if (mode == "qr" && !meta.supportsQr) mode = "manual"
+        if (mode == "web" && !meta.supportsWebLogin) mode = "manual"
         val vip = vipMap[selectedPf]
         val logged = vip?.loggedIn == true
         val pfName = vip?.name ?: meta.name.ifEmpty { TrackItem.providerName(selectedPf) }
@@ -872,7 +854,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         }
         val segItems = buildList {
             if (meta.supportsQr) add("qr" to tr("扫码", "Scan"))
-            if (meta.supportsWebLogin) add("web" to tr("网页", "Web"))
+            if (meta.supportsWebLogin) add("web" to tr("登录", "Web"))
             if (meta.supportsQr || meta.supportsWebLogin) add("manual" to tr("凭据", "Cookie"))
         }
         if (segItems.isNotEmpty()) {
@@ -880,7 +862,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             for ((mKey, mLbl) in segItems) {
                 val active = (mode == mKey)
                 val segBtn = segTabButton(mLbl, textSp = 12f, padHDp = 10) {
-                    if (mKey == "web") showWebLoginDialog(meta, pfName) else if (mode != mKey) { mode = mKey; renderAll() }
+                    if (mode != mKey) { mode = mKey; renderAll() }
                 }.apply {
                     if (active) typeface = Typeface.DEFAULT_BOLD
                     styleSegTab(this, active, th, chipStyle = true)
@@ -893,6 +875,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
 
     renderAll = {
         stopQr()
+        stopWeb()
         hideIme()
         activeInput = null
         syncHeaderAndStatus()
@@ -902,10 +885,14 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         val logged = vip?.loggedIn == true
         val pfName = vip?.name ?: meta.name.ifEmpty { TrackItem.providerName(selectedPf) }
 
-        // 主体：扫码 vs 凭据
+        // 主体：扫码 / 网页 / 凭据（同页切换，对齐 iOS）
         bodyFrame.removeAllViews()
-        if (mode == "qr") {
-            val qrPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        when (mode) {
+            "qr" -> {
+                val qrPane = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    setPadding(dp(20), 0, dp(20), dp(16))
+                }
 
             var startQrRef: (() -> Unit)? = null
             val (qrStage, qrIv, qrSpin) = makeQrStage(th) { if (!qrLoading) startQrRef?.invoke() }
@@ -949,7 +936,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                                         sessionId = ""; qrIv.alpha = 0.2f
                                         qrStatusTv.setTextColor(th.danger); qrStatusTv.setTypeface(null, Typeface.BOLD)
                                         qrStatusTv.background = roundRect(alphaColor(th.danger, 0.12f), dp(10)); qrStatusTv.setPadding(dp(12), dp(8), dp(12), dp(8))
-                                        qrStatusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换为凭据或网页登录", "QR login blocked — try Cookie or Web") }
+                                        qrStatusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换上方其他登录方式", "QR login blocked — try another sign-in method") }
                                     }
                                     "ok" -> {
                                         sessionId = ""
@@ -974,8 +961,21 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             }
             startQrRef = ::startQr
             startQr()
-        } else {
-            val manualPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            }
+            "web" -> {
+                webCleanup = mountWebLoginPane(bodyFrame, meta, th) { updated ->
+                    if (!alive || !isUiAlive()) return@mountWebLoginPane
+                    applyVips(updated, refreshOnline = true)
+                    toast(tr("已登录：$pfName", "Signed in: $pfName"))
+                    mode = "manual"
+                    renderAll()
+                }
+            }
+            else -> {
+                val manualPane = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), 0, dp(20), dp(16))
+                }
             if (meta.manualHint.isNotEmpty()) {
                 manualPane.addView(TextView(this).apply {
                     text = meta.manualHint; textSize = 12.5f; setTextColor(th.text2); setPadding(0, 0, 0, dp(8))
@@ -1034,10 +1034,11 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                     }
                 }
             }
+            }
         }
     }
 
-    vipCleanup = { alive = false; stopQr(); hideIme() }
+    vipCleanup = { alive = false; stopQr(); stopWeb(); hideIme() }
     vipRefreshUi = {
         if (alive && vipDialog?.isShowing == true) {
             syncHeaderAndStatus()
@@ -1068,8 +1069,12 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
 }
 
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
-private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
-    val th = currentTheme
+private fun PlayerActivity.mountWebLoginPane(
+    container: ViewGroup,
+    meta: SourceMeta,
+    th: MuzikoTheme,
+    onSignedIn: (List<VIPStatus>) -> Unit
+): () -> Unit {
     val pollHandler = Handler(Looper.getMainLooper())
     var captured = false
     var webViewRef: WebView? = null
@@ -1092,16 +1097,8 @@ private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
     recordOrigin(meta.loginUrl)
     recordOrigin(entryUrl)
 
-    val card = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = sheetCardBg(th)
-        clipToOutline = !isPhoneSheet()
-        setPadding(0, dp(16), 0, 0)
-    }
-    card.addView(dialogHeader(name, th, bottomPadDp = 8, onBack = { vipSubDialog?.dismiss() }) { vipSubDialog?.dismiss(); vipDialog?.dismiss() }.apply {
-        setPadding(dp(18), 0, dp(18), dp(8))
-    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    card.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+    val pane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    pane.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
     val cm = CookieManager.getInstance()
     cm.setAcceptCookie(true)
@@ -1163,10 +1160,7 @@ private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
                 val updated = client.saveVip(meta.id, cookie)
                 main.post {
                     if (webViewRef == null) return@post
-                    applyVips(updated, refreshOnline = true)
-                    toast(tr("已登录：$name", "Signed in: $name"))
-                    vipSubDialog?.dismiss()
-                    if (vipDialog?.isShowing == true) showVipDialog(meta.id)
+                    onSignedIn(updated)
                 }
             } catch (e: Throwable) {
                 main.post {
@@ -1264,7 +1258,7 @@ private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
         webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                val popup = WebView(this@showWebLoginDialog).apply {
+                val popup = WebView(this@mountWebLoginPane).apply {
                     webViewClient = object : WebViewClient() {
                         private fun forward(targetUrl: String?): Boolean {
                             if (!targetUrl.isNullOrEmpty() && !shouldBlockScheme(targetUrl)) {
@@ -1289,7 +1283,7 @@ private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
     webViewRef = webView
     cm.removeAllCookies {
         cm.flush()
-        if (isUiAlive() && webViewRef === webView) {
+        if (isUiAlive() && !captured && webViewRef === webView) {
             setWebLoading(true)
             webView.loadUrl(entryUrl)
         }
@@ -1297,8 +1291,8 @@ private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
     webWrap.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     webWrap.addView(webErrOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     webWrap.addView(webSweepBar, FrameLayout.LayoutParams(dp(80), dp(2), Gravity.TOP or Gravity.START))
-    card.addView(webWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-    card.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+    pane.addView(webWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    pane.addView(View(this).apply { setBackgroundColor(th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
     val foot = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -1307,7 +1301,8 @@ private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
     foot.addView(dialogActionPill(tr("我已登录", "Read Cookie"), th.accentFg, focusableBg(th.accent, dp(18), th.text), 15) {
         tryCapture(webViewRef?.url, manual = true)
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
-    card.addView(foot)
+    pane.addView(foot)
+    container.addView(pane, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
     val task = object : Runnable {
         override fun run() {
@@ -1319,10 +1314,11 @@ private fun PlayerActivity.showWebLoginDialog(meta: SourceMeta, name: String) {
     pollTask = task
     pollHandler.postDelayed(task, 1500L)
 
-    showVipSubDialog(card) {
+    return {
         captured = true
         webSweepAnim?.cancel(); webSweepAnim = null
         pollHandler.removeCallbacksAndMessages(null)
+        webViewRef?.stopLoading()
         webViewRef?.destroy()
         webViewRef = null
     }
