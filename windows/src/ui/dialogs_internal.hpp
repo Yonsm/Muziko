@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/dialogs.hpp"
+#include "core/muziko_bridge.hpp"
 #include "core/muziko_client.hpp"
 
 #include <commctrl.h>

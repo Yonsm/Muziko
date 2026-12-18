@@ -663,7 +663,7 @@ void MainWindow::on_paint() {
 
     D2D1_RECT_F s_rc = search_bar_rect();
     float sx = s_rc.left;
-    card_rr(dc, brush, s_rc, 12.0f, theme_.card, search_focused_ ? theme_.accent : theme_.border, search_focused_ ? 1.5f : 1.0f);
+    card_rr(dc, brush, s_rc, 12.0f, theme_.card, theme_.border, 1.0f);
     std::string cur_q = get_search_edit_text();
     if ((popup_overlaps_search() || hdr_sy > 0.5f) && search_bar_fmt_) {
       float right_res = cur_q.empty() ? 38.0f : 72.0f;
@@ -672,7 +672,7 @@ void MainWindow::on_paint() {
       draw_txt(dc, brush, search_bar_fmt_.Get(), {s_rc.left + 16.0f, s_rc.top, s_rc.right - right_res, s_rc.bottom}, disp, col);
     }
     if (cur_q.empty()) {
-      brush->SetColor(search_focused_ ? theme_.accent : theme_.text_secondary);
+      brush->SetColor(theme_.text_secondary);
       dock_.icons().draw(dc, brush, {s_rc.right - 32.0f, s_rc.top, s_rc.right - 12.0f, s_rc.bottom}, IconKind::Search, 15.0f);
     } else {
       D2D1_RECT_F c_rc = inline_search_clear_rect(w, sx);

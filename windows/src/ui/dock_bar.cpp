@@ -70,7 +70,7 @@ DockLayout compute_dock_layout(D2D1_RECT_F b, float client_w, size_t tab_count) 
   L.is_narrow = client_w < DockBar::kNarrowBreakW;
   L.compact = client_w <= DockBar::kCompactMaxW;
   L.compact_wide = !L.is_narrow && client_w < DockBar::kCompactWideBreakW;
-  L.tab_w = L.compact_wide ? 52.0f : 66.0f;
+  L.tab_w = L.compact_wide ? 58.0f : 66.0f;
   L.tab_gap = 4.0f;
   L.row_top = b.top;
   L.row_bot = L.is_narrow ? (b.top + 82.0f) : b.bottom;
