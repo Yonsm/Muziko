@@ -65,6 +65,7 @@ private fun PlayerActivity.syncListLoadingVisual(loading: Boolean, hasContent: B
     slowLoadRunnable?.let { main.removeCallbacks(it) }; slowLoadRunnable = null
     slowNoticeOverlay.visibility = View.GONE
     val networkTab = activeTab == "online" || activeTab == "podcast" || activeTab == "radio"
+    syncListSkeleton(networkTab && loading && !hasContent && !hasError)
     syncSweepBar(networkTab && loading && !hasError)
     trackListView.animate().alpha(if (networkTab && loading && hasContent) 0.48f else 1f).setDuration(160).start()
     if (networkTab && loading && !hasError) {
@@ -302,6 +303,7 @@ internal fun PlayerActivity.updateTabStyles() {
 
 internal fun PlayerActivity.renderActiveTab() = preserveBarFocus {
     slowLoadRunnable?.let { main.removeCallbacks(it) }; slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
+    syncListSkeleton(false)
     if (!(activeTab == "library" && localScanning)) sweepBarActive = false
     trackListView.animate().cancel()
     trackListView.alpha = 1f
@@ -950,7 +952,9 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
         displayedTracks = sortByPref(filtered, { it.title }, { it.artist })
         updateHeaderActions()
         val cloudErr = cloudPlErrors[src].orEmpty()
-        if (!cloudPlLoading.contains(src) && cloudErr.isNotEmpty() && filtered.isEmpty()) {
+        val cloudLoading = cloudPlLoading.contains(src)
+        syncListSkeleton(cloudLoading && filtered.isEmpty() && cloudErr.isEmpty())
+        if (!cloudLoading && cloudErr.isNotEmpty() && filtered.isEmpty()) {
             updateEmptyHint(
                 cloudErr,
                 actionLabel = tr("重试", "Retry"),
@@ -961,7 +965,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
         } else {
             updateEmptyHint(
                 when {
-                    cloudPlLoading.contains(src) -> tr("正在加载云端歌单…", "Loading cloud playlists…")
+                    cloudLoading -> tr("正在加载云端歌单…", "Loading cloud playlists…")
                     q.isNotEmpty() -> tr("没有匹配的歌单", "No matching playlists")
                     else -> tr("暂无云端歌单", "No cloud playlists")
                 },
@@ -1028,7 +1032,7 @@ private fun PlayerActivity.updateEmptyHint(
     } else {
         emptyActionBtn.visibility = View.GONE
     }
-    emptyHintBox.visibility = if (empty) View.VISIBLE else View.GONE
+    emptyHintBox.visibility = if (empty && (!isListSkeletonReady || listSkeletonBox.visibility != View.VISIBLE)) View.VISIBLE else View.GONE
 }
 
 // MARK: - 独立弹窗：关于（全面对标 macOS / Web #coreModal：自动+5色主题、应用信息、服务信息 1 分钟刷新运行时长）

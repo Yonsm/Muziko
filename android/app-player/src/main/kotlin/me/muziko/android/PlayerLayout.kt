@@ -552,8 +552,9 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     emptyHintBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(dp(20), dp(24), dp(20), dp(24))
+        gravity = Gravity.CENTER
+        minimumHeight = dp(98)
+        setPadding(dp(20), dp(20), dp(20), dp(20))
         visibility = View.GONE
         addView(emptyHintIcon, LinearLayout.LayoutParams(dp(34), dp(34)).apply { bottomMargin = dp(10) })
         addView(emptyHintTv)
@@ -561,7 +562,15 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     listCardWrap.addView(pullIndicatorTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
     listCardWrap.addView(trackListView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    listSkeletonBox = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        visibility = View.GONE
+        isClickable = false
+        isFocusable = false
+    }
     listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { leftMargin = dp(12); rightMargin = dp(12) })
+    listCardWrap.addView(listSkeletonBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
 
     // 底部毛玻璃悬浮 Dock（对齐 iOS，内容穿透并实时高斯模糊）
     dockWrap = LinearLayout(this).apply {
@@ -623,8 +632,9 @@ internal fun PlayerActivity.buildMainLayout(): View {
     rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
     dockWrap.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
         if (b - t != ob - ot) {
-            trackListView.setPadding(dp(12), dp(4), dp(12), (b - t) + dp(8))
-            (nowPlayingHost.layoutParams as FrameLayout.LayoutParams).let { lp -> lp.bottomMargin = b - t; nowPlayingHost.layoutParams = lp }
+            val h = b - t
+            trackListView.setPadding(dp(12), dp(4), dp(12), h + dp(8))
+            nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(h)
         }
     }
 
@@ -763,7 +773,7 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     miniInfoBox = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        isFocusable = true
+        isFocusable = false
         contentDescription = tr("打开正在播放", "Open Now Playing")
         setPadding(dp(4), dp(4), dp(8), dp(4))
         setOnClickListener { openCurrentNowPlaying() }
@@ -771,8 +781,16 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     miniCover = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         clipToOutline = true
+        isFocusable = false
     }
-    miniInfoBox.addView(miniCover, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
+    val miniCoverWrap = FrameLayout(this).apply {
+        isFocusable = true
+        contentDescription = tr("打开正在播放", "Open Now Playing")
+        setPadding(dp(2), dp(2), dp(2), dp(2))
+        setOnClickListener { openCurrentNowPlaying() }
+        addView(miniCover, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+    }
+    miniInfoBox.addView(miniCoverWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
 
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     miniTitle = TextView(this).apply {
@@ -875,6 +893,8 @@ internal fun PlayerActivity.applyTheme() {
     listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
     trackListView.selector = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
     emptyHintBox.background = cardBorderBg(th.card, th.line, dp(22))
+    listSkeletonBox.background = cardBorderBg(th.card, th.line, dp(22))
+    rebuildListSkeletons()
     emptyHintIcon.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.ALERT, th.danger, dp(32)))
     emptyHintTv.setTextColor(th.text3)
     emptyActionBtn.setTextColor(th.accentFg)
@@ -887,7 +907,6 @@ internal fun PlayerActivity.applyTheme() {
     miniLiveTv.setTextColor(th.accent)
     miniElapsedTv.setTextColor(th.text3)
     miniDurationTv.setTextColor(th.text3)
-    miniInfoBox.background = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
     miniCover.background = roundRect(th.cardHover, dp(8))
     miniTitle.setTextColor(th.text)
     miniSub.setTextColor(th.text2)
@@ -945,6 +964,7 @@ internal fun PlayerActivity.applyCompactLayoutForOrientation() {
     if (wantCols != listCols) {
         listCols = wantCols
         trackListView.adapter = currentListAdapter()
+        rebuildListSkeletons()
     }
     syncDockLayout()
 }
@@ -985,7 +1005,7 @@ internal fun PlayerActivity.syncDockLayout() {
     val lrcVis = if (screenW <= 430) View.GONE else View.VISIBLE
     if (miniLyricBtn.visibility != lrcVis) miniLyricBtn.visibility = lrcVis
     val compactWide = screenW < 1120
-    val tabDp = if (compactWide) 58 else 66
+    val tabDp = if (compactWide) (if (MuzikoL10n.isZh) 56 else 64) else 68
     val visTabs = (0 until bottomNav.childCount).count { bottomNav.getChildAt(it).visibility == View.VISIBLE }.coerceAtLeast(1)
     val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 45 else 65)) else (screenW - (if (screenW <= 430) 46 else 54))
     var leftDp = playerW - 410
@@ -998,7 +1018,7 @@ internal fun PlayerActivity.syncDockLayout() {
         if (v.visibility != vis) v.visibility = vis
         leftDp = if (ok) leftDp - cost else -1
     }
-    val dockStyleKey = "${screenW}|${compactH}|${unified}|${hasMini}|${visTabs}|${th.id}"
+    val dockStyleKey = "${screenW}|${compactH}|${unified}|${hasMini}|${visTabs}|${MuzikoL10n.isZh}|${th.id}"
     if (dockMainRow.tag == dockStyleKey) return
     dockMainRow.tag = dockStyleKey
     val plp = miniPlayBtn.layoutParams
@@ -1014,7 +1034,8 @@ internal fun PlayerActivity.syncDockLayout() {
     miniBar.getChildAt(1)?.setPadding(dp(if (unified) 4 else 12), dp(2), dp(if (unified) 2 else 10), dp(if (unified) 0 else 4))
     dockMainRow.clipToOutline = unified
     miniBar.clipToOutline = !unified
-    val fixedTabW = if (unified && hasMini) dp(tabDp) else 0
+    val tabGapPx = dp(4)
+    val navFixedW = if (unified && hasMini) visTabs * dp(tabDp) + (visTabs - 1) * tabGapPx else ViewGroup.LayoutParams.MATCH_PARENT
     if (unified) {
         val padX = dp(if (compactWide) 12 else 16)
         dockMainRow.background = cardBorderBg(dockCardBg, th.lineStrong, dp(22))
@@ -1024,7 +1045,7 @@ internal fun PlayerActivity.syncDockLayout() {
         bottomNav.background = null
         bottomNav.elevation = 0f
         bottomNav.setPadding(0, 0, 0, 0)
-        bottomNav.layoutParams = LinearLayout.LayoutParams(if (hasMini) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        bottomNav.layoutParams = LinearLayout.LayoutParams(navFixedW, ViewGroup.LayoutParams.MATCH_PARENT)
         dockDivider.setBackgroundColor(th.lineStrong)
         dockDivider.visibility = if (hasMini) View.VISIBLE else View.GONE
         dockDivider.layoutParams = LinearLayout.LayoutParams(dp(1), dp(32)).apply {
@@ -1053,8 +1074,8 @@ internal fun PlayerActivity.syncDockLayout() {
     }
     for (i in 0 until bottomNav.childCount) {
         bottomNav.getChildAt(i).layoutParams = LinearLayout.LayoutParams(
-            fixedTabW, ViewGroup.LayoutParams.MATCH_PARENT, if (fixedTabW == 0) 1f else 0f
-        ).apply { if (i > 0) leftMargin = dp(4) }
+            0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
+        ).apply { if (i > 0) leftMargin = tabGapPx }
     }
 }
 
@@ -1138,15 +1159,94 @@ private fun PlayerActivity.openHeaderMenu(anchor: View) {
         }
     }
     entries.add(DropEntry("", isDivider = true))
+    entries.addAll(globalHeaderMenuEntries())
+    showDropdownPopup(anchor, entries, alignRight = true)
+}
+
+internal fun PlayerActivity.globalHeaderMenuEntries(): List<DropEntry> = buildList {
     if (!features.readOnly) {
-        entries.add(DropEntry(tr("动态音源", "Sources"), icon = MuzikoIcons.Kind.SLIDERS) { showSourcesDialog(false) })
+        add(DropEntry(tr("动态音源", "Sources"), icon = MuzikoIcons.Kind.SLIDERS) { showSourcesDialog(false) })
     }
     if (features.sourceMeta.any { it.supportsVip }) {
-        entries.add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
+        add(DropEntry(tr("平台账号", "Accounts"), icon = MuzikoIcons.Kind.USER) { refreshVipsAsync(); showVipDialog() })
     }
-    entries.add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
-    entries.add(DropEntry(tr("退出应用", "Exit"), icon = MuzikoIcons.Kind.EXIT) { exitApp() })
-    showDropdownPopup(anchor, entries, alignRight = true)
+    add(DropEntry(tr("偏好设置", "Settings"), icon = MuzikoIcons.Kind.SETTINGS) { showAboutDialog() })
+    add(DropEntry(tr("退出应用", "Exit"), icon = MuzikoIcons.Kind.EXIT) { exitApp() })
+}
+
+internal fun PlayerActivity.dockOverflowFlags(): Triple<Boolean, Boolean, Boolean> = Triple(
+    miniLoopBtn.visibility != View.VISIBLE,
+    miniSpeedBtn.visibility != View.VISIBLE,
+    miniSleepBtn.visibility != View.VISIBLE
+)
+
+internal fun PlayerActivity.rebuildListSkeletons() {
+    if (!isListSkeletonReady) return
+    val th = currentTheme
+    val cols = listCols.coerceAtLeast(1)
+    listSkeletonBox.removeAllViews()
+    val barColor = alphaColor(th.text3, if (th.isDark) 0.22f else 0.14f)
+    val rows = 6
+    val titleFracs = listOf(0.56f, 0.42f, 0.64f, 0.48f, 0.52f, 0.38f)
+    val subFracs = listOf(0.32f, 0.26f, 0.36f, 0.28f, 0.34f, 0.24f)
+    for (r in 0 until rows) {
+        val rowWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        for (c in 0 until cols) {
+            val idx = r * cols + c
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+            }
+            cell.addView(View(this).apply { background = roundRect(barColor, dp(10)) }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(11) })
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val tw = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            tw.addView(View(this).apply { background = roundRect(barColor, dp(6)) }, LinearLayout.LayoutParams(0, dp(13), titleFracs[idx % titleFracs.size]))
+            tw.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f - titleFracs[idx % titleFracs.size]))
+            val sw = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            sw.addView(View(this).apply { background = roundRect(barColor, dp(5)) }, LinearLayout.LayoutParams(0, dp(10), subFracs[idx % subFracs.size]))
+            sw.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f - subFracs[idx % subFracs.size]))
+            col.addView(tw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            col.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
+            cell.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            rowWrap.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (c + 1 < cols) rightMargin = dp(8) })
+        }
+        listSkeletonBox.addView(rowWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (r > 0) topMargin = dp(4) })
+    }
+}
+
+internal fun PlayerActivity.syncListSkeleton(show: Boolean) {
+    if (!isListSkeletonReady) return
+    if (!show) {
+        if (listSkeletonBox.visibility != View.GONE) listSkeletonBox.visibility = View.GONE
+        listSkeletonAnim?.cancel()
+        listSkeletonBox.alpha = 1f
+        return
+    }
+    fun syncTopMargin() {
+        val headerBot = if (trackListView.firstVisiblePosition == 0 && trackListView.childCount > 0) {
+            trackListView.getChildAt(0).bottom.coerceAtLeast(dp(64))
+        } else dp(108)
+        (listSkeletonBox.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            val wantTop = headerBot + dp(4)
+            if (lp.topMargin != wantTop) { lp.topMargin = wantTop; listSkeletonBox.layoutParams = lp }
+        }
+    }
+    syncTopMargin()
+    trackListView.post { if (isUiAlive() && listSkeletonBox.visibility == View.VISIBLE) syncTopMargin() }
+    if (listSkeletonBox.childCount == 0) rebuildListSkeletons()
+    listSkeletonBox.visibility = View.VISIBLE
+    if (listSkeletonAnim == null) {
+        listSkeletonAnim = android.animation.ObjectAnimator.ofFloat(listSkeletonBox, View.ALPHA, 0.45f, 0.9f).apply {
+            duration = 800L
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatCount = android.animation.ValueAnimator.INFINITE
+        }
+    }
+    if (listSkeletonAnim?.isStarted != true) listSkeletonAnim?.start()
 }
 
 internal fun PlayerActivity.updateHeaderActions() {
@@ -1187,8 +1287,31 @@ internal fun PlayerActivity.updateMiniPlayer() {
         miniLoopBtn.setImageDrawable(MuzikoIcons.drawable(modeKind, if (mode != PlayMode.LIST) th.accent else th.text2, dp(18)))
         miniSleepBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.SLEEP, if (sleepMins > 0) th.accent else th.text2, dp(18)))
     }
+    val dlg = nowPlayingDialog?.takeIf { it.isShowing }
+    val isNpOpen = dlg != null
+    val activePanel = if (dlg == null) -1 else when {
+        dlg.isThreeCol -> 3
+        dlg.hasSplit && dlg.currentPanel != 1 -> 2
+        else -> dlg.currentPanel
+    }
+    val lyricActive = activePanel == 2 || activePanel == 3
+    val queueActive = activePanel == 1 || activePanel == 3
+    fun syncMiniPanelState(lyricEnabled: Boolean) {
+        val strokeW = ((if (isNpOpen) 1.5f else 1f) * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        miniCover.foreground = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT)
+            cornerRadius = dp(8).toFloat()
+            setStroke(strokeW, if (isNpOpen) th.accent else th.line)
+        }
+        (miniCover.parent as? FrameLayout)?.background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
+        val lActive = lyricEnabled && lyricActive
+        miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, if (lActive) th.accent else th.text2, dp(18)))
+        miniLyricBtn.background = focusableBg(if (lActive) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
+        miniQueueBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.QUEUE, if (queueActive) th.accent else th.text2, dp(18)))
+        miniQueueBtn.background = focusableBg(if (queueActive) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
+    }
     if (track == null) {
-        val idleSig = "idle|${th.id}|$mode|$sleepMins"
+        val idleSig = "idle|${th.id}|$mode|$sleepMins|$isNpOpen|$activePanel"
         if (idleSig != lastMiniVisualSig) {
             lastMiniVisualSig = idleSig; lastMiniPosSec = -1; lastMiniDurSec = -2
             syncBreathing(miniPlayBtn, loadingPodcastUrl != null)
@@ -1202,9 +1325,9 @@ internal fun PlayerActivity.updateMiniPlayer() {
             miniProgress.progress = 0
             bindHeartIcon(miniFavBtn, false, th, sizeDp = 19)
             for (v in listOf(miniFavBtn, miniPrevBtn, miniNextBtn, miniLyricBtn, miniSpeedBtn)) { v.isEnabled = false; v.alpha = 0.38f }
-            miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, th.text2, dp(18)))
             miniSpeedBtn.text = "1.0x"; miniSpeedBtn.setTextColor(th.text2)
             syncLoopSleep()
+            syncMiniPanelState(lyricEnabled = false)
             miniPlayBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.PLAY, th.accentFg, dp(18)))
             miniPlayBtn.isEnabled = true
             miniPlayBtn.alpha = 1f
@@ -1217,8 +1340,8 @@ internal fun PlayerActivity.updateMiniPlayer() {
     val favAllowed = (miniFavBtn.tag as? Boolean) ?: false
     miniFavBtn.visibility = if (favAllowed && canFav) View.VISIBLE else View.GONE
     val isFav = canFav && isTrackFavorited(track)
-    val hasLrc = track.supportsLyrics && eng.lyrics.isNotEmpty()
-    val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|${eng.isProxied}|$isFav|$mode|${eng.playbackSpeed}|$sleepMins|$hasLrc|${th.id}"
+    val hasQueue = eng.queue.isNotEmpty()
+    val visualSig = "${track.key}|${track.pic}|${track.isLive}|${eng.isPlaying}|${eng.isBuffering}|${eng.isProxied}|$isFav|$mode|${eng.playbackSpeed}|$sleepMins|$hasQueue|$isNpOpen|$activePanel|${th.id}"
     if (visualSig != lastMiniVisualSig) {
         miniPlayBtn.isEnabled = true
         miniPlayBtn.alpha = 1f
@@ -1229,7 +1352,8 @@ internal fun PlayerActivity.updateMiniPlayer() {
         miniSub.setTextColor(th.text2)
         miniLiveBadge.visibility = if (track.isLive) View.VISIBLE else View.GONE
         miniProgressRow.visibility = if (track.isLive) View.GONE else View.VISIBLE
-        for (v in listOf(miniFavBtn, miniPrevBtn, miniNextBtn)) { v.isEnabled = true; v.alpha = 1f }
+        miniFavBtn.isEnabled = true; miniFavBtn.alpha = 1f
+        for (v in listOf(miniPrevBtn, miniNextBtn)) { v.isEnabled = hasQueue; v.alpha = if (hasQueue) 1f else 0.38f }
         syncLoopSleep()
         miniSpeedBtn.text = if (track.isLive) "1.0x" else formatSpeed(eng.playbackSpeed)
         miniSpeedBtn.isEnabled = !track.isLive
@@ -1237,7 +1361,7 @@ internal fun PlayerActivity.updateMiniPlayer() {
         miniSpeedBtn.setTextColor(if (!track.isLive && kotlin.math.abs(eng.playbackSpeed - 1.0f) > 0.05f) th.accent else th.text2)
         miniLyricBtn.isEnabled = track.supportsLyrics
         miniLyricBtn.alpha = if (track.supportsLyrics) 1f else 0.38f
-        miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, if (hasLrc) th.accent else th.text2, dp(18)))
+        syncMiniPanelState(lyricEnabled = track.supportsLyrics)
         bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 18)
         val showPause = eng.isPlaying || eng.isBuffering
         miniPlayBtn.setImageDrawable(
