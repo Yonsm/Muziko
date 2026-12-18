@@ -69,7 +69,7 @@ namespace Muziko {
             margin_start = 16;
             margin_end = 16;
             margin_bottom = 12;
-            margin_top = 4;
+            margin_top = 8;
 
             container = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
             container.add_css_class ("mz-dock");
