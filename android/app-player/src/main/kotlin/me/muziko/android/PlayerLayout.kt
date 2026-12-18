@@ -477,7 +477,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
     emptyHintBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(dp(20), dp(44), dp(20), dp(44))
+        setPadding(dp(20), dp(24), dp(20), dp(24))
         visibility = View.GONE
         addView(emptyHintIcon, LinearLayout.LayoutParams(dp(34), dp(34)).apply { bottomMargin = dp(10) })
         addView(emptyHintTv)
@@ -903,7 +903,7 @@ internal fun PlayerActivity.syncDockLayout() {
     if (miniLyricBtn.visibility != lrcVis) miniLyricBtn.visibility = lrcVis
     val compactWide = screenW < 1120
     val tabDp = if (compactWide) 52 else 66
-    val visTabs = bottomNav.childCount.coerceAtLeast(1)
+    val visTabs = (0 until bottomNav.childCount).count { bottomNav.getChildAt(it).visibility == View.VISIBLE }.coerceAtLeast(1)
     val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 45 else 65)) else (screenW - (if (screenW <= 430) 46 else 54))
     var leftDp = playerW - 410
     val curTrack = playerService?.engine?.currentTrack
@@ -915,6 +915,9 @@ internal fun PlayerActivity.syncDockLayout() {
         if (v.visibility != vis) v.visibility = vis
         leftDp = if (ok) leftDp - cost else -1
     }
+    val dockStyleKey = "${screenW}|${compactH}|${unified}|${hasMini}|${visTabs}|${th.id}"
+    if (dockMainRow.tag == dockStyleKey) return
+    dockMainRow.tag = dockStyleKey
     val plp = miniPlayBtn.layoutParams
     if (plp.width != miniPlayPx) {
         plp.width = miniPlayPx; plp.height = miniPlayPx; miniPlayBtn.layoutParams = plp
