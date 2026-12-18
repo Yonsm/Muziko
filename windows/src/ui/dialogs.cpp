@@ -1090,7 +1090,7 @@ LRESULT prompt_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_
       int edit_h = st->S(st->multiline ? 104 : 36);
       st->edit_box_rc = {pad, edit_y, pad + cw, edit_y + edit_h};
       if (st->multiline) {
-        DWORD es = WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL;
+        DWORD es = WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL;
         st->hwnd_edit = mk_ctrl(hwnd, L"EDIT", L"", es, pad, edit_y, cw, edit_h, font, kIdPromptEdit);
         SendMessageW(st->hwnd_edit, EM_SETLIMITTEXT, 0, 0);
         if (!st->value.empty()) SetWindowTextW(st->hwnd_edit, st->value.c_str());
@@ -2650,7 +2650,7 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       st->lbl_qr_status = mk_static(hwnd, *st, L"", pad, S(390), cw - pad * 2, S(34), st->f_small, false, true, SS_CENTER);
       st->lbl_manual_hint = mk_static(hwnd, *st, L"", pad, S(110), cw - pad * 2, S(22), st->f_small, false, true);
       st->edit_cookie = mk_ctrl(hwnd, L"EDIT", L"",
-                                WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL,
+                                WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
                                 pad, S(140), cw - pad * 2, S(240), st->f_mono ? st->f_mono : st->f_body, kIdVipEdit);
       attach_multiline_placeholder(st->edit_cookie, tr(L"粘贴整段 Cookie 或 Copy as cURL", L"Paste full Cookie or Copy as cURL"),
                                    mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);
