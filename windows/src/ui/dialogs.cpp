@@ -474,7 +474,8 @@ HWND mk_centered_single_edit(HWND parent, const wchar_t* text, const RECT& box, 
                  box.left + pad_x, ey, std::max<int>(scale_px(40, dpi), static_cast<int>((box.right - box.left) - pad_x * 2)), eh, font, id);
 }
 void paint_input_box(HDC hdc, const RECT& box, const DialogThemeGdi& tg, UINT dpi, bool focused) {
-  draw_round_box(hdc, box, scale_px(10, dpi), tg.surface, focused ? tg.accent : tg.border, focused ? 2 : 1);
+  (void)focused;
+  draw_round_box(hdc, box, scale_px(10, dpi), tg.surface, tg.border, 1);
 }
 HWND mk_static(HWND parent, DialogBase& base, const wchar_t* text, int x, int y, int w, int h, HFONT font, bool in_card, bool muted, DWORD extra) {
   HWND c = mk_ctrl(parent, L"STATIC", text, SS_NOPREFIX | extra, x, y, w, h, font);
