@@ -14,6 +14,7 @@ struct MainShellView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var player: PlaybackManager
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let activeTabs: [MuzikoTab]
     @Binding var selectedTab: MuzikoTab
@@ -1018,6 +1019,21 @@ struct MainShellView: View {
         }
     }
 
+    private var npTransitionAnimation: Animation {
+        showNowPlaying ? .easeOut(duration: 0.24) : .easeInOut(duration: 0.17)
+    }
+
+    private var npBodyTransition: AnyTransition {
+        #if os(macOS)
+        let y: CGFloat = 10
+        let scale: CGFloat = 0.988
+        #else
+        let y: CGFloat = 16
+        let scale: CGFloat = 0.985
+        #endif
+        return reduceMotion ? .identity : .offset(y: y).combined(with: .scale(scale: scale, anchor: .bottom))
+    }
+
     private func embeddedNowPlayingContainer(
         winW: CGFloat,
         hPad: CGFloat,
@@ -1048,8 +1064,10 @@ struct MainShellView: View {
             )
             .environmentObject(player.timeState)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(npBodyTransition)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(pal.bg.ignoresSafeArea())
         .transition(.opacity)
     }
 
@@ -1067,7 +1085,12 @@ struct MainShellView: View {
             ForEach(activeTabs) { tab in
                 Tab(value: tab) {
                     let m = shellMetrics(ios26TabSize)
-                    Group {
+                    ZStack {
+                        shellScrollContent(tab: tab, winW: ios26TabSize.width, winH: ios26TabSize.height, m: m, bottomPad: muzikoContentGap, sharedScroll: false)
+                            .opacity(showNowPlaying ? 0 : 1)
+                            .allowsHitTesting(!showNowPlaying)
+                            .accessibilityHidden(showNowPlaying)
+
                         if showNowPlaying {
                             embeddedNowPlayingContainer(
                                 winW: ios26TabSize.width,
@@ -1080,10 +1103,10 @@ struct MainShellView: View {
                                 usesSystemBottomInset: true
                             )
                             .tint(pal.accent)
-                        } else {
-                            shellScrollContent(tab: tab, winW: ios26TabSize.width, winH: ios26TabSize.height, m: m, bottomPad: muzikoContentGap, sharedScroll: false)
+                            .zIndex(1)
                         }
                     }
+                    .animation(npTransitionAnimation, value: showNowPlaying)
                     .background(pal.bg.ignoresSafeArea())
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { sz in
                         guard sz.width > 0, sz.height > 0 else { return }
@@ -1148,27 +1171,34 @@ struct MainShellView: View {
                 ZStack(alignment: .bottom) {
                     pal.bg.ignoresSafeArea()
 
-                    if showNowPlaying {
-                        embeddedNowPlayingContainer(
-                            winW: winW,
-                            hPad: m.hPad,
-                            isCompact: m.isCompact,
-                            topPad: topPad,
-                            bottomPad: bottomPad,
-                            dockPlayerWidth: dockPlayerWidth(winW: winW, isUnified: isUnifiedDock),
-                            dockHasProgress: true,
-                            usesSystemBottomInset: false
-                        )
-                        #if os(iOS)
-                        .ignoresSafeArea(.container, edges: .bottom)
-                        #endif
-                    } else {
+                    ZStack {
                         shellScrollContent(tab: selectedTab, winW: winW, winH: contentH, m: m, bottomPad: bottomPad, sharedScroll: true)
                             #if os(iOS)
                             .ignoresSafeArea(.container, edges: .bottom)
                             #endif
                             .muzikoTabScrollMemory(selectedTab: selectedTab)
+                            .opacity(showNowPlaying ? 0 : 1)
+                            .allowsHitTesting(!showNowPlaying)
+                            .accessibilityHidden(showNowPlaying)
+
+                        if showNowPlaying {
+                            embeddedNowPlayingContainer(
+                                winW: winW,
+                                hPad: m.hPad,
+                                isCompact: m.isCompact,
+                                topPad: topPad,
+                                bottomPad: bottomPad,
+                                dockPlayerWidth: dockPlayerWidth(winW: winW, isUnified: isUnifiedDock),
+                                dockHasProgress: true,
+                                usesSystemBottomInset: false
+                            )
+                            #if os(iOS)
+                            .ignoresSafeArea(.container, edges: .bottom)
+                            #endif
+                            .zIndex(1)
+                        }
                     }
+                    .animation(npTransitionAnimation, value: showNowPlaying)
 
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
                         withAnimation(.easeOut(duration: 0.25)) {
@@ -1237,7 +1267,6 @@ struct MainShellView: View {
                 }
             }
             .environment(\.muzikoListSurfaceMinHeight, surfaceMinH)
-            .animation(sharedScroll ? .easeOut(duration: 0.14) : nil, value: selectedTab)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, m.hPad)
             #if os(macOS)
