@@ -381,8 +381,12 @@ private fun PlayerActivity.renderOnlineTabImpl() {
     if (onlineSearchMode) {
         addBarChip(cardsScroll, cardsContainer, tr("搜索结果 · ${onlineTracks.size}", "Results · ${onlineTracks.size}"), true) {}
     }
-    for (b in visibleBoards) {
-        addBarChip(cardsScroll, cardsContainer, b.name, !onlineSearchMode && b.id == activeBoardId) { loadBoard(b.id) }
+    if (visibleBoards.isEmpty() && boardLoading && !onlineSearchMode) {
+        addChipSkeletons(cardsScroll, cardsContainer)
+    } else {
+        for (b in visibleBoards) {
+            addBarChip(cardsScroll, cardsContainer, b.name, !onlineSearchMode && b.id == activeBoardId) { loadBoard(b.id) }
+        }
     }
     cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
 
@@ -661,9 +665,12 @@ private fun PlayerActivity.renderPodcastTabImpl() {
         addBarChip(cardsScroll, cardsContainer, tr("搜索结果 · ${podcastSearchResults.size}", "Results · ${podcastSearchResults.size}"), true) {}
     }
     if (isPodRemote) {
-        val boardsToShow = if (podcastBoards.isNotEmpty()) podcastBoards else listOf(FeedBoard("", tr("总榜", "Top")))
-        for (b in boardsToShow) {
-            addBarChip(cardsScroll, cardsContainer, b.name, !podcastSearchMode && activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
+        if (podcastBoards.isEmpty() && podcastLoading && !podcastSearchMode) {
+            addChipSkeletons(cardsScroll, cardsContainer)
+        } else {
+            for (b in podcastBoards) {
+                addBarChip(cardsScroll, cardsContainer, b.name, !podcastSearchMode && activePodcastBoardId == b.id) { loadPodcastBoard(b.id) }
+            }
         }
     }
     cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE
@@ -777,13 +784,12 @@ private fun PlayerActivity.renderRadioTabImpl() {
             }
             val isRegion = isRemote && features.sourceMetaFor(radioSourceMode, "radio")?.region == true
             if (isRemote) {
-                val boardsToShow = when {
-                    radioBoards.isNotEmpty() -> radioBoards
-                    isRegion -> listOf(FeedBoard("", tr("全部", "All")))
-                    else -> emptyList()
-                }
-                for (b in boardsToShow) {
-                    addBarChip(cardsScroll, cardsContainer, b.name, !radioSearchMode && activeRadioBoardId == b.id) { loadRadioBoard(b.id) }
+                if (radioBoards.isEmpty() && radioLoading && !radioSearchMode) {
+                    addChipSkeletons(cardsScroll, cardsContainer)
+                } else {
+                    for (b in radioBoards) {
+                        addBarChip(cardsScroll, cardsContainer, b.name, !radioSearchMode && activeRadioBoardId == b.id) { loadRadioBoard(b.id) }
+                    }
                 }
             }
             cardsScroll.visibility = if (cardsContainer.childCount > 0) View.VISIBLE else View.GONE

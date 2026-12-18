@@ -1399,6 +1399,7 @@ internal fun PlayerActivity.addBarChip(
     active: Boolean,
     onClick: () -> Unit
 ): View {
+    scroll.setOnTouchListener(null)
     lateinit var v: View
     v = chipView(label, active, currentTheme, 14, 13f) {
         scrollHIntoView(scroll, v)
@@ -1410,5 +1411,24 @@ internal fun PlayerActivity.addBarChip(
     )
     if (active) scrollHIntoView(scroll, v)
     return v
+}
+
+internal fun PlayerActivity.addChipSkeletons(scroll: HorizontalScrollView, container: LinearLayout) {
+    scroll.scrollTo(0, 0)
+    scroll.setOnTouchListener { _, _ -> true }
+    val th = currentTheme
+    val sw = listOf(64, 82, 68, 76, 60)
+    var used = 0
+    val maxW = resources.displayMetrics.widthPixels
+    var i = 0
+    while (used < maxW) {
+        val w = dp(sw[i++ % 5])
+        container.addView(View(this).apply {
+            background = cardBorderBg(th.card, th.line, dp(14)).apply { alpha = 166 }
+            isClickable = false
+            isFocusable = false
+        }, LinearLayout.LayoutParams(w, dp(32)).apply { rightMargin = dp(8) })
+        used += w + dp(8)
+    }
 }
 
