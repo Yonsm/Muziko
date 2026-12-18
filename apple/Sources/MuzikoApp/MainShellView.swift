@@ -1170,7 +1170,6 @@ struct MainShellView: View {
                         .zIndex(1)
                     }
                 }
-                .frame(width: winW, height: winH)
                 .animation(npTransitionAnimation, value: showNowPlaying)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
