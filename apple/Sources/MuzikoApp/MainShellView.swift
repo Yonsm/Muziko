@@ -49,6 +49,7 @@ struct MainShellView: View {
     @State var podcastPresetCat: String = ""
     @State private var npQueueLocateToken: Int = 0
     @State private var npQueueTopToken: Int = 0
+    @State private var npQueueToggleToken: Int = 0
     @State private var npPodcastUnplayedOnly: Bool = false
     @State private var showSaveQueueAlert: Bool = false
     @State private var saveQueueName: String = ""
@@ -467,7 +468,7 @@ struct MainShellView: View {
             if showNpSeg {
                 NowPlayingSheetView.segmentBar(cols: npCols, selectedPanel: nowPlayingInitialPanel, player: player, pal: pal, reduceMotion: reduceMotion) { panel in
                     if panel == nowPlayingInitialPanel && panel == 1 {
-                        npQueueTopToken += 1
+                        npQueueToggleToken += 1
                     } else {
                         nowPlayingInitialPanel = panel
                     }
@@ -1045,6 +1046,7 @@ struct MainShellView: View {
                 bottomInset: bottomPad,
                 externalLocateToken: npQueueLocateToken,
                 externalTopToken: npQueueTopToken,
+                externalToggleToken: npQueueToggleToken,
                 externalPodcastUnplayedOnly: $npPodcastUnplayedOnly,
                 onPanelChange: { nowPlayingInitialPanel = $0 }
             )
