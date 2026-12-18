@@ -309,11 +309,11 @@ namespace Muziko {
             library_page.dir_context_requested.connect ((dir, anchor, x, y) => {
                 Gtk.Box box;
                 var pop = TrackRow.make_popover (anchor, out box, x, y);
-                var bp = TrackRow.make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
+                var bp = TrackRow.make_menu_btn (tr ("立即播放", "Play"), false, "mz-play-symbolic");
                 bp.clicked.connect (() => { pop.popdown (); controller.open_playlist_async ("_libdir", dir, false, 500); });
                 box.append (bp);
                 if (!summary.is_remote () && summary.root_dir.length > 0) {
-                    var bo = TrackRow.make_menu_btn (tr ("打开目录", "Open Folder"), false, "mz-folder-symbolic");
+                    var bo = TrackRow.make_menu_btn (tr ("打开目录", "Folder"), false, "mz-folder-symbolic");
                     bo.clicked.connect (() => { pop.popdown (); var t = dir == "." ? summary.root_dir : Path.build_filename (summary.root_dir, dir); try { AppInfo.launch_default_for_uri (File.new_for_path (t).get_uri (), null); } catch (Error e) {} });
                     box.append (bo);
                 }
@@ -876,7 +876,7 @@ namespace Muziko {
                     box.append (br); has_top = true;
                 }
                 if (active_tab == "library" && !summary.is_remote () && summary.root_dir.length > 0) {
-                    var bo = TrackRow.make_menu_btn (tr ("打开目录", "Open Folder"), false, "mz-folder-symbolic");
+                    var bo = TrackRow.make_menu_btn (tr ("打开目录", "Folder"), false, "mz-folder-symbolic");
                     bo.clicked.connect (() => {
                         pop.popdown ();
                         var cur = library_page.current_dir;
@@ -885,7 +885,7 @@ namespace Muziko {
                     });
                     box.append (bo); has_top = true;
                 } else if (active_tab == "mine" && m_mode == "localpls") {
-                    var bn = TrackRow.make_menu_btn (tr ("新建歌单", "New Playlist"), false, "mz-playlist-add-symbolic");
+                    var bn = TrackRow.make_menu_btn (tr ("新建歌单", "Create"), false, "mz-playlist-add-symbolic");
                     bn.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_create (this, controller, (pl_id) => mine_page.select_local_playlists ()); });
                     box.append (bn); has_top = true;
                 }
@@ -904,7 +904,7 @@ namespace Muziko {
                 }
                 if (active_tab == "mine" && m_mode == "hist" && controller.user_store.history.length > 0) {
                     if (has_top) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                    var bc = TrackRow.make_menu_btn (tr ("清空历史", "Clear History"), true, "mz-trash-symbolic");
+                    var bc = TrackRow.make_menu_btn (tr ("清空历史", "Clear"), true, "mz-trash-symbolic");
                     bc.clicked.connect (() => {
                         pop.popdown ();
                         PlaylistDialog.show_confirm (this, tr ("清空最近播放", "Clear Recent History"), tr ("确定清空最近播放记录？此操作不可撤销。", "Clear all recent playback history? This cannot be undone."), tr ("清空", "Clear"), () => {
@@ -972,7 +972,7 @@ namespace Muziko {
                 if (from_source.length > 0 && s == from_source) continue;
                 if (!added && leading_sep) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
                 added = true;
-                var b = TrackRow.make_menu_btn (tr (@"推至$(source_short_label (s))", @"Push to $(source_short_label (s))"), false, "mz-ext-symbolic");
+                var b = TrackRow.make_menu_btn (tr (@"推至$(source_short_label (s))", @"→$(source_short_label (s))"), false, "mz-ext-symbolic");
                 b.clicked.connect (() => { pop.popdown (); export_playlist_async (s, name, tracks, dir, from_source, from_id); });
                 box.append (b);
             }
@@ -1033,7 +1033,7 @@ namespace Muziko {
         private void show_playlist_menu (Gtk.Widget anchor, PlaylistInfo pl, double x = -1, double y = -1) {
             Gtk.Box box;
             var pop = TrackRow.make_popover (anchor, out box, x, y);
-            var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
+            var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play"), false, "mz-play-symbolic");
             b_play.clicked.connect (() => {
                 pop.popdown ();
                 var pl_key = "local:" + pl.id;
@@ -1048,7 +1048,7 @@ namespace Muziko {
                 if (pl.items[i].kind != "radio" && pl.items[i].kind != "podcast") has_syncable = true;
             }
             if (controller.library_enabled && has_dl) {
-                var b_dl = TrackRow.make_menu_btn (tr ("下载歌单", "Download Playlist"), false, "mz-download-symbolic");
+                var b_dl = TrackRow.make_menu_btn (tr ("下载歌单", "Download"), false, "mz-download-symbolic");
                 b_dl.clicked.connect (() => { pop.popdown (); start_batch_download (pl.items, tr ("歌单/", "Playlists/") + pl.name); });
                 box.append (b_dl);
             }

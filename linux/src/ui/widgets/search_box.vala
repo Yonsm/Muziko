@@ -186,7 +186,7 @@ namespace Muziko {
                 hist_list.append (btn);
             }
             hist_list.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-            var btn_clr = TrackRow.make_menu_btn (tr ("清空历史", "Clear History"), true, "mz-trash-symbolic");
+            var btn_clr = TrackRow.make_menu_btn (tr ("清空历史", "Clear"), true, "mz-trash-symbolic");
             btn_clr.clicked.connect (() => {
                 hist_pop.popdown ();
                 clear_history_requested ();

@@ -518,21 +518,21 @@ namespace Muziko {
             var pop = make_popover (anchor, out box, x, y);
             var parent_win = anchor.get_root () as Gtk.Window;
 
-            var b_play = make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
+            var b_play = make_menu_btn (tr ("立即播放", "Play"), false, "mz-play-symbolic");
             b_play.clicked.connect (() => { pop.popdown (); on_play (); });
             box.append (b_play);
             if (on_remove_queue == null && track.kind != "radio") {
-                var b_next = make_menu_btn (tr ("下一首播", "Play Next"), false, "mz-plus-symbolic");
+                var b_next = make_menu_btn (tr ("下一首播", "Next"), false, "mz-plus-symbolic");
                 b_next.clicked.connect (() => { pop.popdown (); controller.enqueue_next (track.copy ()); });
                 box.append (b_next);
             }
             bool fav = controller.is_track_favorite (track);
-            string fav_label = track.kind == "radio" ? tr ("收藏电台", "Favorite") : tr ("加入收藏", "Favorite");
-            var b_fav = make_menu_btn (fav ? tr ("取消收藏", "Unfavorite") : fav_label, false, fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
+            string fav_label = track.kind == "radio" ? tr ("收藏电台", "Like") : tr ("加入收藏", "Like");
+            var b_fav = make_menu_btn (fav ? tr ("取消收藏", "Unlike") : fav_label, false, fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic");
             b_fav.clicked.connect (() => { pop.popdown (); controller.toggle_favorite (track.copy ()); });
             box.append (b_fav);
             if (track.kind != "radio" && (on_add_playlist != null || parent_win != null)) {
-                var b_pl = make_menu_btn (tr ("加入歌单", "Add to Playlist"), false, "mz-playlist-add-symbolic");
+                var b_pl = make_menu_btn (tr ("加入歌单", "Playlist"), false, "mz-playlist-add-symbolic");
                 b_pl.clicked.connect (() => {
                     pop.popdown ();
                     if (on_add_playlist != null) on_add_playlist ();
@@ -541,7 +541,7 @@ namespace Muziko {
                 box.append (b_pl);
             }
             if (controller.library_enabled && track.is_downloadable ()) {
-                var b_dl = make_menu_btn (track.kind == "podcast" ? tr ("下载单集", "Download Episode") : tr ("下载歌曲", "Download Track"), false, "mz-download-symbolic");
+                var b_dl = make_menu_btn (track.kind == "podcast" ? tr ("下载单集", "Download") : tr ("下载歌曲", "Download"), false, "mz-download-symbolic");
                 b_dl.clicked.connect (() => {
                     pop.popdown ();
                     var dl_list = new GenericArray<TrackItem> ();
@@ -551,7 +551,7 @@ namespace Muziko {
                 box.append (b_dl);
             }
             if (track.kind == "library" && track.url.length > 0 && FileUtils.test (track.url, FileTest.IS_REGULAR)) {
-                var b_dir = make_menu_btn (tr ("打开目录", "Open Folder"), false, "mz-folder-symbolic");
+                var b_dir = make_menu_btn (tr ("打开目录", "Folder"), false, "mz-folder-symbolic");
                 string dir_path = Path.get_dirname (track.url);
                 b_dir.clicked.connect (() => {
                     pop.popdown ();
@@ -560,22 +560,22 @@ namespace Muziko {
                 box.append (b_dir);
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-            var b_info = make_menu_btn (tr ("曲目详情", "Track Details"), false, "mz-info-symbolic");
+            var b_info = make_menu_btn (tr ("曲目详情", "Info"), false, "mz-info-symbolic");
             b_info.clicked.connect (() => { pop.popdown (); show_track_info_dialog (parent_win, track, controller); });
             box.append (b_info);
             if (on_remove_queue != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_rm = make_menu_btn (tr ("移出队列", "Remove from Queue"), true, "mz-minus-circle-symbolic");
+                var b_rm = make_menu_btn (tr ("移出队列", "Remove"), true, "mz-minus-circle-symbolic");
                 b_rm.clicked.connect (() => { pop.popdown (); on_remove_queue (); });
                 box.append (b_rm);
             } else if (on_remove_pl != null) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_rm = make_menu_btn (tr ("移出歌单", "Remove from Playlist"), true, "mz-minus-circle-symbolic");
+                var b_rm = make_menu_btn (tr ("移出歌单", "Remove"), true, "mz-minus-circle-symbolic");
                 b_rm.clicked.connect (() => { pop.popdown (); on_remove_pl (); });
                 box.append (b_rm);
             } else if (controller.library_enabled && track.kind == "library" && track.local_file ().length > 0) {
                 box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-                var b_del = make_menu_btn (tr ("从曲库删除", "Delete from Library"), true, "mz-trash-symbolic");
+                var b_del = make_menu_btn (tr ("删除曲目", "Delete"), true, "mz-trash-symbolic");
                 b_del.clicked.connect (() => { pop.popdown (); controller.delete_local_requested (track.copy ()); });
                 box.append (b_del);
             }

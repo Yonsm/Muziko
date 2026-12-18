@@ -859,7 +859,7 @@ namespace Muziko {
             bool has_top = false;
             if (pod_feed != null) {
                 if (podcast_unheard_only || (has_played && has_unheard)) {
-                    var b = TrackRow.make_menu_btn (podcast_unheard_only ? tr ("显示全部", "Show All") : tr ("只看未听", "Unheard Only"), false, "mz-podcast-symbolic");
+                    var b = TrackRow.make_menu_btn (podcast_unheard_only ? tr ("显示全部", "Show") : tr ("只看未听", "Unheard"), false, "mz-podcast-symbolic");
                     b.clicked.connect (() => { pop.popdown (); podcast_unheard_only = !podcast_unheard_only; sync_queue (); });
                     box.append (b); has_top = true;
                 }
@@ -874,7 +874,7 @@ namespace Muziko {
                 });
                 box.append (bf); has_top = true;
             } else if (has_music) {
-                var bs = TrackRow.make_menu_btn (tr ("存为歌单", "Save as Playlist"), false, "mz-playlist-add-symbolic");
+                var bs = TrackRow.make_menu_btn (tr ("存为歌单", "Save"), false, "mz-playlist-add-symbolic");
                 bs.clicked.connect (() => {
                     pop.popdown ();
                     var music = new GenericArray<TrackItem> ();
@@ -890,12 +890,12 @@ namespace Muziko {
             }
             if (has_top && (cur_idx >= 0 || q.length >= 2)) box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
             if (cur_idx >= 0) {
-                var bl = TrackRow.make_menu_btn (tr ("定位当前", "Locate Current"), false, "mz-play-symbolic");
+                var bl = TrackRow.make_menu_btn (tr ("定位当前", "Locate"), false, "mz-play-symbolic");
                 bl.clicked.connect (() => { pop.popdown (); locate_current_in_queue (); });
                 box.append (bl);
             }
             if (q.length >= 2) {
-                var bsh = TrackRow.make_menu_btn (tr ("打乱队列", "Shuffle Queue"), false, "mz-shuffle-symbolic");
+                var bsh = TrackRow.make_menu_btn (tr ("打乱队列", "Shuffle"), false, "mz-shuffle-symbolic");
                 bsh.clicked.connect (() => { pop.popdown (); controller.shuffle_queue (); });
                 box.append (bsh);
                 var qs = controller.queue_sort_mode;
@@ -907,7 +907,7 @@ namespace Muziko {
                 box.append (bsort);
             }
             box.append (new Gtk.Separator (Gtk.Orientation.HORIZONTAL));
-            var bc = TrackRow.make_menu_btn (tr ("清空队列", "Clear Queue"), true, "mz-trash-symbolic");
+            var bc = TrackRow.make_menu_btn (tr ("清空队列", "Clear"), true, "mz-trash-symbolic");
             bc.clicked.connect (() => { pop.popdown (); controller.clear_queue (); });
             box.append (bc);
             return true;
