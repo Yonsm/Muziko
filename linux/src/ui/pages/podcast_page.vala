@@ -51,6 +51,7 @@ namespace Muziko {
             bool was_feed = loading_feed_url.length > 0;
             loading_feed_url = "";
             loading_changed (false);
+            render_board_chips ();
             if (feeds.length == 0) show_empty (tr ("已取消加载", "Loading cancelled"));
             else if (was_feed) sync_feed_rows ();
         }
@@ -174,6 +175,7 @@ namespace Muziko {
             render_history ();
 
             sig_ids += ctrl.track_changed.connect ((_) => { if (alive) sync_feed_rows (); });
+            sig_ids += ctrl.playback_state_changed.connect ((_) => { if (alive) sync_feed_rows (); });
             sig_ids += ctrl.personal_updated.connect (() => {
                 if (alive) render_history ();
             });
@@ -402,6 +404,7 @@ namespace Muziko {
             active_genre = genre;
             string country = controller.user_store.podcast_country;
             uint seq = ++req_seq;
+            if (!in_search_mode && boards.length == 0) board_chips.show_skeleton ();
             show_empty (tr ("正在加载播客榜…", "Loading podcast charts…"));
             loading_changed (true);
             new Thread<void> ("muziko-pod-boards", () => {
@@ -422,6 +425,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        render_board_chips ();
                         if (feeds.length == 0) loaded = false;
                         show_error (err, () => load_public_board (genre));
                         return Source.REMOVE;
@@ -536,11 +540,10 @@ namespace Muziko {
 
         private void sync_feed_rows () {
             var cur_tr = controller.current_track ();
+            bool is_pl = controller.is_playing || controller.is_buffering;
             rendered_feed_rows.foreach ((url, row) => {
-                bool playing = cur_tr != null && cur_tr.kind == "podcast" && url.length > 0 && cur_tr.feed_url == url;
-                if (playing) row.add_css_class ("playing");
-                else row.remove_css_class ("playing");
-                TrackRow.set_collection_loading (row, url.length > 0 && loading_feed_url == url);
+                bool active = cur_tr != null && cur_tr.kind == "podcast" && url.length > 0 && cur_tr.feed_url == url;
+                TrackRow.sync_collection_row (row, active, is_pl, url.length > 0 && loading_feed_url == url);
             });
         }
 
@@ -594,7 +597,8 @@ namespace Muziko {
                     },
                     f.url.length > 0 && loading_feed_url == f.url,
                     "",
-                    cur_tr != null && cur_tr.kind == "podcast" && f.url.length > 0 && cur_tr.feed_url == f.url
+                    cur_tr != null && cur_tr.kind == "podcast" && f.url.length > 0 && cur_tr.feed_url == f.url,
+                    controller.is_playing || controller.is_buffering
                 );
                 if (f.url.length > 0) rendered_feed_rows.insert (f.url, row);
                 grid.attach (row, i % col_count, i / col_count, 1, 1);
@@ -672,7 +676,7 @@ namespace Muziko {
         private void show_empty (string msg) {
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
-            var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { halign = Gtk.Align.CENTER, margin_top = 48, margin_bottom = 48 };
+            var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { halign = Gtk.Align.CENTER, margin_top = 25, margin_bottom = 25 };
             var lbl = new Gtk.Label (msg); lbl.add_css_class ("mz-muted"); wrap.append (lbl);
             list_box.append (wrap);
         }

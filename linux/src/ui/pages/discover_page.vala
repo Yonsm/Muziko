@@ -34,8 +34,9 @@ namespace Muziko {
         public signal void loading_changed (bool loading);
         public signal void open_queue_requested ();
         public signal void populate_online_playlist_menu (Gtk.Box box, Gtk.Popover pop, TrackItem pl);
-        public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = tr ("加载更多", "Load More"); if (current_tracks.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
+        public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = tr ("加载更多", "Load More"); render_board_chips (); if (current_tracks.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
+        private HashTable<string, Gtk.Box> rendered_coll_rows = new HashTable<string, Gtk.Box> (str_hash, str_equal);
 
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks, string dir);
         public signal void list_actions_changed (bool has_tracks, bool has_downloadable);
@@ -111,6 +112,7 @@ namespace Muziko {
 
             sig_ids += ctrl.track_changed.connect (sync_playing_rows);
             sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.playlist_loading_changed.connect (sync_playing_rows);
             sig_ids += ctrl.personal_updated.connect (() => {
                 render_search_history ();
             });
@@ -146,6 +148,7 @@ namespace Muziko {
                 collapse_sources = should_collapse_sources (last_layout_width);
             }
             render_source_bar ();
+            if (!in_search_mode && filtered_boards ().length == 0) board_chips.show_skeleton ();
             show_empty (tr ("正在加载榜单…", "Loading charts…"));
             loaded = true;
             uint seq = ++req_seq;
@@ -182,6 +185,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        render_board_chips ();
                         if (current_tracks.length == 0) loaded = false;
                         show_error (err, () => load_initial (sources));
                         return Source.REMOVE;
@@ -610,7 +614,10 @@ namespace Muziko {
         }
 
         private void sync_playing_rows () {
-            if (alive) TrackRow.sync_rows (rendered_rows, controller);
+            if (!alive) return;
+            TrackRow.sync_rows (rendered_rows, controller);
+            bool has_q = controller.user_store.queue.length > 0, is_pl = controller.is_playing || controller.is_buffering;
+            rendered_coll_rows.foreach ((key, row) => TrackRow.sync_collection_row (row, has_q && controller.active_playlist_key == key, is_pl, controller.loading_playlist_key == key));
         }
 
         private void append_track_rows (int start_idx) {
@@ -627,9 +634,11 @@ namespace Muziko {
                         () => controller.open_playlist_async (pl.source, pl.rid, false),
                         () => controller.open_playlist_async (pl.source, pl.rid, true),
                         (anchor, x, y) => show_online_playlist_menu (anchor, pl, x, y),
-                        false, "",
-                        controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0
+                        controller.loading_playlist_key == pl_key, "",
+                        controller.active_playlist_key == pl_key && controller.user_store.queue.length > 0,
+                        controller.is_playing || controller.is_buffering
                     );
+                    rendered_coll_rows.insert (pl_key, prow);
                     tracks_grid.attach (prow, i % col_count, i / col_count, 1, 1);
                     continue;
                 }
@@ -657,6 +666,7 @@ namespace Muziko {
             TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
+            rendered_coll_rows.remove_all ();
             bool has_dl = false;
             for (int i = 0; i < current_tracks.length; i++) {
                 if (current_tracks[i].is_downloadable ()) {
@@ -687,10 +697,11 @@ namespace Muziko {
             TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
+            rendered_coll_rows.remove_all ();
             var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
             wrap.halign = Gtk.Align.CENTER;
-            wrap.margin_top = 48;
-            wrap.margin_bottom = 48;
+            wrap.margin_top = 25;
+            wrap.margin_bottom = 25;
 
             var lbl = new Gtk.Label (text);
             lbl.add_css_class ("mz-muted");
@@ -702,6 +713,7 @@ namespace Muziko {
             TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
+            rendered_coll_rows.remove_all ();
             list_actions_changed (false, false);
             list_box.append (TrackRow.make_error_box (text, (owned) on_retry));
         }

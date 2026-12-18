@@ -33,7 +33,7 @@ namespace Muziko {
         private uint req_seq = 0;
         private int col_count = 1;
         public signal void loading_changed (bool loading);
-        public void cancel_loading () { req_seq++; loading_changed (false); if (all_radios.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
+        public void cancel_loading () { req_seq++; loading_changed (false); render_cats (); if (all_radios.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
 
         public int radio_count { get { return (int) all_radios.length; } }
 
@@ -369,6 +369,7 @@ namespace Muziko {
             string req_board = active_board;
             string country = is_region ? controller.user_store.radio_country : src;
             uint seq = ++req_seq;
+            if (!search_mode && boards.length == 0) cat_chips.show_skeleton ();
             show_empty (tr ("正在加载电台榜…", "Loading radio charts…"));
             loading_changed (true);
             new Thread<void> ("muziko-radio-boards", () => {
@@ -407,6 +408,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        render_cats ();
                         if (all_radios.length == 0) loaded = false;
                         show_error (err, () => load_public_board (board_id));
                         return Source.REMOVE;
@@ -676,8 +678,8 @@ namespace Muziko {
             rendered_rows = new GenericArray<TrackRow> ();
             var lbl = new Gtk.Label (msg);
             lbl.add_css_class ("mz-muted");
-            lbl.margin_top = 48;
-            lbl.margin_bottom = 48;
+            lbl.margin_top = 25;
+            lbl.margin_bottom = 25;
             list_box.append (lbl);
         }
 

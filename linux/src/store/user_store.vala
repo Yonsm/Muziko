@@ -372,7 +372,7 @@ namespace Muziko {
             if (podcast_country == "") podcast_country = "cn";
             radio_country = json_str (root, "radio_country", "").up ();
             force_proxy = json_str (root, "proxy", "") == "1";
-            ignored_update_version = UpdateInfo.norm_ver (json_str (root, "ignoredUpdateVersion"));
+            ignored_update_version = json_str (root, "ignoredUpdateVersion").strip ();
             auto_check_update = json_bool (root, "autoCheckUpdate", true);
             if (root.has_member ("queue") && root.get_member ("queue").get_node_type () == Json.NodeType.OBJECT) {
                 var q = root.get_object_member ("queue");

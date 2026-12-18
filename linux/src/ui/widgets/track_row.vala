@@ -766,20 +766,30 @@ namespace Muziko {
         public delegate void RowAction ();
         public delegate void ContextAction (Gtk.Widget anchor, double x, double y);
 
-        /** 原地切换合集行的封面加载指示器，避免重建列表引起整页跳动。 */
-        public static void set_collection_loading (Gtk.Box row, bool loading) {
+        private static void apply_collection_state (Gtk.Box row, int flags) {
+            row.set_data<int> ("mz-coll-flags", flags);
+            bool active = (flags & 1) != 0, playing = (flags & 2) != 0, loading = (flags & 4) != 0, hovered = (flags & 8) != 0;
+            if (active) row.add_css_class ("playing"); else row.remove_css_class ("playing");
+            unowned Gtk.Widget? scrim = row.get_data<Gtk.Widget?> ("mz-coll-scrim");
+            unowned Gtk.Image? ico = row.get_data<Gtk.Image?> ("mz-coll-ico");
             unowned Gtk.Spinner? sp = row.get_data<Gtk.Spinner?> ("mz-coll-spin");
-            if (sp != null) {
-                sp.visible = loading;
-                sp.spinning = loading;
-            }
+            if (scrim == null || ico == null || sp == null) return;
+            scrim.visible = loading || active || hovered;
+            sp.visible = loading; sp.spinning = loading;
+            ico.visible = !loading && (active || hovered);
+            if (ico.visible) ico.icon_name = (active && playing) ? "mz-pause-symbolic" : "mz-play-symbolic";
+        }
+
+        /** 原地同步合集行的激活/播放/加载状态，避免重建列表。 */
+        public static void sync_collection_row (Gtk.Box row, bool active, bool playing, bool loading) {
+            int f = (row.get_data<int> ("mz-coll-flags") & 8) | (active ? 1 : 0) | (playing ? 2 : 0) | (loading ? 4 : 0);
+            apply_collection_state (row, f);
         }
 
         /** 构建统一的合集卡片行（歌单 / 播客频道 / 本地目录：macOS 同款双层圆角叠卡封面 + 信息区展开 + 行尾 … 与右键菜单）。 */
-        public static Gtk.Box make_collection_row (string pic, string fallback_kind, string title, string subtitle, owned RowAction on_cover, owned RowAction on_open, owned ContextAction? on_context = null, bool loading = false, string badge = "", bool active = false) {
+        public static Gtk.Box make_collection_row (string pic, string fallback_kind, string title, string subtitle, owned RowAction on_cover, owned RowAction on_open, owned ContextAction? on_context = null, bool loading = false, string badge = "", bool active = false, bool playing = false) {
             var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
             row.add_css_class ("mz-row"); row.hexpand = true;
-            if (active) row.add_css_class ("playing");
 
             var art_overlay = new Gtk.Overlay ();
             art_overlay.set_size_request (46, 54);
@@ -820,17 +830,24 @@ namespace Muziko {
             cov.valign = Gtk.Align.END;
             art_overlay.add_overlay (cov);
 
-            var sp = new Gtk.Spinner () {
-                spinning = loading,
-                visible = loading,
-                halign = Gtk.Align.CENTER,
-                valign = Gtk.Align.END,
-                margin_bottom = 13
-            };
+            var scrim = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.END };
+            scrim.set_size_request (46, 46);
+            scrim.add_css_class ("mz-coll-scrim");
+            var ico = new Gtk.Image.from_icon_name ("mz-play-symbolic") { pixel_size = 18, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, hexpand = true, vexpand = true };
+            var sp = new Gtk.Spinner () { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, hexpand = true, vexpand = true };
             sp.set_size_request (20, 20);
             sp.add_css_class ("mz-accent-spinner");
-            art_overlay.add_overlay (sp);
+            scrim.append (ico);
+            scrim.append (sp);
+            art_overlay.add_overlay (scrim);
+            row.set_data<Gtk.Widget?> ("mz-coll-scrim", scrim);
+            row.set_data<Gtk.Image?> ("mz-coll-ico", ico);
             row.set_data<Gtk.Spinner?> ("mz-coll-spin", sp);
+            var motion = new Gtk.EventControllerMotion ();
+            motion.enter.connect (() => apply_collection_state (row, row.get_data<int> ("mz-coll-flags") | 8));
+            motion.leave.connect (() => apply_collection_state (row, row.get_data<int> ("mz-coll-flags") & ~8));
+            row.add_controller (motion);
+            apply_collection_state (row, (active ? 1 : 0) | (playing ? 2 : 0) | (loading ? 4 : 0));
 
             var cclick = new Gtk.GestureClick (); cclick.button = Gdk.BUTTON_PRIMARY;
             cclick.released.connect (() => { cclick.set_state (Gtk.EventSequenceState.CLAIMED); on_cover (); });

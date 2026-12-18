@@ -48,6 +48,7 @@ namespace Muziko {
 
             var wheel = new Gtk.EventControllerScroll (Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.HORIZONTAL);
             wheel.scroll.connect ((dx, dy) => {
+                if (is_skeleton) return false;
                 var adj = scroller.hadjustment;
                 if (adj.upper <= adj.page_size + 2.0) return false;
                 double delta = (dy != 0.0 && dx == 0.0) ? dy : dx;
@@ -123,6 +124,7 @@ namespace Muziko {
 
         // 依据滚动范围、当前位置与悬停状态同步两侧羽化与悬浮箭头。
         private void sync_overlays () {
+            if (is_skeleton) return;
             var adj = scroller.hadjustment;
             double max_v = adj.upper - adj.page_size;
             bool can_l = max_v > 2.0 && adj.value > 2.0;
@@ -212,7 +214,9 @@ namespace Muziko {
             }
         }
 
-        public void set_items (GenericArray<ChipItem> items) {
+        private bool is_skeleton = false;
+
+        private void clear_chips () {
             cancel_scroll_anim ();
             pending_active_btn = null;
             Gtk.Widget? child = inner.get_first_child ();
@@ -221,6 +225,34 @@ namespace Muziko {
                 inner.remove (child);
                 child = next;
             }
+        }
+
+        public void show_skeleton () {
+            is_skeleton = true;
+            visible = true;
+            clear_chips ();
+            scroller.hadjustment.value = 0.0;
+            int[] sw = { 64, 82, 68, 76, 60 };
+            for (int i = 0; i < 24; i++) {
+                var sk = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) {
+                    width_request = sw[i % 5],
+                    height_request = 36,
+                    can_target = false,
+                    focusable = false
+                };
+                sk.add_css_class ("mz-chip");
+                sk.add_css_class ("skel");
+                inner.append (sk);
+            }
+            if (fade_l != null) fade_l.visible = false;
+            if (fade_r != null) fade_r.visible = true;
+            if (btn_l != null) { btn_l.remove_css_class ("visible"); btn_l.can_target = false; }
+            if (btn_r != null) { btn_r.remove_css_class ("visible"); btn_r.can_target = false; }
+        }
+
+        public void set_items (GenericArray<ChipItem> items) {
+            is_skeleton = false;
+            clear_chips ();
             Gtk.Widget? active_btn = null;
             for (int i = 0; i < items.length; i++) {
                 var item = items[i];

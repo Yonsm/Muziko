@@ -25,6 +25,7 @@ namespace Muziko {
         public double volume { get { return user_store.volume; } }
         public GenericArray<VIPStatus> vips { get; private set; default = new GenericArray<VIPStatus> (); }
         public string active_playlist_key { get; set; default = ""; }
+        public string loading_playlist_key { get; set; default = ""; }
         public string queue_sort_mode = "";
 
         private Gst.Element? playbin = null;
@@ -56,6 +57,7 @@ namespace Muziko {
 
         public signal void track_changed ();
         public signal void playback_state_changed ();
+        public signal void playlist_loading_changed ();
         public signal void progress_updated (double pos, double dur);
         public signal void seeked (double pos);
         public signal void lyrics_updated ();
@@ -82,24 +84,29 @@ namespace Muziko {
             }
             var sort = user_store.sort;
             uint seq = ++play_seq;
+            loading_playlist_key = pl_key;
+            playlist_loading_changed ();
             new Thread<void> ("muziko-pl-open", () => {
                 try {
                     TrackItem? meta;
                     var tracks = new MuzikoClient ().fetch_online_playlist_detail (source, id, "", limit, 0, out meta);
                     string pl_title = meta != null ? meta.title : "";
                     Idle.add (() => {
+                        if (loading_playlist_key == pl_key) { loading_playlist_key = ""; playlist_loading_changed (); }
                         if (is_shutdown || seq != play_seq) return Source.REMOVE;
                         if (tracks.length == 0) { toast_requested (source == "_libdir" ? tr ("该目录暂无曲目", "No tracks in this folder") : tr ("该歌单暂无曲目", "No tracks in this playlist"), false); return Source.REMOVE; }
                         tracks = UserStore.sort_tracks (tracks, sort);
                         play_list (tracks, 0);
                         active_playlist_key = pl_key;
                         active_queue_title = pl_title;
+                        playback_state_changed ();
                         if (open_queue) open_queue_requested ();
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
+                        if (loading_playlist_key == pl_key) { loading_playlist_key = ""; playlist_loading_changed (); }
                         if (is_shutdown || seq != play_seq) return Source.REMOVE;
                         toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
                         return Source.REMOVE;
