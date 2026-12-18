@@ -830,7 +830,13 @@ void MainWindow::on_paint() {
     if (overflow_btns.size() == 1) row1.push_back(std::move(overflow_btns[0]));
     else if (overflow_btns.size() >= 2) row2 = std::move(overflow_btns);
 
-    float deck_h = 84.0f + 46.0f + (row2.empty() ? 0.0f : 52.0f) + (ov.vol_slider_hidden ? 34.0f : 0.0f);
+    float ah = rc.bottom - rc.top;
+    bool tight_h = (ah < 290.0f);
+    float meta_h = tight_h ? 74.0f : 84.0f;
+    float btn_h = tight_h ? 38.0f : 44.0f;
+    float row_step = tight_h ? 43.0f : 50.0f;
+    float vol_h = tight_h ? 28.0f : 34.0f;
+    float deck_h = meta_h + (btn_h + 2.0f) + (row2.empty() ? 0.0f : (row_step + 2.0f)) + (ov.vol_slider_hidden ? vol_h : 0.0f);
 
     auto draw_meta_and_controls = [&](float col_l, float col_r, float top_y) {
       draw_txt(dc, brush, np_title_fmt_.Get(), {col_l, top_y, col_r, top_y + 26.0f},
@@ -876,7 +882,7 @@ void MainWindow::on_paint() {
           }
         }
       }
-      float cur_y = top_y + 52.0f;
+      float cur_y = top_y + (tight_h ? 47.0f : 52.0f);
       if (!cached_tags_.empty()) {
         float avail_w = col_r - col_l, total_w = 0.0f;
         size_t fit_n = 0;
@@ -895,7 +901,7 @@ void MainWindow::on_paint() {
           draw_pill(dc, brush, np_tag_fmt_.Get(), {tx, cur_y, tx + tw, cur_y + 21.0f}, 7.0f, tag, theme_.card, theme_.text_secondary, &theme_.border, 0.75f);
           tx += tw + 6.0f;
         }
-        cur_y += 30.0f;
+        cur_y += tight_h ? 25.0f : 30.0f;
       }
 
       auto draw_deck_row = [&](const std::vector<DeckBtnSpec>& btns) {
@@ -905,7 +911,7 @@ void MainWindow::on_paint() {
         for (size_t i = 0; i < btns.size(); ++i) {
           int action_idx = static_cast<int>(np_actions_.size());
           float x0 = col_l + static_cast<float>(i) * (bw + gap);
-          D2D1_RECT_F brc{x0, cur_y, x0 + bw, cur_y + 44.0f};
+          D2D1_RECT_F brc{x0, cur_y, x0 + bw, cur_y + btn_h};
           np_actions_.push_back({btns[i].kind, brc, btns[i].disabled});
           bool hov = (np_hover_btn_ == 100 + action_idx) && !btns[i].disabled;
           D2D1_COLOR_F bg = btns[i].active ? theme_.accent_soft : (hov ? theme_.surface_hover : theme_.card);
@@ -915,16 +921,16 @@ void MainWindow::on_paint() {
               : (btns[i].danger && hov ? theme_.danger : (hov ? theme_.text_primary : theme_.text_secondary));
           if (btns[i].disabled) fg.a *= 0.38f;
           brush->SetColor(fg);
-          dock_.icons().draw(dc, brush, {brc.left, brc.top + 5.0f, brc.right, brc.top + 23.0f}, btns[i].icon, 14.5f);
-          draw_txt(dc, brush, np_tag_fmt_.Get(), {brc.left + 2.0f, brc.top + 24.0f, brc.right - 2.0f, brc.bottom - 4.0f}, btns[i].label, fg);
+          dock_.icons().draw(dc, brush, {brc.left, brc.top + (tight_h ? 3.0f : 5.0f), brc.right, brc.top + (tight_h ? 19.0f : 23.0f)}, btns[i].icon, tight_h ? 13.5f : 14.5f);
+          draw_txt(dc, brush, np_tag_fmt_.Get(), {brc.left + 2.0f, brc.top + (tight_h ? 20.0f : 24.0f), brc.right - 2.0f, brc.bottom - (tight_h ? 3.0f : 4.0f)}, btns[i].label, fg);
         }
-        cur_y += 50.0f;
+        cur_y += row_step;
       };
       draw_deck_row(row1);
       draw_deck_row(row2);
 
       if (ov.vol_slider_hidden) {
-        float vcy = cur_y + 14.0f;
+        float vcy = cur_y + (tight_h ? 12.0f : 14.0f);
         np_vol_mute_rc_ = {col_l, vcy - 14.0f, col_l + 28.0f, vcy + 14.0f};
         if (np_hover_btn_ == 8) fill_rr(dc, brush, np_vol_mute_rc_, 14.0f, theme_.surface_hover);
         brush->SetColor(user_store_.muted() ? theme_.accent : (np_hover_btn_ == 8 ? theme_.text_primary : theme_.text_secondary));
@@ -996,7 +1002,7 @@ void MainWindow::on_paint() {
     if (three_col) {
       float col_w = (rc_w - 28.0f) / 3.0f;
       float col_l = rc.left + 6.0f, col_r = rc.left + col_w - 6.0f;
-      float cw = col_r - col_l, ah = rc.bottom - rc.top;
+      float cw = col_r - col_l;
       float side = std::clamp(std::min(cw - 4.0f, ah - deck_h - 14.0f), 56.0f, 300.0f);
       float gap = side < 96.0f ? 8.0f : 14.0f;
       float total_h = side + gap + deck_h;
@@ -1007,7 +1013,7 @@ void MainWindow::on_paint() {
     } else if (is_wide) {
       float left_w = std::clamp(rc_w * 0.44f, 300.0f, 380.0f);
       float col_l = rc.left + 12.0f, col_r = rc.left + left_w - 8.0f;
-      float col_w = col_r - col_l, ah = rc.bottom - rc.top;
+      float col_w = col_r - col_l;
       float side = std::clamp(std::min(col_w - 8.0f, ah - deck_h - 14.0f), 56.0f, 320.0f);
       float gap = side < 96.0f ? 8.0f : 16.0f;
       float total_h = side + gap + deck_h;
@@ -1022,7 +1028,7 @@ void MainWindow::on_paint() {
       draw_lyrics_block(rc, true);
     } else {
       float col_l = rc.left + 12.0f, col_r = rc.right - 12.0f;
-      float cw = col_r - col_l, ah = rc.bottom - rc.top;
+      float cw = col_r - col_l;
       float side = std::clamp(std::min(cw - 16.0f, ah - deck_h - 14.0f), 56.0f, 300.0f);
       float gap = side < 96.0f ? 8.0f : 14.0f;
       float total_h = side + gap + deck_h;
@@ -1086,33 +1092,6 @@ void MainWindow::on_paint() {
     dc->PopLayer();
   }
 
-  if (overlay_ == OverlayMode::None || (overlay_ == OverlayMode::Queue && w < 720.0f)) {
-    float dock_top = dock_.bounds().top;
-    float fade_top = std::max(kTopBarH, dock_top - 24.0f);
-    float fade_bot = std::min(h, dock_top + 14.0f);
-    if (fade_bot > fade_top + 1.0f) {
-      if (!dock_fade_.brush || !dock_fade_.valid || !color_eq(dock_fade_.c0, theme_.bg)) {
-        dock_fade_.reset();
-        D2D1_COLOR_F bg0 = D2D1::ColorF(theme_.bg.r, theme_.bg.g, theme_.bg.b, 0.0f);
-        D2D1_COLOR_F bg1 = D2D1::ColorF(theme_.bg.r, theme_.bg.g, theme_.bg.b, 1.0f);
-        D2D1_GRADIENT_STOP stops[2] = {{0.0f, bg0}, {1.0f, bg1}};
-        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> sc;
-        if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, sc.GetAddressOf())) && sc &&
-            SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, 0.0f}, {0.0f, 1.0f}), sc.Get(), dock_fade_.brush.GetAddressOf()))) {
-          dock_fade_.c0 = theme_.bg; dock_fade_.valid = true;
-        }
-      }
-      if (dock_fade_.brush) {
-        dock_fade_.brush->SetStartPoint({0.0f, fade_top});
-        dock_fade_.brush->SetEndPoint({0.0f, fade_bot});
-        dc->FillRectangle({0.0f, fade_top, w, fade_bot}, dock_fade_.brush.Get());
-      }
-    }
-    if (h > fade_bot) {
-      brush->SetColor(theme_.bg);
-      dc->FillRectangle({0.0f, fade_bot, w, h}, brush);
-    }
-  }
 
   int active_ov = 0;
   if (overlay_ != OverlayMode::None && !overlay_closing_) {
