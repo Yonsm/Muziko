@@ -114,7 +114,7 @@ extension MainShellView {
         let isCompactDock = winW <= 430
         if !isUnified { return winW - (isCompactDock ? 44 : 60) }
         let isCompactWide = winW < Self.dockCompactWideBreak
-        let tabsW = CGFloat(activeTabs.count) * (isCompactWide ? 52 : 66)
+        let tabsW = CGFloat(activeTabs.count) * (isCompactWide ? 58 : 66)
             + CGFloat(max(0, activeTabs.count - 1)) * 4
             + (isCompactWide ? 45 : 65)
         return winW - 32 - tabsW
@@ -208,7 +208,7 @@ extension MainShellView {
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
                     ForEach(activeTabs) { tab in
-                        dockTabButton(tab, width: isCompactWide ? 52 : 66, height: unifiedTabH, onReselect: onReselectTab)
+                        dockTabButton(tab, width: isCompactWide ? 58 : 66, height: unifiedTabH, onReselect: onReselectTab)
                     }
                 }
 
@@ -277,7 +277,7 @@ private struct DockTabButtonView: View {
             VStack(spacing: 3) {
                 MuzikoSymbolView(tab == .library ? "muziko.music" : tab.sfSymbol, size: 20, weight: active ? .semibold : .regular)
                     .frame(height: 22)
-                Text(tab.title)
+                Text(tab.title).lineLimit(1).minimumScaleFactor(0.85)
                     #if os(iOS)
                     .font(.system(size: 10.5, weight: .medium))
                     #else
