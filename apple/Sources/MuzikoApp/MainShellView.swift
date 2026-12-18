@@ -459,16 +459,6 @@ struct MainShellView: View {
                 #endif
                 .help(tr("偏好设置", "Settings"))
 
-                if winW >= 800 {
-                    Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(pal.text3)
-                        .lineLimit(1)
-                        .layoutPriority(-1)
-                        .allowsHitTesting(false)
-                        .opacity(showNpSeg ? 0 : 1)
-                }
-
                 Spacer(minLength: winW <= 430 ? 6 : 12)
 
                 MuzikoMenuButton(pal: pal) { headerMenuItems(winW: winW) }
