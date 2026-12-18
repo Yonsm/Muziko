@@ -419,74 +419,19 @@ func isClickInSearchHistory(_ event: NSEvent) -> Bool {
 }
 #endif
 
-/// 垂直容器：除 `.layoutPriority(1)` 主列表卡片外按真实高度排版，剩余视口高度全部分配给主卡片；
-/// 内容超过视口时按真实高度自然滚动，内容不足时精确贴合视口零滚动条，彻底消除手工魔数估算。
-struct MuzikoFillVStack: Layout {
-    var spacing: CGFloat = muzikoContentGap
-    var minHeight: CGFloat = 0
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let w = proposal.width ?? 0
-        guard !subviews.isEmpty else { return CGSize(width: w, height: max(0, minHeight)) }
-        let totalSpacing = spacing * CGFloat(max(0, subviews.count - 1))
-        var fixedH: CGFloat = 0
-        var flexNaturalH: CGFloat = 0
-        var hasFlex = false
-        for sv in subviews {
-            let h = sv.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
-            if sv.priority > 0 && !hasFlex {
-                hasFlex = true
-                flexNaturalH = h
-            } else {
-                fixedH += h
-            }
-        }
-        return CGSize(width: w, height: max(minHeight, fixedH + flexNaturalH + totalSpacing))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard !subviews.isEmpty else { return }
-        let w = bounds.width
-        let totalSpacing = spacing * CGFloat(max(0, subviews.count - 1))
-        var heights: [CGFloat] = []
-        heights.reserveCapacity(subviews.count)
-        var fixedH: CGFloat = 0
-        var flexIdx: Int? = nil
-        for (i, sv) in subviews.enumerated() {
-            let h = sv.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
-            heights.append(h)
-            if sv.priority > 0 && flexIdx == nil {
-                flexIdx = i
-            } else {
-                fixedH += h
-            }
-        }
-        if let fi = flexIdx {
-            let remH = max(0, bounds.height - fixedH - totalSpacing)
-            heights[fi] = max(heights[fi], remH)
-        }
-        var y = bounds.minY
-        for (i, sv) in subviews.enumerated() {
-            sv.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: w, height: heights[i]))
-            y += heights[i] + spacing
-        }
-    }
-}
-
 let muzikoContentGap: CGFloat = 14
 let muzikoColumnGap: CGFloat = 18
 
 extension View {
     /// 全端统一的内容卡片表面（Tab 列表与播放队列共用）
-    func muzikoSurfaceCard(pal: WebPalette, minHeight: CGFloat? = nil, fillHeight: Bool = false, alignment: Alignment = .topLeading) -> some View {
+    func muzikoSurfaceCard(pal: WebPalette, minHeight: CGFloat? = nil, alignment: Alignment = .topLeading) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         return self
             .padding(14)
-            .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: fillHeight ? .infinity : nil, alignment: alignment)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: alignment)
             .background(pal.card, in: shape)
             .clipShape(shape)
             .overlay(shape.stroke(LinearGradient(colors: [pal.theme.isDark ? Color.white.opacity(0.14) : pal.line, pal.line], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-            .shadow(color: pal.shadowColor, radius: 14, y: 4)
     }
 
     /// OS 26+ 滚到悬浮条边缘时启用系统柔化边缘效果
@@ -510,7 +455,7 @@ extension View {
     }
 }
 
-/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化 + 自动铺满剩余视口高度
+/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化
 struct ShellListSurfaceContainer<Content: View>: View {
     let pal: WebPalette
     let tabKey: String
@@ -547,8 +492,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
                     .allowsHitTesting(!(showDim && hasContent))
             }
         }
-        .muzikoSurfaceCard(pal: pal, fillHeight: true, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
-        .layoutPriority(1)
+        .muzikoSurfaceCard(pal: pal, minHeight: (!showSkeleton && !hasContent) ? 160 : nil, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
         .task(id: "\(tabKey)|\(isLoading)") {
             guard isLoading else {
                 showDim = false

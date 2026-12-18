@@ -159,14 +159,13 @@ extension MainShellView {
                             }
                         }
                     )
+                    if state.onlineHasMore {
+                        loadMoreButton(tr("加载更多", "Load more"), isLoading: state.onlineLoadingMore) {
+                            Task { await state.loadMoreOnline() }
+                        }
+                        .padding(.top, 4)
+                    }
                 }
-            }
-
-            if state.onlineHasMore {
-                loadMoreButton(tr("加载更多", "Load more"), isLoading: state.onlineLoadingMore) {
-                    Task { await state.loadMoreOnline() }
-                }
-                .padding(.top, 2)
             }
     }
 
@@ -316,13 +315,13 @@ extension MainShellView {
                                 }
                             )
                         }
+                        if state.localRemaining > 0 {
+                            loadMoreButton(tr("加载更多（剩余 \(state.localRemaining) 首）", "Load more (\(state.localRemaining) left)"), isLoading: state.localLoadingMore) {
+                                Task { await state.loadLocalPage(reset: false) }
+                            }
+                            .padding(.top, 4)
+                        }
                     }
-                }
-            }
-
-            if state.localRemaining > 0 {
-                loadMoreButton(tr("加载更多（剩余 \(state.localRemaining) 首）", "Load more (\(state.localRemaining) left)"), isLoading: state.localLoadingMore) {
-                    Task { await state.loadLocalPage(reset: false) }
                 }
             }
     }

@@ -492,7 +492,7 @@ struct DockPlayerConsole: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(track?.title ?? tr("未在播放", "Not Playing"))
                                 .font(.system(size: dense ? 13.5 : 14.5, weight: .medium))
-                                .foregroundStyle(isNowPlayingOpen ? pal.accent : pal.text)
+                                .foregroundStyle(pal.text)
                                 .lineLimit(1)
                                 .frame(height: 18, alignment: .leading)
                             if !isInlineAccessory {
