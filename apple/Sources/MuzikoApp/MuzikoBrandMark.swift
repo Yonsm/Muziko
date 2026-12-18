@@ -943,13 +943,17 @@ public extension MuzikoIconBtn where Glyph == MuzikoSymbolView {
 }
 
 public struct MuzikoAutoScroll<Content: View>: View {
+    public var bleed: CGFloat
     @ViewBuilder public let content: () -> Content
-    public init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
+    public init(bleed: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) {
+        self.bleed = bleed
+        self.content = content
+    }
     public var body: some View {
         ViewThatFits(in: .vertical) {
             content()
             ScrollView(.vertical, showsIndicators: false) { content() }
-                .muzikoVerticalEdgeFade()
+                .muzikoScrollEdgeDividers(bleed: bleed)
         }
     }
 }
@@ -1056,9 +1060,17 @@ private struct MuzikoNoWrapTextView: NSViewRepresentable {
 }
 #endif
 
-private struct MuzikoVerticalEdgeFadeModifier: ViewModifier {
-    let height: CGFloat
+private struct MuzikoScrollEdgeDividersModifier: ViewModifier {
+    let color: Color
+    let bleed: CGFloat
     @State private var edges: UInt8 = 0
+
+    private func edgeLine(_ visible: Bool) -> some View {
+        Rectangle().fill(color).frame(height: 1).padding(.horizontal, -bleed)
+            .opacity(visible ? 1 : 0)
+            .animation(.easeOut(duration: 0.16), value: visible)
+            .allowsHitTesting(false)
+    }
 
     func body(content: Content) -> some View {
         if #available(macOS 15.0, iOS 18.0, *) {
@@ -1070,13 +1082,8 @@ private struct MuzikoVerticalEdgeFadeModifier: ViewModifier {
                 } action: { _, v in
                     if edges != v { edges = v }
                 }
-                .mask {
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: (edges & 1) != 0 ? height : 0)
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: (edges & 2) != 0 ? height : 0)
-                    }
-                }
+                .overlay(alignment: .top) { edgeLine((edges & 1) != 0) }
+                .overlay(alignment: .bottom) { edgeLine((edges & 2) != 0) }
         } else {
             content
         }
@@ -1084,8 +1091,8 @@ private struct MuzikoVerticalEdgeFadeModifier: ViewModifier {
 }
 
 extension View {
-    func muzikoVerticalEdgeFade(height: CGFloat = 16) -> some View {
-        modifier(MuzikoVerticalEdgeFadeModifier(height: height))
+    func muzikoScrollEdgeDividers(color: Color = Color.primary.opacity(0.085), bleed: CGFloat = 0) -> some View {
+        modifier(MuzikoScrollEdgeDividersModifier(color: color, bleed: bleed))
     }
 
     func muzikoInsetCard(pal: WebPalette, radius: CGFloat = 14) -> some View {
@@ -1291,10 +1298,20 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         let measured = ceil(NSHostingController(rootView: bodyView.frame(width: targetW)).sizeThatFits(in: CGSize(width: targetW, height: .greatestFiniteMagnitude)).height)
         let targetH = min(maxContentH, max(120, measured))
         let root: AnyView = measured > maxContentH
-            ? AnyView(ScrollView(.vertical, showsIndicators: true) { bodyView }.muzikoVerticalEdgeFade().frame(width: targetW, height: targetH))
-            : AnyView(bodyView.frame(width: targetW))
+            ? AnyView(ScrollView(.vertical, showsIndicators: true) { bodyView }.muzikoScrollEdgeDividers().frame(width: targetW, height: targetH))
+            : AnyView(bodyView.frame(width: targetW).background(GeometryReader { [weak self, weak win] geo in
+                Color.clear.onValueChange(of: ceil(geo.size.height)) { newH in
+                    let clamped = min(maxContentH, max(120, newH))
+                    guard let win, clamped > 0, abs(clamped - win.contentLayoutRect.height) >= 1 else { return }
+                    DispatchQueue.main.async {
+                        guard let self, win.isVisible, abs(clamped - win.contentLayoutRect.height) >= 1 else { return }
+                        win.setContentSize(NSSize(width: targetW, height: clamped))
+                        self.centerDialog(win, on: win.parent)
+                    }
+                }
+            }))
         let hc = NSHostingController(rootView: root)
-        if #available(macOS 13.0, *) { hc.sizingOptions = measured > maxContentH ? [] : [.preferredContentSize] }
+        if #available(macOS 13.0, *) { hc.sizingOptions = [] }
         win.contentViewController = hc
         win.maxSize = NSSize(width: targetW, height: maxFrameH)
         win.setContentSize(NSSize(width: targetW, height: targetH))
@@ -1307,7 +1324,10 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) {
         guard let win = notification.object as? MacDialogWindow, win.isVisible else { return }
-        centerDialog(win, on: win.parent)
+        DispatchQueue.main.async { [weak self, weak win] in
+            guard let self, let win, win.isVisible else { return }
+            self.centerDialog(win, on: win.parent)
+        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -1404,8 +1424,8 @@ final class MacToastHost {
         let maxPillW = max(220, min(460, (anchorWindow()?.frame.width ?? 520) - 32))
         let pill = MuzikoToastPillView(text: persist && !pushing ? "\(message)  ×" : message, isError: isError, pal: pal, onTap: pushing ? nil : onDismiss).padding(16).frame(maxWidth: maxPillW)
         let hc = NSHostingController(rootView: pill)
-        hc.view.layoutSubtreeIfNeeded()
-        let fit = hc.view.fittingSize
+        if #available(macOS 13.0, *) { hc.sizingOptions = [] }
+        let fit = hc.sizeThatFits(in: CGSize(width: maxPillW + 32, height: .greatestFiniteMagnitude))
         p.contentViewController = hc
         p.setContentSize(NSSize(width: min(maxPillW + 32, max(120, ceil(fit.width))), height: max(56, ceil(fit.height))))
         position(panel: p)

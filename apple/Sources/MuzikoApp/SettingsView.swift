@@ -904,7 +904,7 @@ struct SourcesManageSheet: View {
                                 .muzikoInsetCard(pal: pal, radius: 16)
                             }
                         }
-                        .muzikoVerticalEdgeFade()
+                        .muzikoScrollEdgeDividers(color: pal.line, bleed: 22)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -1120,7 +1120,7 @@ struct DataTransferSheet: View {
             }
 
             HStack(spacing: 8) {
-                MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .md, loading: isCopying) {
+                MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .md, icon: "doc.on.doc", loading: isCopying) {
                     guard !isCopying else { return }
                     isCopying = true
                     textError = nil

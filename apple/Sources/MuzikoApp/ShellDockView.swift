@@ -286,6 +286,7 @@ private struct DockTabButtonView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.muzikoPlain)
+        .animation(.easeOut(duration: 0.16), value: active)
         #if os(macOS)
         .onHover { isHovered = $0 }
         #endif
@@ -452,11 +453,6 @@ struct DockPlayerConsole: View {
         let coverSize: CGFloat = isInlineAccessory ? 28 : (!showProgressRow ? 32 : (isCompact ? 34 : 38))
         let coverRadius: CGFloat = isInlineAccessory ? 7 : (!showProgressRow ? 8 : (isCompact ? 9 : 10))
         let playSize: CGFloat = !showProgressRow ? 32 : (isCompact ? 36 : 38)
-        #if os(macOS)
-        let infoBg = isNowPlayingOpen ? pal.tabLens : (infoHovered ? pal.cardHover : Color.clear)
-        #else
-        let infoBg = isNowPlayingOpen ? pal.tabLens : Color.clear
-        #endif
 
         VStack(spacing: showProgressRow ? 5 : 0) {
             if showProgressRow {
@@ -501,10 +497,12 @@ struct DockPlayerConsole: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, isInlineAccessory ? 4 : 6)
-                    .padding(.vertical, isInlineAccessory ? 2 : 3)
-                    .background(infoBg, in: RoundedRectangle(cornerRadius: isInlineAccessory ? 10 : 12, style: .continuous))
-                    .padding(.horizontal, isInlineAccessory ? -4 : -6)
+                    #if os(macOS)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(infoHovered ? pal.cardHover : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, -6)
+                    #endif
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
