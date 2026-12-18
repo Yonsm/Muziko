@@ -152,7 +152,7 @@ namespace Muziko {
         public string source_badge () {
             if (kind == "radio") return source.length > 0 ? lookup_source_name (source, "radio") : tr ("电台", "Radio");
             if (kind == "podcast") return source.length > 0 ? lookup_source_name (source, "podcast") : tr ("播客", "Podcast");
-            return kind == "library" ? tr ("曲库", "Library") : provider_short_name (source);
+            return kind == "library" ? tr ("曲库", "Lib") : provider_short_name (source);
         }
 
         public string subtitle () {

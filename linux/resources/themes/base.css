@@ -28,9 +28,12 @@ window.muziko-window {
   padding: 2px 6px 2px 2px;
 }
 
-.mz-now-btn.active,
-.mz-now-btn.active:hover {
-  background-color: @mz_tab_lens;
+.mz-now-btn.active .mz-cover {
+  border-color: @mz_accent;
+}
+
+.mz-now-btn.active .mz-row-title {
+  color: @mz_accent;
 }
 
 .mz-brand-mark {
@@ -648,14 +651,18 @@ scrollbar slider:hover {
 .mz-queue-grip {
   min-width: 22px;
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity 150ms ease, color 150ms ease;
 }
 
 .mz-row:hover .mz-queue-grip,
 .mz-row:focus-within .mz-queue-grip,
-.mz-row.dragging .mz-queue-grip,
-.mz-queue-grip:hover {
+.mz-row.dragging .mz-queue-grip {
   opacity: 0.92;
+}
+
+.mz-queue-grip:hover {
+  opacity: 1;
+  color: @mz_text;
 }
 
 .mz-row:hover {
@@ -1077,14 +1084,15 @@ scale.mz-scale slider {
   font-weight: 600;
 }
 
-.mz-lrc-fade-top {
-  background-image: linear-gradient(180deg, @mz_sheet_top, alpha(@mz_sheet_top, 0));
-  min-height: 36px;
+.mz-scroll-edge {
+  background-color: @mz_line;
+  min-height: 1px;
+  opacity: 0;
+  transition: opacity 160ms ease;
 }
 
-.mz-lrc-fade-bottom {
-  background-image: linear-gradient(0deg, @mz_sheet_bottom, alpha(@mz_sheet_bottom, 0));
-  min-height: 36px;
+.mz-scroll-edge.visible {
+  opacity: 1;
 }
 
 /* 关于弹窗与 5 色主题圆点 */

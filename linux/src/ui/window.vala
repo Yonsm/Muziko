@@ -32,6 +32,7 @@ namespace Muziko {
         private PodcastPage podcast_page;
         private RadioPage radio_page;
         private MinePage mine_page;
+        private GenericArray<Gtk.ScrolledWindow> page_scrollers = new GenericArray<Gtk.ScrolledWindow> ();
 
         private string active_tab = "";
         private int logged_vip_count = 0;
@@ -285,6 +286,7 @@ namespace Muziko {
             sw.vexpand = true;
             sw.hexpand = true;
             sw.child = page;
+            page_scrollers.add (sw);
             sw.vadjustment.value_changed.connect (() => {
                 var adj = sw.vadjustment;
                 if (adj.upper <= adj.page_size + 40.0 || adj.value + adj.page_size < adj.upper - 360.0) return;
@@ -521,6 +523,10 @@ namespace Muziko {
                 p.margin_start = hpad;
                 p.margin_end = hpad;
                 p.margin_bottom = bpad;
+            }
+            for (int i = 0; i < page_scrollers.length; i++) {
+                var vsb = page_scrollers[i].get_vscrollbar ();
+                if (vsb != null) vsb.margin_bottom = bpad;
             }
 
             int cols = w >= 1200 ? 3 : (w >= 720 ? 2 : 1);

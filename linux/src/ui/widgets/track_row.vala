@@ -703,7 +703,11 @@ namespace Muziko {
 
             var foot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             foot.halign = Gtk.Align.END;
-            var btn_copy_all = new Gtk.Button.with_label (tr ("复制全部", "Copy All"));
+            var btn_copy_all = new Gtk.Button ();
+            var cp_all_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5);
+            var cp_all_ico = new Gtk.Image.from_icon_name ("edit-copy-symbolic"); cp_all_ico.pixel_size = 14;
+            cp_all_box.append (cp_all_ico); cp_all_box.append (new Gtk.Label (tr ("复制全部", "Copy All")));
+            btn_copy_all.child = cp_all_box;
             btn_copy_all.add_css_class ("mz-btn-soft");
             btn_copy_all.clicked.connect (() => copy_text (dlg, all_lines.str, controller));
             foot.append (btn_copy_all);
