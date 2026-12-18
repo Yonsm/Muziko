@@ -180,7 +180,7 @@ struct WebStyleTrackRow: View {
             onPlayNext: enqueueNext,
             onShowAddToPlaylist: onAddToPlaylist,
             onShowTrackInfo: onShowTrackInfo,
-            destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove It") : (onDeleteLocal != nil ? tr("从曲库删除", "Delete from Library") : nil),
+            destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove") : (onDeleteLocal != nil ? tr("删除曲目", "Delete") : nil),
             destructiveSymbol: onRemoveFromPlaylist != nil ? "minus.circle" : "trash",
             onDestructive: onRemoveFromPlaylist ?? onDeleteLocal
         )

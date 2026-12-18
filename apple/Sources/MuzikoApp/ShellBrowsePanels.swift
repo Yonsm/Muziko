@@ -477,16 +477,16 @@ extension MainShellView {
         return WebStyleTrackRow(pal: pal, track: item, badgeText: badge, onPlay: onOpen, onCoverPlay: onPlayLatest, customMenu: {
             let subbed = state.isPodcastSubscribed(feed)
             var items = [
-                MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlayLatest),
+                MuzikoContextItem(title: tr("立即播放", "Play"), symbol: "play.fill", action: onPlayLatest),
             ]
             if state.features.canWriteLibrary {
-                items.append(MuzikoContextItem(title: tr("下载频道", "Download Show"), symbol: "arrow.down.to.line") {
+                items.append(MuzikoContextItem(title: tr("下载频道", "Download"), symbol: "arrow.down.to.line") {
                     Task { if let eps = await state.fetchPodcastForQueue(feed) { state.enqueueDownloads(eps) } }
                 })
             }
-            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.fill" : "heart") { _ = state.togglePodcastSub(feed) })
+            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow"), symbol: subbed ? "heart.fill" : "heart") { _ = state.togglePodcastSub(feed) })
             if !feed.url.isEmpty {
-                items.append(MuzikoContextItem(title: tr("复制链接", "Copy Link"), symbol: "arrow.up.right") { copyToClipboard(feed.url); state.showToast(tr("已复制", "Copied")) })
+                items.append(MuzikoContextItem(title: tr("复制链接", "Copy"), symbol: "arrow.up.right") { copyToClipboard(feed.url); state.showToast(tr("已复制", "Copied")) })
             }
             return items
         })
@@ -631,10 +631,10 @@ extension MainShellView {
         let sub = pl.artist.isEmpty ? (isLibDir ? tr("目录", "Folder") : tr("在线歌单", "Playlist")) : pl.artist
         let item = TrackItem(key: pl.key, kind: "playlist", title: pl.title, artist: sub, source: pl.source, rid: pl.rid, pic: pl.pic, url: "")
         return WebStyleTrackRow(pal: pal, track: item, badgeText: badge, onPlay: onOpen, onCoverPlay: onPlayNow, customMenu: {
-            var items = [MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlayNow)]
+            var items = [MuzikoContextItem(title: tr("立即播放", "Play"), symbol: "play.fill", action: onPlayNow)]
             let localPl = isLocal ? state.playlists.first(where: { $0.id == pl.rid }) : nil
             if !isLibDir && state.features.canWriteLibrary && (!isLocal || (localPl?.items.contains(where: \.isDownloadable) == true)) {
-                items.append(MuzikoContextItem(title: tr("下载歌单", "Download Playlist"), symbol: "arrow.down.to.line") {
+                items.append(MuzikoContextItem(title: tr("下载歌单", "Download"), symbol: "arrow.down.to.line") {
                     let dlDir = tr("歌单", "Playlists") + "/" + (localPl?.name ?? pl.title)
                     if let localPl { state.enqueueDownloads(localPl.items, dir: dlDir) }
                     else { Task { if let tracks = await state.fetchOnlinePlaylistForQueue(pl) { state.enqueueDownloads(tracks, dir: dlDir) } } }
@@ -663,7 +663,7 @@ extension MainShellView {
                     if !push.isEmpty { items.append(.divider()); items.append(contentsOf: push) }
                 }
             } else {
-                items.append(MuzikoContextItem(title: tr("存为歌单", "Save as Playlist"), symbol: "text.badge.plus") {
+                items.append(MuzikoContextItem(title: tr("存为歌单", "Save"), symbol: "text.badge.plus") {
                     Task { await state.importOnlinePlaylistAsLocal(pl) }
                 })
                 let push = pushMenuItems(name: pl.title, fromSource: pl.source, fromId: pl.rid)
@@ -677,7 +677,7 @@ extension MainShellView {
         guard !state.libraryPushing else { return [] }
         return state.exportablePlaylistSources.filter { $0 != fromSource }.map { s in
             let sl = state.features.sourceShortName(s)
-            return MuzikoContextItem(title: tr("推至\(sl)", "Push \(sl)"), symbol: "arrow.up.right") {
+            return MuzikoContextItem(title: tr("推至\(sl)", "→\(sl)"), symbol: "arrow.up.right") {
                 Task { await state.pushPlaylist(source: s, name: name, items: items, dir: dir, fromSource: fromSource, fromId: fromId) }
             }
         }
