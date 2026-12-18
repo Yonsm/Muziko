@@ -30,19 +30,19 @@ void MainWindow::open_header_menu(POINT pt) {
       bool has_music = any_q([](const TrackItem& x) { return x.kind != "radio" && x.kind != "podcast"; });
       bool has_dl = summary_.can_write_library() && any_q([](const TrackItem& x) { return x.is_downloadable(); });
       if (pod_feed) {
-        add(queue_unplayed_only_ ? tr(L"显示全部", L"Show All") : tr(L"只看未听", L"Unplayed Only"), [this]() {
+        add(queue_unplayed_only_ ? tr(L"显示全部", L"Show") : tr(L"只看未听", L"Unheard"), [this]() {
           queue_unplayed_only_ = !queue_unplayed_only_; rebuild_queue_list(false); invalidate(false);
         }, IconKind::Podcast);
         PodcastFeed pf = *pod_feed;
         bool sub = user_store_.is_podcast_subscribed(pf.url);
-        add(sub ? tr(L"取消订阅", L"Unfollow") : tr(L"订阅频道", L"Follow Show"), [this, pf]() {
+        add(sub ? tr(L"取消订阅", L"Unfollow") : tr(L"订阅频道", L"Follow"), [this, pf]() {
           bool added = user_store_.toggle_podcast_sub(pf);
           show_toast((added ? std::string(tr_u8("已订阅：", "Followed: ")) : std::string(tr_u8("已取消订阅：", "Unfollowed: "))) + pf.name, false);
           if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::Podcast) load_mine(); else invalidate(false);
         }, sub ? IconKind::HeartFill : IconKind::Heart);
         has_top = true;
       } else if (!is_pod_q && has_music) {
-        add(tr(L"存为歌单", L"Save as Playlist"), [this]() {
+        add(tr(L"存为歌单", L"Save"), [this]() {
           std::vector<TrackItem> music;
           for (const auto& x : user_store_.queue) if (x.kind != "radio" && x.kind != "podcast") music.push_back(x);
           if (music.empty()) return;
@@ -63,9 +63,9 @@ void MainWindow::open_header_menu(POINT pt) {
       }
       if (user_store_.queue_index >= 0 || user_store_.queue.size() >= 2) {
         if (has_top) menu_sep(items);
-        if (user_store_.queue_index >= 0) add(tr(L"定位当前", L"Locate Current"), [this]() { locate_current_in_queue(); }, IconKind::Play);
+        if (user_store_.queue_index >= 0) add(tr(L"定位当前", L"Locate"), [this]() { locate_current_in_queue(); }, IconKind::Play);
         if (user_store_.queue.size() >= 2) {
-          add(tr(L"打乱队列", L"Shuffle Queue"), [this]() {
+          add(tr(L"打乱队列", L"Shuffle"), [this]() {
             if (user_store_.queue.size() < 2) return;
             queue_sort_mode_.clear(); player_.shuffle_queue(); rebuild_queue_list(false);
             show_toast(tr_u8("已随机打乱待播队列", "Queue shuffled"));
@@ -82,7 +82,7 @@ void MainWindow::open_header_menu(POINT pt) {
         has_top = true;
       }
       if (has_top) menu_sep(items);
-      add(tr(L"清空队列", L"Clear Queue"), [this]() {
+      add(tr(L"清空队列", L"Clear"), [this]() {
         clear_queue_context(); player_.clear_queue(); rebuild_queue_list(true); show_toast(tr_u8("已清空播放队列", "Queue cleared"));
       }, IconKind::Trash, false, true);
       has_top = true;
@@ -142,10 +142,10 @@ void MainWindow::open_header_menu(POINT pt) {
     }
     if (active_tab_ != MainTab::Mine || is_cloud) { add(tr(L"刷新列表", L"Refresh"), [this]() { refresh_current_tab(); }, IconKind::Repeat); has_top = true; }
     if (active_tab_ == MainTab::Library && !summary_.is_remote() && !summary_.root_dir.empty()) {
-      add(tr(L"打开目录", L"Open Folder"), [this]() { open_local_folder(hwnd_, summary_.root_dir, local_dir_filter_); }, IconKind::Folder);
+      add(tr(L"打开目录", L"Folder"), [this]() { open_local_folder(hwnd_, summary_.root_dir, local_dir_filter_); }, IconKind::Folder);
       has_top = true;
     } else if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::LocalPlaylists) {
-      add(tr(L"新建歌单", L"New Playlist"), [this]() { on_command(kCmdNewPlaylist); }, IconKind::PlaylistAdd);
+      add(tr(L"新建歌单", L"Create"), [this]() { on_command(kCmdNewPlaylist); }, IconKind::PlaylistAdd);
       has_top = true;
     }
     if (active_tab_ == MainTab::Library || active_tab_ == MainTab::Mine) {
@@ -162,7 +162,7 @@ void MainWindow::open_header_menu(POINT pt) {
     }
     if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::History && !user_store_.history.empty()) {
       menu_sep(items);
-      add(tr(L"清空历史", L"Clear History"), [this]() {
+      add(tr(L"清空历史", L"Clear"), [this]() {
         if (dialogs::confirm_action(hwnd_, tr(L"清空最近播放", L"Clear History"), tr(L"确定清空最近播放记录？此操作不可撤销。", L"Clear all playback history? This cannot be undone."))) {
           user_store_.clear_history(); load_mine(); show_toast(tr_u8("已清空最近播放", "History cleared"));
         }
@@ -177,7 +177,7 @@ void MainWindow::open_header_menu(POINT pt) {
       if (!exp.empty()) {
         if (has_top) menu_sep(items);
         for (const auto& s : exp) {
-          add(utf8_to_wide(std::string(tr_u8("推至", "Push to ")) + provider_short_name(s)), [this, s, can_push_lib, cur_dir]() {
+          add(utf8_to_wide(std::string(tr_u8("推至", "→")) + provider_short_name(s)), [this, s, can_push_lib, cur_dir]() {
             if (can_push_lib) export_playlist_async(s, "", {}, cur_dir);
             else export_playlist_async(s, tr_u8("音乐收藏", "Favorites"), user_store_.favorites, "");
           }, IconKind::ArrowUpRight);
