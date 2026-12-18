@@ -446,17 +446,15 @@ namespace Muziko {
 
         private void sync_opt_controls (int width) {
             int player_w;
-            bool compact_narrow = width <= 430;
             if (is_dual) {
-                player_w = width - (compact_narrow ? 44 : 60);
+                player_w = width - (is_compact_narrow ? 44 : 60);
             } else {
-                bool compact_wide = width < COMPACT_WIDE_BREAK;
-                int tab_w = compact_wide ? 52 : 66;
-                int extra = compact_wide ? 45 : 65;
+                int tab_w = is_compact_wide ? 52 : 66;
+                int extra = is_compact_wide ? 45 : 65;
                 int tabs_w = visible_tab_count * tab_w + int.max (0, visible_tab_count - 1) * 4 + extra;
                 player_w = width - 32 - tabs_w;
             }
-            btn_lyrics.visible = !compact_narrow;
+            btn_lyrics.visible = !is_compact_narrow;
             int[] opt_costs = { 36, 36, 44, 36, 32, 74 };
             int left = player_w - 410, opt = 0;
             for (int i = 0; i < opt_costs.length; i++) {
@@ -464,7 +462,7 @@ namespace Muziko {
                 left -= opt_costs[i];
                 opt++;
             }
-            int state_key = opt * 2 + (compact_narrow ? 1 : 0);
+            int state_key = opt * 2 + (is_compact_narrow ? 1 : 0);
             if (state_key != last_opt) {
                 last_opt = state_key;
                 fav_fits = opt >= 1;
