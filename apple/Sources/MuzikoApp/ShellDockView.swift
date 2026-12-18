@@ -161,7 +161,7 @@ extension MainShellView {
             let tabBarH: CGFloat = 68
             let tabBtnH: CGFloat = 56
             #endif
-            VStack(spacing: stackGap) {
+            let stacked = VStack(spacing: stackGap) {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
@@ -188,7 +188,15 @@ extension MainShellView {
                 .frame(height: tabBarH)
                 .modifier(DockGlassSurfaceModifier(pal: pal, shape: dockShape))
             }
-            .transition(.opacity)
+            if #available(iOS 26.0, macOS 26.0, *) {
+                GlassEffectContainer(spacing: stackGap) {
+                    stacked
+                }
+                .transition(.opacity)
+            } else {
+                stacked
+                    .transition(.opacity)
+            }
         } else {
             #if os(iOS)
             let unifiedH: CGFloat = 66
@@ -735,12 +743,13 @@ private struct IOS26AccessoryProgressLine: View {
     var body: some View {
         let pct = timeState.duration > 0 ? min(1, max(0, timeState.currentTime / timeState.duration)) : 0
         GeometryReader { geo in
-            Rectangle()
+            Capsule()
                 .fill(accent.opacity(0.75))
                 .frame(width: geo.size.width * pct, height: 2)
         }
         .frame(height: 2)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 22)
+        .padding(.bottom, 1)
         .allowsHitTesting(false)
     }
 }
@@ -754,16 +763,18 @@ struct DockGlassSurfaceModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         #if os(iOS)
-        let shadowR: CGFloat = wide ? 18 : 14, shadowY: CGFloat = wide ? 8 : 6, cardAlpha = 0.62, lineW: CGFloat = 0.75
+        let shadowR: CGFloat = wide ? 18 : 14, shadowY: CGFloat = wide ? 8 : 6, lineW: CGFloat = 0.75
         #else
-        let shadowR: CGFloat = wide ? 22 : 18, shadowY: CGFloat = wide ? 10 : 8, cardAlpha = 0.72, lineW: CGFloat = 1
+        let shadowR: CGFloat = wide ? 22 : 18, shadowY: CGFloat = wide ? 10 : 8, lineW: CGFloat = 1
         #endif
         if #available(iOS 26.0, macOS 26.0, *) {
-            content.glassEffect(.regular.tint(pal.card.opacity(0.35)), in: shape)
+            let tintAlpha: Double = pal.theme == .paper ? 0.38 : 0.30
+            content.glassEffect(.regular.tint(pal.card.opacity(tintAlpha)), in: shape)
         } else {
+            let cardAlpha: Double = pal.theme.isDark ? 0.52 : 0.48
             content
-                .background(.ultraThinMaterial, in: shape)
                 .background(pal.card.opacity(cardAlpha), in: shape)
+                .background(.ultraThinMaterial, in: shape)
                 .overlay(shape.stroke(pal.lineStrong, lineWidth: lineW))
                 .shadow(color: pal.dockShadow, radius: shadowR, y: shadowY)
         }

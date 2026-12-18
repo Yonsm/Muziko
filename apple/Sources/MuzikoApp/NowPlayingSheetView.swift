@@ -13,6 +13,7 @@ public struct NowPlayingSheetView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedPanel: Int
     #if os(iOS)
@@ -34,13 +35,11 @@ public struct NowPlayingSheetView: View {
     private let dockPlayerWidth: CGFloat
     private let dockHasProgress: Bool
     private let bottomInset: CGFloat
-    private let usesSystemBottomInset: Bool
     private let externalLocateToken: Int
     private let externalTopToken: Int
     private let externalPodcastUnplayedOnly: Binding<Bool>?
     @State private var queueLocateToken: Int = 0
     @State private var queueTopToken: Int = 0
-    @State private var scrolledMask: UInt8 = 0
     private let onPanelChange: ((Int) -> Void)?
 
     public init(
@@ -51,7 +50,6 @@ public struct NowPlayingSheetView: View {
         dockPlayerWidth: CGFloat = 800,
         dockHasProgress: Bool = true,
         bottomInset: CGFloat = 0,
-        usesSystemBottomInset: Bool = false,
         externalLocateToken: Int = 0,
         externalTopToken: Int = 0,
         externalPodcastUnplayedOnly: Binding<Bool>? = nil,
@@ -64,7 +62,6 @@ public struct NowPlayingSheetView: View {
         self.dockPlayerWidth = dockPlayerWidth
         self.dockHasProgress = dockHasProgress
         self.bottomInset = bottomInset
-        self.usesSystemBottomInset = usesSystemBottomInset
         self.externalLocateToken = externalLocateToken
         self.externalTopToken = externalTopToken
         self.externalPodcastUnplayedOnly = externalPodcastUnplayedOnly
@@ -94,11 +91,7 @@ public struct NowPlayingSheetView: View {
 
     private var activeUnplayedOnly: Bool { externalPodcastUnplayedOnly?.wrappedValue ?? false }
 
-    private func setScrolled(bit: UInt8, _ on: Bool) {
-        let next = on ? (scrolledMask | bit) : (scrolledMask & ~bit)
-        if scrolledMask != next { scrolledMask = next }
-    }
-    private func setLyricsScrolled(_ on: Bool) { setScrolled(bit: 2, on) }
+    private func setPanel(_ next: Int) { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { selectedPanel = next } }
 
     public var body: some View {
         GeometryReader { geo in
@@ -106,10 +99,8 @@ public struct NowPlayingSheetView: View {
             responsiveBody(cols: cols, size: geo.size)
         }
         .overlay(alignment: .top) {
-            Rectangle().fill(pal.line).frame(height: 1)
-                .offset(y: -6)
-                .opacity(scrolledMask != 0 ? 1 : 0)
-                .animation(.easeOut(duration: 0.16), value: scrolledMask != 0)
+            LinearGradient(colors: [pal.bg, pal.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 12)
                 .allowsHitTesting(false)
         }
         .preferredColorScheme(state.resolvedPreferredColorScheme)
@@ -234,21 +225,23 @@ public struct NowPlayingSheetView: View {
         selectedPanel: Int,
         player: PlaybackManager,
         pal: WebPalette,
+        reduceMotion: Bool = false,
         onSelect: @escaping (Int) -> Void
     ) -> some View {
         let qLabel = queueTabLabel(for: player)
+        let anim: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.16)
         if cols == 2 {
             let rightIsQueue = (selectedPanel == 1)
             MuzikoSegmentBar(items: [
-                (tr("歌词", "Lyrics"), !rightIsQueue, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(2) } }),
-                (qLabel, rightIsQueue, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(1) } })
+                (tr("歌词", "Lyrics"), !rightIsQueue, { withAnimation(anim) { onSelect(2) } }),
+                (qLabel, rightIsQueue, { withAnimation(anim) { onSelect(1) } })
             ], pal: pal)
         } else {
             let locked = (cols >= 3)
             MuzikoSegmentBar(items: [
-                (tr("封面", "Cover"), !locked && selectedPanel == 0, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(0) } }),
-                (tr("歌词", "Lyrics"), !locked && selectedPanel == 2, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(2) } }),
-                (qLabel, !locked && selectedPanel == 1, { withAnimation(.easeInOut(duration: 0.16)) { onSelect(1) } })
+                (tr("封面", "Cover"), !locked && selectedPanel == 0, { withAnimation(anim) { onSelect(0) } }),
+                (tr("歌词", "Lyrics"), !locked && selectedPanel == 2, { withAnimation(anim) { onSelect(2) } }),
+                (qLabel, !locked && selectedPanel == 1, { withAnimation(anim) { onSelect(1) } })
             ], pal: pal)
             .disabled(locked)
         }
@@ -286,43 +279,67 @@ public struct NowPlayingSheetView: View {
     private func responsiveBody(cols: Int, size: CGSize) -> some View {
         let usableH = max(0, size.height - bottomInset)
         let reserve = infoHeightReserve
+        let tightH = usableH < 340
         if cols >= 2 {
             let rightIsQueue = (selectedPanel == 1)
             let colW = max(240, (size.width - hPad * 2 - CGFloat(cols - 1) * muzikoColumnGap) / CGFloat(cols))
-            let tightH = usableH < 320
-            let coverSide = min(colW - (cols == 3 ? 16 : 24), 300, max(tightH ? 64 : 140, usableH - reserve))
-            let coverTap: (() -> Void)? = cols == 2 ? { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = rightIsQueue ? 2 : 1 } } : nil
+            let coverSide = min(colW - (cols == 3 ? 16 : 24), 300, max(tightH ? 84 : 140, usableH - reserve))
+            let coverTap: (() -> Void)? = cols == 2 ? { setPanel(rightIsQueue ? 2 : 1) } : nil
             HStack(alignment: .center, spacing: muzikoColumnGap) {
-                npInfoColumn(coverSize: coverSide, compactHeight: tightH, onCoverTap: coverTap)
-                    .padding(.bottom, bottomInset)
+                scrollableInfoColumn(coverSize: coverSide, usableH: usableH, compactHeight: tightH, onCoverTap: coverTap)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if cols == 3 || !rightIsQueue {
-                    NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset, usesSystemBottomInset: usesSystemBottomInset, onScrollPastTop: setLyricsScrolled)
+                if cols == 3 {
+                    NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                if cols == 3 || rightIsQueue {
                     queueBody(cols: cols, inColumn: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ZStack {
+                        if rightIsQueue {
+                            queueBody(cols: cols, inColumn: true)
+                                .transition(.opacity)
+                        } else {
+                            NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset)
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            }
-            .padding(.horizontal, hPad)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if selectedPanel == 1 {
-            queueBody(cols: cols, inColumn: false)
-        } else if selectedPanel == 2 {
-            NowPlayingLyricsPanel(pal: pal, centered: true, bottomInset: bottomInset, usesSystemBottomInset: usesSystemBottomInset, onScrollPastTop: setLyricsScrolled) {
-                withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 0 }
             }
             .padding(.horizontal, hPad)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            let coverSide = min(296, (size.width - hPad * 2) * 0.78, max(120, usableH - reserve))
-            npInfoColumn(coverSize: coverSide, onCoverTap: { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 2 } })
-                .frame(maxWidth: 380, maxHeight: .infinity)
-                .padding(.horizontal, hPad)
-                .padding(.bottom, bottomInset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                if selectedPanel == 1 {
+                    queueBody(cols: cols, inColumn: false)
+                        .transition(.opacity)
+                } else if selectedPanel == 2 {
+                    NowPlayingLyricsPanel(pal: pal, centered: true, bottomInset: bottomInset) {
+                        setPanel(0)
+                    }
+                    .padding(.horizontal, hPad)
+                    .transition(.opacity)
+                } else {
+                    let coverSide = min(296, (size.width - hPad * 2) * 0.78, max(tightH ? 84 : 120, usableH - reserve))
+                    scrollableInfoColumn(coverSize: coverSide, usableH: usableH, compactHeight: tightH, maxWidth: 380, hPadding: hPad, onCoverTap: { setPanel(2) })
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func scrollableInfoColumn(coverSize: CGFloat, usableH: CGFloat, compactHeight: Bool, maxWidth: CGFloat? = nil, hPadding: CGFloat = 0, onCoverTap: (() -> Void)? = nil) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            npInfoColumn(coverSize: coverSize, compactHeight: compactHeight, onCoverTap: onCoverTap)
+                .frame(maxWidth: maxWidth ?? .infinity)
+                .frame(maxWidth: .infinity, minHeight: max(0, usableH - 12))
+                .padding(.top, 12)
+                .padding(.horizontal, hPadding)
+                .padding(.bottom, bottomInset)
+        }
+        .muzikoScrollBounceBasedOnSize()
+        .muzikoScrollEdgeSoft([.top, .bottom])
     }
 
     private func npInfoColumn(coverSize: CGFloat, compactHeight: Bool = false, onCoverTap: (() -> Void)? = nil) -> some View {
@@ -621,7 +638,7 @@ public struct NowPlayingSheetView: View {
                                 .font(.system(size: 15))
                                 .foregroundStyle(pal.text3)
                                 .multilineTextAlignment(.center)
-                                .padding(.vertical, 60)
+                                .padding(.vertical, 20)
                         } else {
                             LazyVStack(spacing: 4) {
                                 ForEach(Array(visibleIndices.enumerated()), id: \.element) { visIdx, idx in
@@ -631,19 +648,17 @@ public struct NowPlayingSheetView: View {
                             }
                         }
                     }
-                    .muzikoSurfaceCard(pal: pal, minHeight: max(120, geo.size.height - bottomInset - 6), alignment: player.queue.isEmpty ? .center : .topLeading)
-                    .padding(.top, 6)
+                    .muzikoSurfaceCard(pal: pal, minHeight: max(0, geo.size.height - bottomInset - 12), alignment: player.queue.isEmpty ? .center : .topLeading)
+                    .padding(.top, 12)
                     .padding(.horizontal, sideBleed)
-                    .padding(.bottom, usesSystemBottomInset ? 0 : bottomInset)
+                    .padding(.bottom, bottomInset)
                 }
                 .scrollIndicators(.automatic)
-                .muzikoScrollBottomMargin(bottomInset, usesSystemSafeArea: usesSystemBottomInset)
-                .onScrollPastTop { setScrolled(bit: 1, $0) }
-                .padding(.top, -6)
+                .muzikoScrollEdgeSoft([.top, .bottom])
                 .padding(.horizontal, inColumn ? -sideBleed : 0)
                 .coordinateSpace(name: "queueViewport")
             }
-            .onDisappear { setScrolled(bit: 1, false); resetQueueDrag() }
+            .onDisappear { resetQueueDrag() }
             .onValueChange(of: visibleIndices.count) { _ in
                 if draggingQueueIndex != nil { resetQueueDrag() }
             }
@@ -804,8 +819,8 @@ public struct NowPlayingSheetView: View {
                 guard draggingQueueIndex == nil else { return }
                 dismissMuzikoKeyboard()
                 if active && player.isPlayingOrLoading {
-                    if cols == 1 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 0 } }
-                    else if cols == 2 { withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 2 } }
+                    if cols == 1 { setPanel(0) }
+                    else if cols == 2 { setPanel(2) }
                     else { player.togglePlayPause() }
                 } else if active {
                     player.togglePlayPause()
@@ -882,8 +897,6 @@ private struct NowPlayingLyricsPanel: View {
     let pal: WebPalette
     let centered: Bool
     var bottomInset: CGFloat = 0
-    var usesSystemBottomInset: Bool = false
-    var onScrollPastTop: (Bool) -> Void = { _ in }
     var onBackgroundTap: (() -> Void)? = nil
     @State private var lrcPauseAutoUntil: Date = .distantPast
     @State private var hoveredLyricID: Int? = nil
@@ -930,15 +943,12 @@ private struct NowPlayingLyricsPanel: View {
                                 }
                             }
                             .padding(.top, centered ? 80 : 120)
-                            .padding(.bottom, (centered ? 80 : 120) + (usesSystemBottomInset ? 0 : bottomInset))
+                            .padding(.bottom, (centered ? 80 : 120) + bottomInset)
                             .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
                             .contentShape(Rectangle())
                             .onTapGesture { onBackgroundTap?() }
                         }
-                        .muzikoScrollBottomMargin(bottomInset, usesSystemSafeArea: usesSystemBottomInset)
-                        .onScrollPastTop(onScrollPastTop)
-                        .padding(.top, -6)
-                        .onDisappear { onScrollPastTop(false) }
+                        .muzikoScrollEdgeSoft([.top, .bottom])
                         .modifier(LyricScrollPauseModifier {
                             lrcPauseAutoUntil = Date().addingTimeInterval(4.5)
                         })
@@ -1057,14 +1067,6 @@ internal struct PlayPulseModifier: ViewModifier {
     }
 }
 
-private extension View {
-    @ViewBuilder
-    func onScrollPastTop(_ action: @escaping (Bool) -> Void) -> some View {
-        if #available(macOS 15.0, iOS 18.0, *) {
-            onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, v in action(v) }
-        } else { self }
-    }
-}
 
 private struct LyricScrollPauseModifier: ViewModifier {
     let onManualScroll: () -> Void

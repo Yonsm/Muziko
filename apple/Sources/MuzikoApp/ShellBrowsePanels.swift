@@ -95,10 +95,10 @@ extension MainShellView {
         }
     }
 
+    @ViewBuilder
     func discoverPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let entries: [(id: String, name: String)] = [("", tr("全部", "All"))] + state.features.onlineSources.map { ($0, state.features.sourceShortName($0)) }
         let collapse = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: entries.map(\.name), regionLabels: [])
-        return VStack(alignment: .leading, spacing: 14) {
             browseTopBar(hasLeft: state.features.onlineSources.count > 1) {
                 if collapse {
                     let curName = entries.first(where: { $0.id == state.selectedOnlineSource })?.name ?? entries[0].name
@@ -168,7 +168,6 @@ extension MainShellView {
                 }
                 .padding(.top, 2)
             }
-        }
     }
 
     @ViewBuilder
@@ -217,8 +216,8 @@ extension MainShellView {
 
     // MARK: - Panel 2: 曲库 (Library)
 
+    @ViewBuilder
     func libraryPanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
             if isImportingAudio {
                 HStack(spacing: 10) {
@@ -294,7 +293,7 @@ extension MainShellView {
                             #endif
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 56)
+                        .padding(.vertical, 20)
                     } else {
                         emptySurfaceText(state.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("没有匹配的曲目", "No matching tracks"))
                     }
@@ -326,17 +325,18 @@ extension MainShellView {
                     Task { await state.loadLocalPage(reset: false) }
                 }
             }
-        }
     }
 
 
     // MARK: - Panel 3: 播客 (Podcast)
 
+    @ViewBuilder
     func podcastPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
     }
 
     /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
+    @ViewBuilder
     func podcastChannelsView(winW: CGFloat, hPad: CGFloat, colCount: Int, popMaxH: CGFloat) -> some View {
         let enabledPod = state.features.podcastSources
         let plainPods = enabledPod.filter { !(state.features.sourceMeta(for: $0, kind: "podcast")?.region ?? false) }
@@ -387,8 +387,7 @@ extension MainShellView {
             }
         }
 
-        return VStack(alignment: .leading, spacing: 14) {
-            browseTopBar(hasLeft: showPodSourceSeg) {
+        browseTopBar(hasLeft: showPodSourceSeg) {
                 podcastSourceSegment
             } search: {
                 webSearchField(
@@ -459,7 +458,6 @@ extension MainShellView {
                     }
                 }
             }
-        }
     }
 
     func podcastFeedRow(feed: PodcastFeed, badge: String = "", onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
@@ -508,6 +506,7 @@ extension MainShellView {
 
     // MARK: - Panel 4: 电台 (Radio)
 
+    @ViewBuilder
     func radioPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let enabledRadio = state.features.radioSources
         let plainRadios = enabledRadio.filter { !(state.features.sourceMeta(for: $0, kind: "radio")?.region ?? false) }
@@ -547,8 +546,7 @@ extension MainShellView {
             }
         }
 
-        return VStack(alignment: .leading, spacing: 14) {
-            browseTopBar(hasLeft: enabledRadio.count > 1 || !regionRadios.isEmpty) {
+        browseTopBar(hasLeft: enabledRadio.count > 1 || !regionRadios.isEmpty) {
                 radioSourceSegment
             } search: {
                 webSearchField(
@@ -613,7 +611,6 @@ extension MainShellView {
                     )
                 }
             }
-        }
     }
 
     // MARK: - Panel 5: 我的 (Mine)
@@ -682,10 +679,10 @@ extension MainShellView {
         }
     }
 
+    @ViewBuilder
     func minePanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let q = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cloudSrcs = state.loggedInUserPlaylistSources
-        return VStack(alignment: .leading, spacing: 14) {
             webSearchField(
                 placeholder: tr("名称、歌手或天书", "Name, artist, or Tianshu"),
                 text: $mineQuery,
@@ -749,7 +746,22 @@ extension MainShellView {
                 }
             }
 
-            listSurface {
+            let mineHasContent: Bool = {
+                switch mineMode {
+                case .localPlaylists:
+                    return !(q.isEmpty ? state.playlists : state.playlists.filter { $0.name.lowercased().contains(q) }).isEmpty
+                case .cloudPlaylists(let src):
+                    let allPls = state.cloudPlaylists[src] ?? []
+                    return !(q.isEmpty ? allPls : allPls.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) }).isEmpty
+                case .podcast:
+                    let hasSubs = !(q.isEmpty ? state.podcastSubs : state.podcastSubs.filter { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) }).isEmpty
+                    let hasEps = !(q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }).isEmpty
+                    return hasSubs || hasEps
+                default:
+                    return !activeMineTracks.isEmpty
+                }
+            }()
+            listSurface(hasContent: mineHasContent, colCount: colCount) {
                 if mineMode == .localPlaylists {
                     let filteredPls = state.sorted(q.isEmpty ? state.playlists : state.playlists.filter { $0.name.lowercased().contains(q) }, title: \.name)
                     if filteredPls.isEmpty {
@@ -828,6 +840,5 @@ extension MainShellView {
                     }
                 }
             }
-        }
     }
 }

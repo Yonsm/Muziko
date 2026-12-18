@@ -412,7 +412,6 @@ struct MainShellView: View {
         let npCols = showNowPlaying ? nowPlayingColumnCount(winW: winW) : 3
         let showNpSeg = showNowPlaying
         let showBrandTitle = !showNpSeg || winW >= 580
-        let showTagline = winW >= 800 && !showNpSeg
         return ZStack {
             HStack(spacing: 12) {
                 let isBrandHover: Bool = {
@@ -460,23 +459,13 @@ struct MainShellView: View {
                 #endif
                 .help(tr("偏好设置", "Settings"))
 
-                if showTagline {
-                    Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(pal.text3)
-                        .lineLimit(1)
-                        .layoutPriority(-1)
-                        .allowsHitTesting(false)
-                        .transition(.opacity.combined(with: .move(edge: .leading)))
-                }
-
                 Spacer(minLength: winW <= 430 ? 6 : 12)
 
                 MuzikoMenuButton(pal: pal) { headerMenuItems(winW: winW) }
             }
 
             if showNpSeg {
-                NowPlayingSheetView.segmentBar(cols: npCols, selectedPanel: nowPlayingInitialPanel, player: player, pal: pal) { panel in
+                NowPlayingSheetView.segmentBar(cols: npCols, selectedPanel: nowPlayingInitialPanel, player: player, pal: pal, reduceMotion: reduceMotion) { panel in
                     if panel == nowPlayingInitialPanel && panel == 1 {
                         npQueueLocateToken += 1
                     } else {
@@ -485,7 +474,6 @@ struct MainShellView: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.18), value: showTagline)
         .frame(maxWidth: .infinity, minHeight: muzikoNavSide, maxHeight: muzikoNavSide)
         .background {
             #if os(macOS)
@@ -1041,10 +1029,9 @@ struct MainShellView: View {
         topPad: CGFloat,
         bottomPad: CGFloat,
         dockPlayerWidth: CGFloat,
-        dockHasProgress: Bool,
-        usesSystemBottomInset: Bool
+        dockHasProgress: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: muzikoContentGap) {
+        VStack(alignment: .leading, spacing: 2) {
             topHeader(winW: winW)
                 .padding(.horizontal, hPad)
                 .padding(.top, topPad)
@@ -1056,7 +1043,6 @@ struct MainShellView: View {
                 dockPlayerWidth: dockPlayerWidth,
                 dockHasProgress: dockHasProgress,
                 bottomInset: bottomPad,
-                usesSystemBottomInset: usesSystemBottomInset,
                 externalLocateToken: npQueueLocateToken,
                 externalTopToken: npQueueTopToken,
                 externalPodcastUnplayedOnly: $npPodcastUnplayedOnly,
@@ -1086,7 +1072,7 @@ struct MainShellView: View {
                 Tab(value: tab) {
                     let m = shellMetrics(ios26TabSize)
                     ZStack {
-                        shellScrollContent(tab: tab, winW: ios26TabSize.width, winH: ios26TabSize.height, m: m, bottomPad: muzikoContentGap, sharedScroll: false)
+                        shellScrollContent(tab: tab, winW: ios26TabSize.width, m: m, sharedScroll: false)
                             .opacity(showNowPlaying ? 0 : 1)
                             .allowsHitTesting(!showNowPlaying)
                             .accessibilityHidden(showNowPlaying)
@@ -1099,8 +1085,7 @@ struct MainShellView: View {
                                 topPad: 8,
                                 bottomPad: muzikoContentGap,
                                 dockPlayerWidth: 0,
-                                dockHasProgress: false,
-                                usesSystemBottomInset: true
+                                dockHasProgress: false
                             )
                             .tint(pal.accent)
                             .zIndex(1)
@@ -1154,52 +1139,37 @@ struct MainShellView: View {
             let m = shellMetrics(proxy.size)
             #if os(iOS)
             let isUnifiedDock = winW >= 720 || (winW > winH && winH < 500)
-            let dockH: CGFloat = isUnifiedDock ? 66 : 120
-            let dockBottomInset: CGFloat = max(8, proxy.safeAreaInsets.bottom - 14)
-            let contentH = winH + proxy.safeAreaInsets.bottom
+            let dockBottomInset: CGFloat = proxy.safeAreaInsets.bottom > 0 ? 0 : 12
             let topPad: CGFloat = 8
             #else
             let isUnifiedDock = winW >= 720
-            let dockH: CGFloat = isUnifiedDock ? 84 : 160
             let dockBottomInset: CGFloat = 12
-            let contentH = winH
             let topPad: CGFloat = 6
             #endif
-            let bottomPad: CGFloat = dockH + dockBottomInset + muzikoContentGap
 
             ScrollViewReader { scrollProxy in
-                ZStack(alignment: .bottom) {
-                    pal.bg.ignoresSafeArea()
+                ZStack {
+                    shellScrollContent(tab: selectedTab, winW: winW, m: m, sharedScroll: true)
+                        .muzikoTabScrollMemory(selectedTab: selectedTab)
+                        .opacity(showNowPlaying ? 0 : 1)
+                        .allowsHitTesting(!showNowPlaying)
+                        .accessibilityHidden(showNowPlaying)
 
-                    ZStack {
-                        shellScrollContent(tab: selectedTab, winW: winW, winH: contentH, m: m, bottomPad: bottomPad, sharedScroll: true)
-                            #if os(iOS)
-                            .ignoresSafeArea(.container, edges: .bottom)
-                            #endif
-                            .muzikoTabScrollMemory(selectedTab: selectedTab)
-                            .opacity(showNowPlaying ? 0 : 1)
-                            .allowsHitTesting(!showNowPlaying)
-                            .accessibilityHidden(showNowPlaying)
-
-                        if showNowPlaying {
-                            embeddedNowPlayingContainer(
-                                winW: winW,
-                                hPad: m.hPad,
-                                isCompact: m.isCompact,
-                                topPad: topPad,
-                                bottomPad: bottomPad,
-                                dockPlayerWidth: dockPlayerWidth(winW: winW, isUnified: isUnifiedDock),
-                                dockHasProgress: true,
-                                usesSystemBottomInset: false
-                            )
-                            #if os(iOS)
-                            .ignoresSafeArea(.container, edges: .bottom)
-                            #endif
-                            .zIndex(1)
-                        }
+                    if showNowPlaying {
+                        embeddedNowPlayingContainer(
+                            winW: winW,
+                            hPad: m.hPad,
+                            isCompact: m.isCompact,
+                            topPad: topPad,
+                            bottomPad: muzikoContentGap,
+                            dockPlayerWidth: dockPlayerWidth(winW: winW, isUnified: isUnifiedDock),
+                            dockHasProgress: true
+                        )
+                        .zIndex(1)
                     }
-                    .animation(npTransitionAnimation, value: showNowPlaying)
-
+                }
+                .animation(npTransitionAnimation, value: showNowPlaying)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     floatingDock(winW: winW, isUnified: isUnifiedDock) {
                         withAnimation(.easeOut(duration: 0.25)) {
                             scrollProxy.scrollTo("__top__", anchor: .top)
@@ -1208,12 +1178,10 @@ struct MainShellView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, m.hPad)
                     .padding(.bottom, dockBottomInset)
-                    #if os(iOS)
-                    .ignoresSafeArea(.container, edges: .bottom)
-                    #endif
                     .animation(.snappy(duration: 0.22), value: isUnifiedDock)
                     .animation(.snappy(duration: 0.2), value: winW < 1024)
                 }
+                .background(pal.bg.ignoresSafeArea())
                 .onValueChange(of: selectedTab) { _ in
                     #if os(iOS)
                     dismissKeyboard()
@@ -1231,71 +1199,42 @@ struct MainShellView: View {
         #endif
     }
 
-    private func hasChipsRow(for tab: MuzikoTab) -> Bool {
-        switch tab {
-        case .mine: return true
-        case .library: return !state.localDirs.isEmpty
-        case .online: return state.onlineSearchMode || !state.filteredBoards.isEmpty || state.onlineLoading || (state.isLoading && !state.isConnected)
-        case .podcast:
-            let remote = state.features.feedIsRemote(kind: "podcast", id: state.podcastSource)
-            let busy = state.podcastLoading || (state.isLoading && !state.isConnected)
-            return state.podcastSearchMode || (remote && (!state.podcastBoards.isEmpty || busy)) || (!remote && Set(state.podcastFeeds.compactMap { $0.category.isEmpty ? nil : $0.category }).count >= 2)
-        case .radio:
-            let remote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
-            let busy = state.radioLoading || (state.isLoading && !state.isConnected)
-            return state.radioSearchMode || (remote && (!state.radioBoards.isEmpty || busy)) || (!remote && !state.radios.isEmpty)
-        }
-    }
-
     @ViewBuilder
-    private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, winH: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
+    private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), sharedScroll: Bool) -> some View {
         #if os(macOS)
-        let topChrome: CGFloat = hasChipsRow(for: tab) ? 162 : 112
+        let topPad: CGFloat = 6
         #else
-        let topChrome: CGFloat = hasChipsRow(for: tab) ? 170 : 120
+        let topPad: CGFloat = 8
         #endif
-        let surfaceMinH = max(240, winH - bottomPad - topChrome)
-        let scroll = ScrollView {
-            VStack(alignment: .leading, spacing: muzikoContentGap) {
-                topHeader(winW: winW)
-                switch tab {
-                case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
-                case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+        GeometryReader { scrollGeo in
+            ScrollView {
+                MuzikoFillVStack(spacing: muzikoContentGap, minHeight: max(0, scrollGeo.size.height - topPad - muzikoContentGap)) {
+                    topHeader(winW: winW)
+                    switch tab {
+                    case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                    case .library: libraryPanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                    case .podcast: podcastPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                    case .radio: radioPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                    case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, m.hPad)
+                .padding(.top, topPad)
+                .padding(.bottom, muzikoContentGap)
+                #if os(iOS)
+                .background(Color.clear.contentShape(Rectangle()).onTapGesture { dismissKeyboard() })
+                #endif
+                .id("__top__")
             }
-            .environment(\.muzikoListSurfaceMinHeight, surfaceMinH)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, m.hPad)
-            #if os(macOS)
-            .padding(.top, 6)
-            #else
-            .padding(.top, 8)
-            #endif
-            .padding(.bottom, sharedScroll ? bottomPad : 0)
             #if os(iOS)
-            .background(Color.clear.contentShape(Rectangle()).onTapGesture { dismissKeyboard() })
+            .scrollDismissesKeyboard(.immediately)
+            .refreshable { await refreshCurrentTabAsync() }
             #endif
-            .id("__top__")
+            .scrollIndicators(.automatic)
+            .overlay(alignment: .top) { if sharedScroll || tab == selectedTab { topStatusOverlay } }
+            .muzikoScrollEdgeSoft([.top, .bottom])
         }
-        #if os(iOS)
-        .scrollDismissesKeyboard(.immediately)
-        .refreshable { await refreshCurrentTabAsync() }
-        #endif
-        .scrollIndicators(.automatic)
-        .overlay(alignment: .top) { if sharedScroll || tab == selectedTab { topStatusOverlay } }
-        .muzikoScrollBottomMargin(bottomPad, usesSystemSafeArea: !sharedScroll)
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            scroll.scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            scroll
-        }
-        #else
-        scroll
-        #endif
     }
 
     // MARK: - Shared Web-Style Building Blocks
@@ -1371,7 +1310,7 @@ struct MainShellView: View {
                     .padding(.top, 2)
             }
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 52)
+        .frame(maxWidth: .infinity).padding(.vertical, 20)
     }
 
     func emptySurfaceText(_ text: String) -> some View {
@@ -1379,7 +1318,7 @@ struct MainShellView: View {
             .font(.system(size: 15))
             .foregroundStyle(pal.text3)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 60)
+            .padding(.vertical, 20)
     }
 
     func responsiveTrackGrid(
