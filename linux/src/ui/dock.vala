@@ -372,7 +372,7 @@ namespace Muziko {
         /**
          * 播放条 4→10 通用自适应（与 macOS ShellDockView 四形态完全对齐）：
          * - >= 1120px：宽屏单条合一（66×64 Tab）
-         * - 720–1119px：紧凑宽屏单条合一（52×64 Tab）
+         * - 720–1119px：紧凑宽屏单条合一（58×64 Tab）
          * - 431–719px：窄屏上下双条（82px 播放条 + 68px 导航栏）
          * - <= 430px：超窄紧凑双条（34px 封面 / 36px 播放键 / 30px 图标）
          */
@@ -449,7 +449,7 @@ namespace Muziko {
             if (is_dual) {
                 player_w = width - (is_compact_narrow ? 44 : 60);
             } else {
-                int tab_w = is_compact_wide ? 52 : 66;
+                int tab_w = is_compact_wide ? 58 : 66;
                 int extra = is_compact_wide ? 45 : 65;
                 int tabs_w = visible_tab_count * tab_w + int.max (0, visible_tab_count - 1) * 4 + extra;
                 player_w = width - 32 - tabs_w;
