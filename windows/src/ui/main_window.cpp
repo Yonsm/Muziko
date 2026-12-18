@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 namespace muziko {
@@ -1032,12 +1033,12 @@ void MainWindow::layout() {
   last_layout_queue_filter_ = false;
   float search_h = show_browse ? kSearchSectionH : 0.0f;
   float chip_bar_h = has_chips ? kChipSectionH : 0.0f;
-  float hpad = (w <= 430.0f) ? 12.0f : 16.0f;
-  float dock_h = DockBar::height_for_width(w - hpad * 2.0f);
+  float hpad = (w <= DockBar::kCompactMaxW) ? 12.0f : 16.0f;
+  float dock_h = DockBar::height_for_width(w);
   float dock_bot = h - 12.0f;
   float dock_top = std::max(kTopBarH, dock_bot - dock_h);
   float dock_clear = (h - dock_top) + 14.0f;
-  dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
+  dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot), w);
   list_.set_scrollbar_right(w - 3.0f);
   if (np_queue_visible()) {
     if (!list_.queue_mode()) {

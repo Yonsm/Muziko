@@ -65,26 +65,11 @@ DockOverflow compute_dock_overflow(float player_w) {
   return ov;
 }
 
-struct DockLayout {
-  bool is_narrow = false;
-  bool compact = false;
-  bool compact_wide = false;
-  DockOverflow ov{};
-  float tab_w = 66.0f, tab_gap = 4.0f;
-  float tx = 0.0f, row_top = 0.0f, row_bot = 0.0f, tab_card_top = 0.0f, pw = 38.0f;
-  float prog_top = 0.0f, prog_bot = 0.0f, time_left = 0.0f, time_right = 0.0f;
-  float ctrl_top = 0.0f, ctrl_bot = 0.0f, info_left = 0.0f, info_right = 0.0f;
-  D2D1_RECT_F queue_rc{}, vol_rc{}, mute_rc{}, sleep_rc{}, speed_rc{}, mode_rc{}, lrc_rc{};
-  D2D1_RECT_F next_rc{}, play_rc{}, prev_rc{}, fav_rc{};
-  float prog_left = 0.0f, prog_right = 0.0f;
-};
-
-DockLayout compute_dock_layout(D2D1_RECT_F b, size_t tab_count) {
+DockLayout compute_dock_layout(D2D1_RECT_F b, float client_w, size_t tab_count) {
   DockLayout L{};
-  const float w = b.right - b.left;
-  L.is_narrow = w < DockBar::kNarrowBreakW;
-  L.compact = w <= DockBar::kCompactDockMaxW;
-  L.compact_wide = !L.is_narrow && w < DockBar::kCompactWideBreakW;
+  L.is_narrow = client_w < DockBar::kNarrowBreakW;
+  L.compact = client_w <= DockBar::kCompactMaxW;
+  L.compact_wide = !L.is_narrow && client_w < DockBar::kCompactWideBreakW;
   L.tab_w = L.compact_wide ? 52.0f : 66.0f;
   L.tab_gap = 4.0f;
   L.row_top = b.top;
@@ -157,14 +142,22 @@ D2D1_RECT_F tab_rect(D2D1_RECT_F b, const DockLayout& L, size_t i, size_t n) {
 
 }  // namespace
 
+const DockLayout& DockBar::cached_layout() const {
+  if (layout_dirty_) {
+    layout_cache_ = compute_dock_layout(bounds_, client_w_, tab_order_.size());
+    layout_dirty_ = false;
+  }
+  return layout_cache_;
+}
+
 DockOverflow DockBar::overflow() const {
-  return compute_dock_layout(bounds_, tab_order_.size()).ov;
+  return cached_layout().ov;
 }
 
 DockHitResult DockBar::hit_test(float x, float y) const {
   if (!pt_in(bounds_, x, y)) return {};
 
-  const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
+  const DockLayout& L = cached_layout();
   if (L.is_narrow) {
     if (y >= L.tab_card_top && y <= bounds_.bottom) {
       for (size_t i = 0; i < tab_order_.size(); ++i) {
@@ -210,14 +203,14 @@ DockHitResult DockBar::hit_test(float x, float y) const {
 }
 
 double DockBar::seek_ratio_for_x(float x) const {
-  const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
+  const DockLayout& L = cached_layout();
   float w = L.prog_right - L.prog_left;
   if (w <= 1.0f) return 0.0;
   return std::clamp<double>(static_cast<double>(x - L.prog_left) / static_cast<double>(w), 0.0, 1.0);
 }
 
 double DockBar::volume_ratio_for_x(float x) const {
-  const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
+  const DockLayout& L = cached_layout();
   float w = L.vol_rc.right - L.vol_rc.left;
   if (w <= 1.0f) return 0.0;
   return std::clamp<double>(static_cast<double>(x - L.vol_rc.left) / static_cast<double>(w), 0.0, 1.0);
@@ -246,7 +239,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                      int active_overlay) const {
   if (!ensure_resources(dc, dwrite)) return;
 
-  const DockLayout L = compute_dock_layout(bounds_, tab_order_.size());
+  const DockLayout& L = cached_layout();
 
   auto* brush = brush_.Get();
   auto* fmt = fmt_.Get();
