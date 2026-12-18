@@ -379,10 +379,10 @@ public final class AppState: ObservableObject {
 
     public func sortLabel(for mode: String) -> String {
         switch mode {
-        case "title": return tr("标题升序", "Title ↑")
-        case "title_desc": return tr("标题降序", "Title ↓")
-        case "artist": return tr("歌手升序", "Artist ↑")
-        case "artist_desc": return tr("歌手降序", "Artist ↓")
+        case "title": return tr("标题升序", "Title↑")
+        case "title_desc": return tr("标题降序", "Title↓")
+        case "artist": return tr("歌手升序", "Artist↑")
+        case "artist_desc": return tr("歌手降序", "Artist↓")
         default: return tr("默认排序", "Default")
         }
     }
