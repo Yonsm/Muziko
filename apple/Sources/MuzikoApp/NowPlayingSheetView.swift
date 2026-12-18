@@ -37,9 +37,12 @@ public struct NowPlayingSheetView: View {
     private let bottomInset: CGFloat
     private let externalLocateToken: Int
     private let externalTopToken: Int
+    private let externalToggleToken: Int
     private let externalPodcastUnplayedOnly: Binding<Bool>?
     @State private var queueLocateToken: Int = 0
     @State private var queueTopToken: Int = 0
+    @State private var queueToggleToken: Int = 0
+    @State private var currentQueueRowVisible: Bool = true
     private let onPanelChange: ((Int) -> Void)?
 
     public init(
@@ -52,6 +55,7 @@ public struct NowPlayingSheetView: View {
         bottomInset: CGFloat = 0,
         externalLocateToken: Int = 0,
         externalTopToken: Int = 0,
+        externalToggleToken: Int = 0,
         externalPodcastUnplayedOnly: Binding<Bool>? = nil,
         onPanelChange: ((Int) -> Void)? = nil
     ) {
@@ -64,6 +68,7 @@ public struct NowPlayingSheetView: View {
         self.bottomInset = bottomInset
         self.externalLocateToken = externalLocateToken
         self.externalTopToken = externalTopToken
+        self.externalToggleToken = externalToggleToken
         self.externalPodcastUnplayedOnly = externalPodcastUnplayedOnly
         _selectedPanel = State(initialValue: initialPanel)
         self.onPanelChange = onPanelChange
@@ -111,6 +116,7 @@ public struct NowPlayingSheetView: View {
         .onValueChange(of: selectedPanel) { onPanelChange?($0) }
         .onValueChange(of: externalLocateToken) { _ in queueLocateToken += 1 }
         .onValueChange(of: externalTopToken) { _ in queueTopToken += 1 }
+        .onValueChange(of: externalToggleToken) { _ in queueToggleToken += 1 }
         #if os(iOS)
         .fullScreenCover(item: $addToPlaylistTrack) { track in
             AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
@@ -643,6 +649,7 @@ public struct NowPlayingSheetView: View {
                                 ForEach(Array(visibleIndices.enumerated()), id: \.element) { visIdx, idx in
                                     let item = player.queue[idx]
                                     queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportSize: geo.size)
+                                        .modifier(QueueActiveVisibilityModifier(active: idx == player.currentIndex) { currentQueueRowVisible = $0 })
                                 }
                             }
                         }
@@ -674,6 +681,13 @@ public struct NowPlayingSheetView: View {
             }
             .onValueChange(of: queueTopToken) { _ in
                 if let first = visibleIndices.first {
+                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
+                }
+            }
+            .onValueChange(of: queueToggleToken) { _ in
+                if player.currentIndex >= 0 && player.currentIndex < player.queue.count && visibleIndices.contains(player.currentIndex) && !currentQueueRowVisible {
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
+                } else if let first = visibleIndices.first {
                     withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
                 }
             }
@@ -1500,5 +1514,22 @@ struct TrackInfoSheet: View {
     private func copyText(_ text: String) {
         copyToClipboard(text)
         onCopy()
+    }
+}
+
+private struct QueueActiveVisibilityModifier: ViewModifier {
+    let active: Bool
+    let onChange: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if !active {
+            content
+        } else if #available(iOS 18.0, macOS 15.0, *) {
+            content.onScrollVisibilityChange(threshold: 0.25) { onChange($0) }
+        } else {
+            content
+                .onAppear { onChange(true) }
+                .onDisappear { onChange(false) }
+        }
     }
 }
