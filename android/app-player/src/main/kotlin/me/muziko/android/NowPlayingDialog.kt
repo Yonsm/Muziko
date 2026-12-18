@@ -1095,6 +1095,17 @@ class NowPlayingDialog(
             else -> when (idx) { 1 -> 1; 2 -> 2; else -> 0 }
         }
         val changed = clamped != activePanel
+        if (!changed && clamped == 1 && !isThreeColLayout) {
+            val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
+            val curVis = visPos in queueList.firstVisiblePosition..queueList.lastVisiblePosition
+            if (visPos >= 0 && !curVis) {
+                if (!rootView.isInTouchMode || ctx.isTelevision()) focusQueueRow(visPos)
+                else queueList.smoothScrollToPosition(visPos)
+            } else if (queueList.firstVisiblePosition > 0 || (queueList.childCount > 0 && queueList.getChildAt(0).top < queueList.paddingTop - dp(4))) {
+                queueList.smoothScrollToPosition(0)
+            }
+            return
+        }
         val focusInHidden = (!hasSplitLyrics && clamped != 1 && queuePanel.hasFocus()) || (!hasSplitLyrics && clamped == 1 && nowPlayingPanel.hasFocus())
         activePanel = clamped
         if (animate && changed && ::bodyFrame.isInitialized && !isThreeColLayout) {
