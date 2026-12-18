@@ -308,14 +308,16 @@
   }
   function renderSubChips(opts) {
     if (opts.isRemote) {
-      if (opts.hideEmpty) { renderChips(opts.wrapId, opts.tabsId, [], opts.syncArrows, true); return; }
+      if (!opts.searching && !opts.boards.length) {
+        renderChips(opts.wrapId, opts.tabsId, opts.loading ? 'skeleton' : [], opts.syncArrows, !opts.loading);
+        return;
+      }
       const chips = opts.searching ? [[tr('搜索结果 · ', 'Results · ') + opts.resultCount, true, null]] : [];
-      const tabs = opts.boards.length ? opts.boards : (opts.hideEmpty === undefined ? [{ id: '', name: '' }] : []);
-      tabs.forEach((b) => {
+      opts.boards.forEach((b) => {
         const label = b.name || (b.id === '' ? tr('全部', 'All') : '');
         if (label) chips.push([label, !opts.searching && b.id === opts.activeBoard, () => opts.onBoard(b.id)]);
       });
-      renderChips(opts.wrapId, opts.tabsId, chips, opts.syncArrows);
+      renderChips(opts.wrapId, opts.tabsId, chips, opts.syncArrows, !chips.length);
       return;
     }
     const counts = new Map();
@@ -405,6 +407,7 @@
       wrapId: 'podcastBoardWrap', tabsId: 'podcastBoardTabs', syncArrows: syncPodcastArrows,
       source: state.podcastSourceFilter, isRemote: feedIsRemote('podcast', state.podcastSourceFilter), searching: state.podcastListMode === 'search',
       resultCount: filteredPodcastList().length, boards: state.podcastBoards, activeBoard: state.podcastBoard,
+      loading: !!podcastBoardRequest,
       items: basePodcastList(), activeCat: state.podcastCat,
       onBoard: (id) => loadPodcastBoard(id),
       onResetCat: () => { state.podcastCat = ''; },
@@ -547,21 +550,23 @@
     state.podcastQuery = '';
     state.podcastBoard = genre || '';
     state.podcastListMode = 'board';
-    renderPodcastBoards();
     state.podcastList = [];
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
+    renderPodcastBoards();
     try {
       const data = await rpc('podcasts_boards', { country: state.podcastCountry || 'cn', genre: state.podcastBoard, limit: 50 }, request.signal, getApiTimeoutMs());
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
-      if (Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.podcastBoards.length <= 1)) {
-        state.podcastBoards = data.boards;
-        renderPodcastBoards();
-      }
+      podcastBoardRequest = null;
+      const gotBoards = Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.podcastBoards.length <= 1);
+      if (gotBoards) state.podcastBoards = data.boards;
+      if (gotBoards || !state.podcastBoards.length) renderPodcastBoards();
       state.podcastList = (data.list || []).map(normalizePodcastFeed);
       renderPodcastFeedList();
     } catch (err) {
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
+      podcastBoardRequest = null;
+      renderPodcastBoards();
       renderListError($('podcastList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => loadPodcastBoard(genre));
     } finally {
       if (request === podcastBoardRequest) podcastBoardRequest = null;

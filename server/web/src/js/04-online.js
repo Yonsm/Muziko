@@ -94,7 +94,8 @@
     renderSubChips({
       wrapId: 'boardTabsWrap', tabsId: 'boardTabs', syncArrows: syncBoardArrows,
       isRemote: true, searching: state.onlineMode !== 'board', resultCount: state.search.length,
-      boards, activeBoard: state.activeBoard, hideEmpty: !boards.length && state.onlineMode === 'board',
+      boards, activeBoard: state.activeBoard,
+      loading: !boards.length && state.onlineMode === 'board' && boardsLoading,
       onBoard: (id) => loadBoardTracks(id),
     });
   }
@@ -140,15 +141,21 @@
     }
   }
 
-  let onlineRequest = null, boardOffset = 0, boardPage = null, searchOffset = 0, searchPage = null, boardsRequest;
+  let onlineRequest = null, boardOffset = 0, boardPage = null, searchOffset = 0, searchPage = null, boardsRequest, boardsLoading = false;
   async function ensureBoardsLoaded() {
     const wasLoading = !!$('onlineList')?.dataset.loading;
-    if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'));
-    // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
-    const request = boardsRequest || (boardsRequest = rpc('boards', { first: true, limit: 30 }));
+    if (!boardsRequest) {
+      if (!state.boardTracks.length) setListLoading($('onlineList'));
+      boardsLoading = true;
+      // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
+      boardsRequest = rpc('boards', { first: true, limit: 30 });
+    }
+    const request = boardsRequest;
+    if (!state.boards.length && state.activeTab === 'online') renderBoardTabs();
     try {
       const data = await request;
       if (boardsRequest !== request) return;
+      boardsLoading = false;
       state.boards = data.boards || [];
       if (state.activeTab !== 'online' || state.onlineMode !== 'board') { clearListLoading($('onlineList')); renderBoardTabs(); return; }
       if (state.activeBoard) {
@@ -173,9 +180,11 @@
         showCurrentBoard();
       }
     } catch (err) {
-      if (boardsRequest === request) boardsRequest = null;
-      if (state.activeTab === 'online' && state.onlineMode === 'board') renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => { boardsRequest = null; ensureBoardsLoaded(); });
-      else clearListLoading($('onlineList'));
+      if (boardsRequest === request) { boardsRequest = null; boardsLoading = false; }
+      if (state.activeTab === 'online' && state.onlineMode === 'board') {
+        renderBoardTabs();
+        renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => { boardsRequest = null; ensureBoardsLoaded(); });
+      } else clearListLoading($('onlineList'));
     }
   }
   function beginOnline(mode) {

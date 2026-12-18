@@ -146,6 +146,7 @@
       wrapId: 'radioBoardWrap', tabsId: 'radioBoardTabs', syncArrows: syncRadioArrows,
       source: state.radioSourceFilter, isRemote: feedIsRemote('radio', state.radioSourceFilter), searching: state.radioListMode === 'search',
       resultCount: visibleRadioList().length, boards: state.radioBoards, activeBoard: state.radioBoard,
+      loading: !!radioBoardRequest,
       items: filteredRadioList(), activeCat: state.radioCat,
       onBoard: (id) => loadRadioBoard(id),
       onResetCat: () => { state.radioCat = ''; },
@@ -201,29 +202,32 @@
     state.radioBoard = id || '';
     state.radioListMode = searchQ ? 'search' : 'board';
     state.radioCat = '';
-    renderRadioBoards();
     state.radioList = [];
     setListLoading($('radioList'));
     const request = radioBoardRequest = new AbortController();
+    renderRadioBoards();
     try {
       const meta = feedMeta('radio', activeSrc);
       const cc = (meta && meta.region) ? (state.radioCountry || '') : activeSrc;
       const data = await rpc('radios_boards', { country: cc, id: state.radioBoard }, request.signal, getApiTimeoutMs());
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== activeSrc) return;
+      radioBoardRequest = null;
       if (Array.isArray(data.countries) && data.countries.length) {
         state.radioCountries = data.countries;
         renderRadioSources();
       }
-      if (Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.radioBoards.length <= 1)) {
+      const gotBoards = Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.radioBoards.length <= 1);
+      if (gotBoards) {
         state.radioBoards = data.boards;
         if (!state.radioBoard) state.radioBoard = data.boards[0].id || '';
-        renderRadioBoards();
       }
       state.radioList = (data.list || []).map((r) => normalizeRadioItem(r, activeSrc, state.radioCountry || ''));
-      if (searchQ) renderRadioBoards();
+      if (gotBoards || searchQ || !state.radioBoards.length) renderRadioBoards();
       renderRadios();
     } catch (err) {
       if (session !== radioSessionSeq || request !== radioBoardRequest || state.radioSourceFilter !== activeSrc) return;
+      radioBoardRequest = null;
+      renderRadioBoards();
       renderListError($('radioList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => loadRadioBoard(id, searchQ));
     } finally {
       if (request === radioBoardRequest) radioBoardRequest = null;
