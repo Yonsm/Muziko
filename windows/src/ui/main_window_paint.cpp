@@ -118,7 +118,7 @@ bool MainWindow::ensure_paint_resources() {
   }
   if (!title_fmt_) {
     if (FAILED(dw->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL,
-                                    DWRITE_FONT_STRETCH_NORMAL, 18.5f, L"zh-CN", title_fmt_.GetAddressOf())) || !title_fmt_) return false;
+                                    DWRITE_FONT_STRETCH_NORMAL, 18.0f, L"zh-CN", title_fmt_.GetAddressOf())) || !title_fmt_) return false;
     title_fmt_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   }
   struct FmtSpec { Microsoft::WRL::ComPtr<IDWriteTextFormat>* dst; DWRITE_FONT_WEIGHT w; float sz; bool ctr; bool ell; bool vctr; };
@@ -560,20 +560,28 @@ void MainWindow::on_paint() {
   {
     const bool show_title = (overlay_ == OverlayMode::None || w >= 580.0f);
     std::wstring brand_txt = tr(L"众乐乐", L"Muziko");
-    float txt_w = show_title ? (measure_text_w(dw, title_fmt, brand_txt, 200.0f, 40.0f, 64.0f) + 4.0f) : 0.0f;
-    brand_rc_ = D2D1::RectF(14.0f, 7.0f, show_title ? (70.0f + txt_w) : 62.0f, 47.0f);
-    if (brand_hover_) fill_rr(dc, brush, brand_rc_, 11.0f, theme_.surface_hover);
+    float txt_w = show_title ? measure_text_w(dw, title_fmt, brand_txt, 200.0f, 40.0f, 64.0f) : 0.0f;
     D2D1_RECT_F badge_rc{18.0f, 7.0f, 58.0f, 47.0f};
-    card_rr(dc, brush, badge_rc, 11.0f, brand_hover_ ? theme_.surface_hover : theme_.card, theme_.border, 1.0f);
+    brand_rc_ = D2D1::RectF(18.0f, 7.0f, show_title ? (69.0f + txt_w + 6.0f) : 58.0f, 47.0f);
+    if (brand_hover_) {
+      D2D1_COLOR_F hc = theme_.surface_hover;
+      hc.a *= 0.65f;
+      fill_rr(dc, brush, brand_rc_, 12.0f, hc);
+    }
+    fill_rr(dc, brush, {badge_rc.left, badge_rc.top + 2.0f, badge_rc.right, badge_rc.bottom + 3.0f}, 11.0f,
+            D2D1::ColorF(0.0f, 0.0f, 0.0f, theme_.is_dark ? 0.24f : 0.055f));
+    D2D1_COLOR_F badge_bd = theme_.border;
+    if (brand_hover_) badge_bd.a = std::min(1.0f, badge_bd.a * 1.65f);
+    card_rr(dc, brush, badge_rc, 11.0f, brand_hover_ ? theme_.surface_hover : theme_.card, badge_bd, 1.0f);
     brush->SetColor(theme_.accent);
-    dock_.icons().draw(dc, brush, badge_rc, IconKind::Brand, 25.0f);
+    dock_.icons().draw(dc, brush, badge_rc, IconKind::Brand, 26.0f);
     if (show_title) {
-      draw_txt(dc, brush, title_fmt, {66.0f, 7.0f, brand_rc_.right - 4.0f, 47.0f}, brand_txt, brand_hover_ ? theme_.accent : theme_.text_primary);
+      draw_txt(dc, brush, title_fmt, {69.0f, 7.0f, brand_rc_.right - 4.0f, 47.0f}, brand_txt, brand_hover_ ? theme_.accent : theme_.text_primary);
     }
     if (has_visible_update()) {
-      float dx = badge_rc.right - 1.0f, dy = badge_rc.top + 1.0f;
-      brush->SetColor(theme_.bg); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 4.8f, 4.8f), brush);
-      brush->SetColor(theme_.accent); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 3.4f, 3.4f), brush);
+      float dx = badge_rc.right - 2.0f, dy = badge_rc.top + 2.0f;
+      brush->SetColor(theme_.bg); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 5.0f, 5.0f), brush);
+      brush->SetColor(theme_.accent); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 3.8f, 3.8f), brush);
     }
     if (overlay_ != OverlayMode::None) {
       size_t qn = user_store_.queue.size();
