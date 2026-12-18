@@ -476,7 +476,7 @@ struct MainShellView: View {
             }
 
             if showNpSeg {
-                NowPlayingSheetView.segmentBar(cols: npCols, selectedPanel: nowPlayingInitialPanel, player: player, pal: pal) { panel in
+                NowPlayingSheetView.segmentBar(cols: npCols, selectedPanel: nowPlayingInitialPanel, player: player, pal: pal, reduceMotion: reduceMotion) { panel in
                     if panel == nowPlayingInitialPanel && panel == 1 {
                         npQueueLocateToken += 1
                     } else {
