@@ -24,6 +24,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 
@@ -113,9 +114,7 @@ class NowPlayingDialog(
     private lateinit var coverBox: FrameLayout
     private lateinit var coverImg: ImageView
     private lateinit var lyricContainer: LinearLayout
-    private lateinit var lyricEdgeWrap: FrameLayout
     private lateinit var lyricList: ListView
-    private lateinit var queueEdgeWrap: FrameLayout
     private lateinit var lyricEmptyBox: LinearLayout
     private lateinit var lyricEmptyTitle: TextView
     private lateinit var lyricEmptySub: TextView
@@ -241,19 +240,39 @@ class NowPlayingDialog(
         switchPanel(activePanel, animate = false)
     }
 
+    private var dismissing = false
+
+    private fun animateSheet(open: Boolean, onEnd: (() -> Unit)? = null) {
+        rootView.animate().cancel()
+        rootView.pivotX = rootView.width * 0.5f
+        rootView.pivotY = rootView.height.toFloat()
+        val s = if (open) 1f else 0.985f
+        rootView.animate()
+            .alpha(if (open) 1f else 0f)
+            .translationY(if (open) 0f else dp(16).toFloat())
+            .scaleX(s).scaleY(s)
+            .setDuration(if (open) 220L else 160L)
+            .setInterpolator(if (open) android.view.animation.DecelerateInterpolator(1.6f) else android.view.animation.AccelerateDecelerateInterpolator())
+            .withLayer()
+            .apply { if (onEnd != null) withEndAction(onEnd) }
+            .start()
+    }
+
     override fun show() {
+        dismissing = false
         window?.setWindowAnimations(0)
         window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         window?.setDimAmount(0.32f)
         rootView.alpha = 0f
-        rootView.translationY = dp(56).toFloat()
+        rootView.translationY = dp(16).toFloat()
+        rootView.scaleX = 0.985f
+        rootView.scaleY = 0.985f
         super.show()
         uiHandler.removeCallbacks(sleepTick)
         if (engine.sleepTimerMinutes > 0) uiHandler.post(sleepTick)
         rootView.post {
-            if (!isShowing) return@post
-            rootView.animate().alpha(1f).translationY(0f).setDuration(220L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).withLayer().start()
+            if (!isShowing || dismissing) return@post
+            animateSheet(true)
             focusActivePanel()
         }
     }
@@ -278,6 +297,8 @@ class NowPlayingDialog(
     }
 
     fun dismissImmediate() {
+        dismissing = false
+        if (::rootView.isInitialized) rootView.animate().cancel()
         stopEffects()
         if (isShowing) {
             window?.setWindowAnimations(0)
@@ -286,8 +307,11 @@ class NowPlayingDialog(
     }
 
     override fun dismiss() {
+        if (!isShowing || dismissing) return
         stopEffects()
-        super.dismiss()
+        if (!::rootView.isInitialized) { super.dismiss(); return }
+        dismissing = true
+        animateSheet(false) { dismissing = false; if (isShowing) super.dismiss() }
     }
 
     fun refreshTheme() {
@@ -403,6 +427,8 @@ class NowPlayingDialog(
             isVerticalScrollBarEnabled = false
             clipToPadding = false
             setPadding(0, dp(28), 0, dp(48))
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(12))
             adapter = lyricAdapter
             setOnItemClickListener { _, _, pos, _ -> lyricUserScrollUntilMs = 0L; engine.lyrics.getOrNull(pos)?.let { engine.seekTo(it.timeMs.toInt()) } }
             setOnKeyListener { _, code, ev -> if (ev.action == KeyEvent.ACTION_DOWN && (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN)) lyricUserScrollUntilMs = System.currentTimeMillis() + 4500L; false }
@@ -449,8 +475,7 @@ class NowPlayingDialog(
         }
         lyricEmptyBox.addView(lyricEmptyTitle)
         lyricEmptyBox.addView(lyricEmptySub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        lyricEdgeWrap = ctx.wrapScrollEdgeDividers(lyricList, th.line)
-        lyricContainer.addView(lyricEdgeWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        lyricContainer.addView(lyricList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         lyricContainer.addView(lyricEmptyBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return lyricContainer
     }
@@ -675,13 +700,20 @@ class NowPlayingDialog(
                 }
                 coverImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
                 coverBox.addView(coverImg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                val wideCover = minOf(dp(if (isThreeColLayout) 248 else 264), (dm.heightPixels - dp(390)).coerceAtLeast(dp(140)))
+                val wideCover = minOf(dp(if (isThreeColLayout) 248 else 264), (dm.heightPixels - dp(390)).coerceAtLeast(dp(88)))
                 coverWrap.addView(coverBox, LinearLayout.LayoutParams(wideCover, wideCover))
                 leftCol.addView(coverWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
             }
             buildControlsBlock(leftCol)
+            val leftScroll = ScrollView(ctx).apply {
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+                isVerticalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(12))
+                addView(leftCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
             val leftW = dp(if (isThreeColLayout) 316 else 340)
-            split.addView(leftCol, LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(if (isThreeColLayout) 20 else 24) })
+            split.addView(leftScroll, LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(if (isThreeColLayout) 20 else 24) })
             when {
                 isThreeColLayout -> {
                     split.addView(buildLyricContainer(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(20) })
@@ -696,7 +728,7 @@ class NowPlayingDialog(
                     split.addView(rightPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 }
                 else -> {
-                    val side = minOf(dp(264), (dm.heightPixels - dp(96)).coerceAtLeast(dp(140)), (dm.widthPixels - dp(420)).coerceAtLeast(dp(140)))
+                    val side = minOf(dp(264), (dm.heightPixels - dp(96)).coerceAtLeast(dp(88)), (dm.widthPixels - dp(420)).coerceAtLeast(dp(88)))
                     split.addView(buildCoverLyricsStage(side), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 }
             }
@@ -705,7 +737,7 @@ class NowPlayingDialog(
 
         // 窄屏上半区：封面与同步歌词原地切换，下方播控区常驻不动
         val panel = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val coverSide = minOf(dp(280), (dm.widthPixels * 0.76f).toInt(), (dm.heightPixels - dp(380)).coerceAtLeast(dp(140)))
+        val coverSide = minOf(dp(280), (dm.widthPixels * 0.76f).toInt(), (dm.heightPixels - dp(380)).coerceAtLeast(dp(88)))
         panel.addView(buildCoverLyricsStage(coverSide), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
         buildControlsBlock(panel)
         return panel
@@ -734,6 +766,8 @@ class NowPlayingDialog(
             itemsCanFocus = true
             setPadding(0, dp(2), 0, dp(2))
             clipToPadding = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(12))
             adapter = queueAdapter
             setOnItemClickListener { _, _, pos, _ ->
                 val realIdx = cachedVisibleQueueIndices.getOrNull(pos) ?: return@setOnItemClickListener
@@ -754,8 +788,7 @@ class NowPlayingDialog(
         }
         queueDropLine = View(ctx).apply { visibility = View.GONE }
         queueDragGhost = ImageView(ctx).apply { visibility = View.GONE; clipToOutline = true; elevation = dp(10).toFloat(); alpha = 0.94f; scaleX = 1.01f; scaleY = 1.01f }
-        queueEdgeWrap = ctx.wrapScrollEdgeDividers(queueList, th.line)
-        queueCard.addView(queueEdgeWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        queueCard.addView(queueList, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         queueCard.addView(queueDropLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (2.5f * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(2), Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
         queueCard.addView(queueDragGhost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         queueCard.addView(queueEmptyTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -990,7 +1023,6 @@ class NowPlayingDialog(
         }
         if (lyricsVisible) {
             val empty = engine.lyrics.isEmpty()
-            lyricEdgeWrap.visibility = if (empty) View.GONE else View.VISIBLE
             lyricList.visibility = if (empty) View.GONE else View.VISIBLE
             lyricEmptyBox.visibility = if (empty) View.VISIBLE else View.GONE
             if (empty) {
@@ -1071,6 +1103,7 @@ class NowPlayingDialog(
                 addTarget(nowPlayingPanel)
                 addTarget(queuePanel)
                 addTarget(lyricContainer)
+                if (::coverBox.isInitialized) addTarget(coverBox)
             })
         }
         when {
@@ -1143,8 +1176,6 @@ class NowPlayingDialog(
         lyricList.selector = ctx.focusableBg(Color.TRANSPARENT, dp(12), t.accent)
         queueDropLine.background = roundRect(t.accent, dp(2))
         queueEmptyTv.setTextColor(t.text3)
-        lyricEdgeWrap.updateScrollEdgeColor(t.line)
-        queueEdgeWrap.updateScrollEdgeColor(t.line)
 
         dlBar.background = cardBorderBg(t.card, t.lineStrong, dp(999))
         dlSpin.indeterminateTintList = android.content.res.ColorStateList.valueOf(t.accent)
@@ -1395,7 +1426,6 @@ class NowPlayingDialog(
             cachedVisibleQueueIndices = emptyList()
         }
         queueEmptyTv.visibility = if (qSize == 0) View.VISIBLE else View.GONE
-        queueEdgeWrap.visibility = if (qSize == 0) View.GONE else View.VISIBLE
         queueList.visibility = if (qSize == 0) View.GONE else View.VISIBLE
 
         updateLyricsVisibility()
