@@ -1327,14 +1327,13 @@ std::wstring format_core_url_label(const ServiceSummary& s) {
 void about_sync_theme_controls(HWND hwnd, AboutDialogState* st) {
   BOOL en = (st->cur_theme == "paper") ? FALSE : TRUE;
   for (HWND b : {st->btn_mode_light, st->btn_mode_dark, st->btn_mode_auto}) if (b) EnableWindow(b, en);
-  if (st->lbl_theme_name) set_text_redraw(st->lbl_theme_name, theme_display_name(st->cur_theme).c_str(), FALSE);
   apply_dark_titlebar(hwnd, st->tg);
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 COLORREF seg_track_bg(const DialogThemeGdi& tg, bool on_card) {
-  if (on_card) return tg.bg;
-  return tg.is_dark ? mix_colorref(tg.bg, tg.surface, 0.45f) : mix_colorref(tg.bg, tg.border, 0.35f);
+  if (on_card) return tg.is_dark ? mix_colorref(tg.card, tg.border, 0.65f) : mix_colorref(tg.card, tg.border, 0.72f);
+  return tg.is_dark ? mix_colorref(tg.bg, tg.border, 0.60f) : mix_colorref(tg.bg, tg.border, 0.68f);
 }
 
 void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, bool active, COLORREF track_bg, bool header_style = false,
@@ -1356,7 +1355,7 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
   if (active) {
     if (header_style) {
       COLORREF fill = pressed ? tg.hover : tg.card;
-      draw_round_box(hdc, lrc, radius, fill, tg.border, 1);
+      draw_round_box(hdc, lrc, radius, fill, fill, 0);
     } else {
       COLORREF fill = pressed ? mix_colorref(tg.text, tg.bg, 0.16f)
                               : (hovered ? mix_colorref(tg.text, tg.bg, 0.08f) : tg.text);
@@ -1389,6 +1388,14 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
   }
   if (old_f) SelectObject(hdc, old_f);
   if (focused && !disabled) draw_focus_ring(hdc, lrc, radius, tg.accent, dpi);
+}
+
+inline void layout_header_seg(int cw, int seg_y, UINT dpi, RECT& track, RECT& a, RECT& b) {
+  int seg_h = scale_px(32, dpi), pad = scale_px(3, dpi), gap = scale_px(4, dpi), tw = scale_px(80, dpi);
+  int seg_w = tw * 2 + gap + pad * 2, seg_x = (cw - seg_w) / 2, ih = seg_h - pad * 2;
+  track = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
+  a = {seg_x + pad, seg_y + pad, seg_x + pad + tw, seg_y + pad + ih};
+  b = {a.right + gap, seg_y + pad, a.right + gap + tw, seg_y + pad + ih};
 }
 
 void about_scroll_to(HWND hwnd, AboutDialogState* st, int new_y) {
@@ -1471,10 +1478,6 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
         int dot_sz = S(26), dot_gap = S(4), sep_gap_l = S(8), sep_gap_r = S(9);
         int dots_w = 6 * dot_sz + 4 * dot_gap + sep_gap_l + 1 + sep_gap_r;
         int dx = ctrl_right - dots_w, dy = cur_y + (row_h - dot_sz) / 2;
-        int lbl_right = dx - S(10);
-        if (lbl_right - ctrl_x > S(36)) {
-          st->lbl_theme_name = mk_static(hwnd, *st, theme_display_name(st->cur_theme).c_str(), ctrl_x, cur_y + (row_h - S(20)) / 2, lbl_right - ctrl_x, S(20), f_small, true, true, SS_RIGHT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
-        }
         for (int id : {kIdAboutThemeRed, kIdAboutThemeGreen, kIdAboutThemePaper}) {
           mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, id, f_small);
           dx += dot_sz + (id == kIdAboutThemePaper ? sep_gap_l : dot_gap);
@@ -1605,7 +1608,7 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       HDC hdc = bp.dc();
       for (const auto& r : st->card_rects) draw_round_box(hdc, r, st->S(16), st->tg.card, st->tg.border, 1.0f);
       for (const auto& s : st->sep_rects) FillRect(hdc, &s, st->tg.br_border);
-      for (const auto& sr : st->seg_rects) draw_round_box(hdc, sr, (sr.bottom - sr.top) / 2, seg_track_bg(st->tg, true), st->tg.border, 1);
+      for (const auto& sr : st->seg_rects) { COLORREF tbg = seg_track_bg(st->tg, true); draw_round_box(hdc, sr, (sr.bottom - sr.top) / 2, tbg, tbg, 0); }
       if (st->theme_sep_rc.right > st->theme_sep_rc.left) FillRect(hdc, &st->theme_sep_rc, st->tg.br_border);
       return 0;
     }
@@ -2176,6 +2179,7 @@ LRESULT CALLBACK multiline_edit_cue_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     InvalidateRect(hwnd, nullptr, TRUE);
     if (HWND p = GetParent(hwnd)) InvalidateRect(p, nullptr, FALSE);
   }
+  if (msg == WM_SIZE || msg == WM_SETTEXT || msg == WM_KEYUP || msg == WM_PASTE) { RECT r{}; GetClientRect(hwnd, &r); bool need = SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0) * scale_px(18, cue->dpi) > (r.bottom - r.top); if (need != ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0)) ShowScrollBar(hwnd, SB_VERT, need); }
   return res;
 }
 
@@ -2555,13 +2559,16 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   st->status_txt_rc = {dx0 + dsz + S(8), y + S(6), (std::max)(dx0 + dsz + S(40), rx), y + st_h - S(6)};
   y += st_h + S(12);
 
-  // 3. 等高主体区（扫码 / 凭据）
+  // 3. 等高主体区（扫码 / 凭据，合并为单帧重绘避免闪烁）
+  SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
   bool is_qr = meta.supports_qr && st->is_qr;
   bool is_manual = !is_qr;
+  bool show_hint = is_manual && !meta.manual_hint.empty();
+  bool show_open = is_manual && !meta.login_url.empty();
   ShowWindow(st->lbl_qr_status, is_qr ? SW_SHOW : SW_HIDE);
-  ShowWindow(st->lbl_manual_hint, SW_HIDE);
+  ShowWindow(st->lbl_manual_hint, show_hint ? SW_SHOW : SW_HIDE);
   ShowWindow(st->edit_cookie, is_manual ? SW_SHOW : SW_HIDE);
-  ShowWindow(st->btn_open_url, SW_HIDE);
+  ShowWindow(st->btn_open_url, show_open ? SW_SHOW : SW_HIDE);
   ShowWindow(st->btn_save, is_manual ? SW_SHOW : SW_HIDE);
 
   if (is_qr) {
@@ -2576,7 +2583,7 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
     MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + gap_s, cw - pad * 2, status_h, FALSE);
   } else {
     int my = y;
-    if (!meta.manual_hint.empty()) {
+    if (show_hint) {
       std::wstring mh = utf8_to_wide(meta.manual_hint);
       set_text_redraw(st->lbl_manual_hint, mh.c_str(), FALSE);
       HDC hdc = GetDC(hwnd); HGDIOBJ old_f = hdc ? SelectObject(hdc, st->f_small) : nullptr;
@@ -2585,7 +2592,6 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
       if (hdc) { if (old_f) SelectObject(hdc, old_f); ReleaseDC(hwnd, hdc); }
       int hh = (std::max)(S(20), static_cast<int>(calc.bottom) + S(4));
       MoveWindow(st->lbl_manual_hint, pad, my, cw - pad * 2, hh, FALSE);
-      ShowWindow(st->lbl_manual_hint, SW_SHOW);
       my += hh + S(10);
     }
     int fbh = S(34), fby = ch - S(18) - fbh, card_h = (std::max)(S(120), fby - S(14) - my);
@@ -2595,18 +2601,18 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
                (st->edit_card_rc.right - st->edit_card_rc.left) - ep * 2,
                (st->edit_card_rc.bottom - st->edit_card_rc.top) - ep * 2, FALSE);
     EnableWindow(st->edit_cookie, !busy);
-    if (!meta.login_url.empty()) {
+    if (show_open) {
       SetWindowTextW(st->btn_open_url, tr(L"打开官网", L"Open Site"));
       MoveWindow(st->btn_open_url, pad, fby, S(108), fbh, FALSE);
       EnableWindow(st->btn_open_url, !busy);
-      ShowWindow(st->btn_open_url, SW_SHOW);
     }
     int sw = S(88);
     MoveWindow(st->btn_save, cw - pad - sw, fby, sw, fbh, FALSE);
     SetWindowTextW(st->btn_save, st->is_saving ? tr(L"保存中…", L"Saving…") : tr(L"保存", L"Save"));
     EnableWindow(st->btn_save, (!busy && has_non_space(read_edit_text(st->edit_cookie))) ? TRUE : FALSE);
   }
-  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+  SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
+  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 bool vip_flat_needs_login(const VipFlatDialogState& st, size_t idx) {
@@ -2769,11 +2775,13 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       BufferedPaint bp(hwnd, *st);
       HDC hdc = bp.dc();
       if (st->plat_bar_rc.right > st->plat_bar_rc.left) {
-        draw_round_box(hdc, st->plat_bar_rc, (st->plat_bar_rc.bottom - st->plat_bar_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
+        COLORREF tbg = seg_track_bg(st->tg, false);
+        draw_round_box(hdc, st->plat_bar_rc, (st->plat_bar_rc.bottom - st->plat_bar_rc.top) / 2, tbg, tbg, 0);
       }
       draw_round_box(hdc, st->status_bar_rc, st->S(12), st->tg.card, st->tg.border, 1);
       if (st->mode_seg_rc.right > st->mode_seg_rc.left) {
-        draw_round_box(hdc, st->mode_seg_rc, (st->mode_seg_rc.bottom - st->mode_seg_rc.top) / 2, seg_track_bg(st->tg, true), st->tg.border, 1);
+        COLORREF mbg = seg_track_bg(st->tg, true);
+        draw_round_box(hdc, st->mode_seg_rc, (st->mode_seg_rc.bottom - st->mode_seg_rc.top) / 2, mbg, mbg, 0);
       }
       draw_round_box(hdc, st->status_dot_rc, (st->status_dot_rc.bottom - st->status_dot_rc.top) / 2, st->status_tint, st->status_tint, 0);
       SetBkMode(hdc, TRANSPARENT);
@@ -3163,12 +3171,14 @@ void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st
 }
 
 void sync_transfer_tab(HWND hwnd, const std::shared_ptr<TransferDialogState>& st) {
+  SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
   bool qr = (st->tab == 0);
   ShowWindow(st->hwnd_qr_status, qr ? SW_SHOW : SW_HIDE);
   ShowWindow(st->btn_open_url, (qr && !st->open_url.empty()) ? SW_SHOW : SW_HIDE);
   for (HWND h : {st->hwnd_text_hint, st->hwnd_edit, st->hwnd_text_status, st->btn_copy, st->btn_import}) ShowWindow(h, qr ? SW_HIDE : SW_SHOW);
   if (qr) start_transfer_qr(hwnd, st, false); else stop_transfer_session(hwnd, st);
-  InvalidateRect(st->btn_tab_qr, nullptr, FALSE); InvalidateRect(st->btn_tab_text, nullptr, FALSE); InvalidateRect(hwnd, nullptr, FALSE);
+  SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
+  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr<TransferDialogState>& st) {
@@ -3179,13 +3189,11 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       HFONT font = st->fonts.add(13, st->dpi);
       st->f_small = st->fonts.add(12, st->dpi);
       RECT rc{}; GetClientRect(hwnd, &rc);
-      int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22);
-      int seg_h = S(32), pad_x = S(7), pad_y = S(3), tab_gap = S(2), tab_w = S(84);
-      int seg_w = tab_w * 2 + tab_gap + pad_x * 2, seg_x = (cw - seg_w) / 2, seg_y = S(12);
-      int content_top = seg_y + seg_h + S(12);
-      st->tab_seg_rc = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
-      st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), seg_x + pad_x, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabQr, font);
-      st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), seg_x + pad_x + tab_w + tab_gap, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabText, font);
+      int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22), seg_y = S(12);
+      RECT ra{}, rb{}; layout_header_seg(cw, seg_y, st->dpi, st->tab_seg_rc, ra, rb);
+      int content_top = st->tab_seg_rc.bottom + S(12);
+      st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), ra.left, ra.top, ra.right - ra.left, ra.bottom - ra.top, kIdTfTabQr, font);
+      st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), rb.left, rb.top, rb.right - rb.left, rb.bottom - rb.top, kIdTfTabText, font);
       int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(128) : S(172);
       int stage_h = (std::max)(S(200), by - S(12) - content_top);
       int status_h = S(24), gap_s = S(12);
@@ -3217,7 +3225,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
     }
     case WM_PAINT: {
       BufferedPaint bp(hwnd, *st);
-      draw_round_box(bp.dc(), st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
+      { COLORREF tbg = seg_track_bg(st->tg, false); draw_round_box(bp.dc(), st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, tbg, tbg, 0); }
       if (st->tab == 0 && st->has_lan) {
         st->qr.paint(bp.dc(), st->dpi, st->tg, st->f_small);
       } else if (st->tab == 1 && st->edit_card_rc.right > st->edit_card_rc.left) {
@@ -3477,14 +3485,12 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       st->btn_font = st->fonts.add(11, st->dpi, FW_MEDIUM);
       HFONT mono_font = st->fonts.add(13, st->dpi, FW_NORMAL, false, L"Consolas");
       RECT rc{}; GetClientRect(hwnd, &rc);
-      int cw = rc.right - rc.left;
-      int seg_h = S(32), pad_x = S(7), pad_y = S(3), tab_gap = S(2), tab_w = S(84);
-      int seg_w = tab_w * 2 + tab_gap + pad_x * 2, seg_x = (cw - seg_w) / 2, seg_y = S(12);
-      st->tab_seg_rc = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
-      st->btn_tab_sw = mk_btn(hwnd, tr(L"开关", L"Switches"), seg_x + pad_x, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdSrcTabSw, st->font);
-      st->btn_tab_ed = mk_btn(hwnd, tr(L"编辑", L"Edit"), seg_x + pad_x + tab_w + tab_gap, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdSrcTabEd, st->font);
+      int cw = rc.right - rc.left, seg_y = S(12);
+      RECT ra{}, rb{}; layout_header_seg(cw, seg_y, st->dpi, st->tab_seg_rc, ra, rb);
+      st->btn_tab_sw = mk_btn(hwnd, tr(L"开关", L"Switches"), ra.left, ra.top, ra.right - ra.left, ra.bottom - ra.top, kIdSrcTabSw, st->font);
+      st->btn_tab_ed = mk_btn(hwnd, tr(L"编辑", L"Edit"), rb.left, rb.top, rb.right - rb.left, rb.bottom - rb.top, kIdSrcTabEd, st->font);
 
-      int pad = S(16), bh = S(34), bw = S(76), gap = S(6), body_w = cw - pad * 2, body_top = seg_y + seg_h + S(12);
+      int pad = S(16), bh = S(34), bw = S(76), gap = S(6), body_w = cw - pad * 2, body_top = st->tab_seg_rc.bottom + S(12);
       int body_h = rc.bottom - body_top - pad * 2 - bh, hint_h = S(20), hint_gap = S(6);
       st->list_rc = {pad, body_top, pad + body_w, body_top + body_h};
       st->sb_on_scroll = [s = st.get()](HWND h, int ny) { if (!s->edit_mode) s->scroll_to(h, ny, true); };
@@ -3503,15 +3509,21 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       st->btn_cp = mk_btn(hwnd, tr(L"天书", L"Tianshu"), pad, by, bw, bh, kIdSrcCopy, st->font);
       st->btn_reset = mk_btn(hwnd, tr(L"默认", L"Default"), pad + bw + gap, by, bw, bh, kIdSrcReset, st->font);
       st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), cw - pad - bw, by, bw, bh, IDOK, st->font);
-      st->sync_view(hwnd);
-      start_sources_op(hwnd, st, {}, "", false, false, true);
+      if (st->loaded) {
+        SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str());
+        st->set_busy(hwnd, false);
+        st->sync_view(hwnd);
+      } else {
+        st->sync_view(hwnd);
+        start_sources_op(hwnd, st, {}, "", false, false, true);
+      }
       return 0;
     }
     case WM_PAINT: {
       BufferedPaint bp(hwnd, *st);
       HDC hdc = bp.dc();
       auto S = [&](int d) { return st->S(d); };
-      draw_round_box(hdc, st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
+      { COLORREF tbg = seg_track_bg(st->tg, false); draw_round_box(hdc, st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, tbg, tbg, 0); }
       if (st->edit_mode && st->edit_card_rc.right > st->edit_card_rc.left) {
         bool focused = (GetFocus() == st->ed);
         draw_round_box(hdc, st->edit_card_rc, S(12), st->tg.surface, focused ? st->tg.accent : st->tg.border, 1);
@@ -3577,8 +3589,10 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
           }
           SelectObject(hdc, old_f);
         }
+        int max_scroll = std::max<int>(0, st->content_h - std::max<int>(1, st->list_rc.bottom - st->list_rc.top));
+        if (st->scroll_y > 2) { RECT et{inner.left, inner.top, inner.right, inner.top + 1}; FillRect(hdc, &et, st->tg.br_border); }
+        if (st->scroll_y < max_scroll - 2) { RECT eb{inner.left, inner.bottom - 1, inner.right, inner.bottom}; FillRect(hdc, &eb, st->tg.br_border); }
         RestoreDC(hdc, saved);
-        draw_round_box(hdc, st->list_rc, S(16), st->tg.card, st->tg.border, 1, false, 0.0f);
       }
       return 0;
     }
@@ -4161,14 +4175,14 @@ void show_vip_dialog(HWND owner, const ServiceSummary& summary, const std::vecto
   if (!summary.read_only) {
     auto st = std::make_shared<VipFlatDialogState>();
     st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
-    run_modal_dialog(owner, L"MuzikoVipFlatDlg", modal_wnd_proc<VipFlatDialogState, vip_flat_msg>, tr(L"平台账号", L"Accounts"), 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+    run_modal_dialog(owner, L"MuzikoVipFlatDlg", modal_wnd_proc<VipFlatDialogState, vip_flat_msg>, tr(L"平台账号", L"Accounts"), 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, WS_EX_COMPOSITED);
     return;
   }
   auto st = std::make_shared<VipDialogState>();
   st->summary = summary; st->sources = std::move(vips); st->vip_list = vip_list; st->on_updated = std::move(on_updated);
   int rows_n = std::max<int>(1, static_cast<int>(st->sources.size()));
   int dyn_h = 76 + rows_n * 64 + (rows_n - 1) * 10;
-  run_modal_dialog(owner, L"MuzikoVipAccountsDlg", modal_wnd_proc<VipDialogState, vip_msg>, tr(L"平台账号", L"Accounts"), 500, dyn_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+  run_modal_dialog(owner, L"MuzikoVipAccountsDlg", modal_wnd_proc<VipDialogState, vip_msg>, tr(L"平台账号", L"Accounts"), 500, dyn_h, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, WS_EX_COMPOSITED);
 }
 
 bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message,
@@ -4186,7 +4200,7 @@ bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& m
 QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta, std::vector<VIPStatus>& vips_out) {
   auto st = std::make_shared<QRDialogState>();
   st->platform = meta.id; st->platform_name = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
-  run_modal_dialog(owner, L"MuzikoQRLoginDlg", modal_wnd_proc<QRDialogState, qr_dialog_msg>, tr(L"扫码登录 · ", L"QR Sign In · ") + st->platform_name, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
+  run_modal_dialog(owner, L"MuzikoQRLoginDlg", modal_wnd_proc<QRDialogState, qr_dialog_msg>, tr(L"扫码登录 · ", L"QR Sign In · ") + st->platform_name, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, WS_EX_COMPOSITED);
   if (st->outcome == QRLoginOutcome::Succeeded && st->has_result_vips) vips_out = std::move(st->result_vips);
   return st->outcome;
 }
@@ -4195,7 +4209,7 @@ bool show_transfer_dialog(HWND owner, const std::string& kind, std::function<voi
   auto st = std::make_shared<TransferDialogState>();
   st->kind = kind; st->on_imported = std::move(on_imported); st->on_copy = std::move(on_copy);
   std::wstring title = (kind == "vip") ? tr(L"平台账号迁移", L"Platform Accounts Transfer") : (kind == "sources" ? tr(L"动态音源迁移", L"Dynamic Sources Transfer") : tr(L"用户数据迁移", L"User Data Transfer"));
-  run_modal_dialog(owner, L"MuzikoTransferDlg", modal_wnd_proc<TransferDialogState, transfer_dialog_msg>, title, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st);
+  run_modal_dialog(owner, L"MuzikoTransferDlg", modal_wnd_proc<TransferDialogState, transfer_dialog_msg>, title, 500, 500, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, WS_EX_COMPOSITED);
   return true;
 }
 
@@ -4203,7 +4217,14 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
   changed_out = false;
   auto st = std::make_shared<SourcesDialogState>();
   st->edit_mode = initial_edit; st->on_copy = std::move(on_copy); st->on_saved = std::move(on_saved);
-  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, st, 0, true);
+  { auto prom = std::make_shared<std::promise<std::pair<bool, MuzikoClient::SourcesResult>>>();
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    auto fut = prom->get_future();
+    std::thread([prom, cancelled]() { MuzikoClient::SourcesResult res; std::string e; bool ok = !cancelled->load() && MuzikoClient{}.manage_sources({}, res, e); if (!cancelled->load()) prom->set_value({ok, std::move(res)}); }).detach();
+    if (fut.wait_for(std::chrono::milliseconds(350)) == std::future_status::ready) { auto [ok, res] = fut.get(); if (ok) { st->res = std::move(res); st->loaded = true; } }
+    else cancelled->store(true);
+  }
+  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, WS_EX_COMPOSITED, true);
   changed_out = st->changed;
   return st->loaded;
 }
