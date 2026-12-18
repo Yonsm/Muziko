@@ -359,12 +359,7 @@
       state.current = Math.max(0, state.queue.indexOf(selected));
       const item = currentTrack();
       const seq = beginMediaSession(item);
-      const sub = trackSubtitle(item);
-      $('nowTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-      $('nowSub').textContent = sub;
-      $('bigTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-      $('bigSub').textContent = sub;
-      renderBigMetaTags(item);
+      syncTrackHeaders(item);
       syncTransportStates();
       if (Number.isFinite(saved.time) && saved.time > 1 && item.kind !== 'radio') {
         $('curTime').textContent = fmtTime(saved.time);

@@ -457,7 +457,7 @@
     thumb.className = 'ov-sb-thumb';
     track.appendChild(thumb);
     host.appendChild(track);
-    let raf = 0, hideTimer = 0, dragging = false;
+    let raf = 0, hideTimer = 0, dragging = false, pendingReveal = false;
     const getMetrics = () => {
       if (isWin) {
         const de = document.documentElement;
@@ -472,6 +472,8 @@
     const setScrollTop = (y) => { if (isWin) window.scrollTo(0, y); else target.scrollTop = y; };
     const sync = () => {
       raf = 0;
+      const wantReveal = pendingReveal;
+      pendingReveal = false;
       const { scrollHeight, clientHeight, scrollTop } = getMetrics();
       const maxScroll = scrollHeight - clientHeight;
       const scrollable = maxScroll > 2 && clientHeight > 0;
@@ -488,17 +490,14 @@
       const ratio = maxScroll > 0 ? Math.max(0, Math.min(1, scrollTop / maxScroll)) : 0;
       thumb.style.height = thumbH + 'px';
       thumb.style.transform = 'translate3d(0,' + (ratio * maxThumbY).toFixed(1) + 'px,0)';
+      if (wantReveal && !(isWin && document.documentElement.classList.contains('overlay-open'))) {
+        track.classList.add('is-active');
+        clearTimeout(hideTimer);
+        if (!dragging) hideTimer = setTimeout(() => { track.classList.remove('is-active'); }, 900);
+      }
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(sync); };
-    const reveal = () => {
-      schedule();
-      if (isWin && document.documentElement.classList.contains('overlay-open')) return;
-      const { scrollHeight, clientHeight } = getMetrics();
-      if (scrollHeight - clientHeight <= 2) return;
-      track.classList.add('is-active');
-      clearTimeout(hideTimer);
-      if (!dragging) hideTimer = setTimeout(() => { track.classList.remove('is-active'); }, 900);
-    };
+    const reveal = () => { pendingReveal = true; schedule(); };
     target.addEventListener('scroll', reveal, { passive: true });
     window.addEventListener('resize', schedule, { passive: true });
     if (typeof ResizeObserver === 'function') {
