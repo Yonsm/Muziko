@@ -1413,6 +1413,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
     if (in_rect(ov_seg_queue_rc_, dip_x, dip_y)) {
       if (overlay_ != OverlayMode::Queue) open_overlay_queue(true);
+      else if (list_.scroll_y() > 4.0f) { list_.smooth_scroll_to_top(); SetTimer(hwnd_, kTimerInertia, 16, nullptr); }
       return;
     }
   }

@@ -361,7 +361,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     if (info_right > text_left + 20.0f) {
       float cy = (L.ctrl_top + L.ctrl_bot) * 0.5f;
       std::wstring title = cur ? utf8_to_wide(cur->title) : tr(L"未在播放", L"Not Playing");
-      brush->SetColor(now_active ? theme.accent : theme.text_primary);
+      brush->SetColor(theme.text_primary);
       dc->DrawText(title.c_str(), static_cast<UINT32>(title.size()), left_fmt,
                    D2D1::RectF(text_left, cy - 17.5f, info_right - 4.0f, cy + 0.5f), brush);
 
