@@ -299,6 +299,12 @@
   .lrc-wrap { scrollbar-width: none; }
   .lrc-wrap::-webkit-scrollbar { display: none; }
   .lrc-list { display: flex; flex-direction: column; gap: 14px; padding: 34% 0 calc(42% + var(--dock-clear)); }
+  @media (max-height: 460px) {
+    .np-cover { width: min(140px, 36vw, max(84px, calc(100dvh - var(--dock-h) - 180px))); border-radius: 14px; }
+    .np-embedded-deck { margin-top: 6px; gap: 6px; }
+    .np-tool-btn.is-compact { height: 40px; }
+    .lrc-list { padding: 18% 0 calc(22% + var(--dock-clear)); }
+  }
   .lrc-list.is-empty { flex: 1; justify-content: center; align-items: center; padding: 24px 12px var(--dock-clear); }
   .lrc-empty-state {
     display: flex;
