@@ -435,7 +435,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }.apply {
         divider = null
         dividerHeight = dp(4)
-        setPadding(dp(12), dp(4), dp(12), dp(148))
+        setPadding(dp(12), dp(4), dp(12), dp(8))
         clipToPadding = false
         itemsCanFocus = true
         descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -493,34 +493,8 @@ internal fun PlayerActivity.buildMainLayout(): View {
     listCardWrap.addView(pullIndicatorTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
     listCardWrap.addView(trackListView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-    rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-    // 顶部流光扫描条（固定于安全区最顶边）
-    rootLayout.addView(listScanBar, FrameLayout.LayoutParams(dp(120), dp(2), Gravity.TOP))
-
-    // 覆盖式慢加载浮条（零视觉跳动）
-    slowNoticeTv = TextView(this).apply { textSize = 12.5f; text = tr("网络较慢", "Slow") }
-    slowCancelBtn = TextView(this).apply {
-        text = tr("取消", "Cancel"); textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER
-        minHeight = dp(28); setPadding(dp(10), 0, dp(10), 0); isFocusable = true; setOnClickListener { cancelActiveTabLoading() }
-    }
-    slowNoticeOverlay = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(14), dp(6), dp(8), dp(6)); elevation = dp(6).toFloat(); visibility = View.GONE
-        addView(slowNoticeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
-        addView(slowCancelBtn)
-    }
-    rootLayout.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
-    downloadBar = buildDownloadStatusBar()
-    rootLayout.addView(downloadBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
-    toastTv = TextView(this).apply {
-        textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        gravity = Gravity.CENTER; minHeight = dp(38); setPadding(dp(18), dp(9), dp(18), dp(9)); elevation = dp(8).toFloat()
-        visibility = View.GONE; setOnClickListener { if (!libPushing) toastHide.run() }
-    }
-    rootLayout.addView(toastTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8); leftMargin = dp(16); rightMargin = dp(16) })
-
-    // 底部悬浮 Dock（0.92 半透明叠加于列表上方）
+    // 底部不透明悬浮 Dock（与上方列表严格垂直分区，无重叠遮挡与穿透缝隙）
     dockWrap = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(8), dp(12), dp(12))
@@ -573,14 +547,38 @@ internal fun PlayerActivity.buildMainLayout(): View {
     dockMainRow.addView(miniBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)).apply { bottomMargin = dp(10) })
     dockMainRow.addView(bottomNav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)))
     dockWrap.addView(dockMainRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-    val syncListInsets = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        val botPad = (dockWrap.height + dp(6)).coerceAtLeast(dp(84))
-        if (trackListView.paddingBottom != botPad) {
-            trackListView.setPadding(dp(12), dp(4), dp(12), botPad)
-        }
+
+    val mainCol = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(listCardWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(dockWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
-    dockWrap.addOnLayoutChangeListener(syncListInsets)
+    rootLayout.addView(mainCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+    // 顶部流光扫描条（固定于安全区最顶边）
+    rootLayout.addView(listScanBar, FrameLayout.LayoutParams(dp(120), dp(2), Gravity.TOP))
+
+    // 覆盖式慢加载浮条（零视觉跳动）
+    slowNoticeTv = TextView(this).apply { textSize = 12.5f; text = tr("网络较慢", "Slow") }
+    slowCancelBtn = TextView(this).apply {
+        text = tr("取消", "Cancel"); textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER
+        minHeight = dp(28); setPadding(dp(10), 0, dp(10), 0); isFocusable = true; setOnClickListener { cancelActiveTabLoading() }
+    }
+    slowNoticeOverlay = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(6), dp(8), dp(6)); elevation = dp(6).toFloat(); visibility = View.GONE
+        addView(slowNoticeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        addView(slowCancelBtn)
+    }
+    rootLayout.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+    downloadBar = buildDownloadStatusBar()
+    rootLayout.addView(downloadBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+    toastTv = TextView(this).apply {
+        textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        gravity = Gravity.CENTER; minHeight = dp(38); setPadding(dp(18), dp(9), dp(18), dp(9)); elevation = dp(8).toFloat()
+        visibility = View.GONE; setOnClickListener { if (!libPushing) toastHide.run() }
+    }
+    rootLayout.addView(toastTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8); leftMargin = dp(16); rightMargin = dp(16) })
 
     return rootLayout
 }
@@ -884,7 +882,7 @@ internal fun PlayerActivity.applyCompactLayoutForOrientation() {
 
 internal fun PlayerActivity.syncDockLayout() {
     val th = currentTheme
-    val dockCardBg = alphaColor(th.card, 0.92f)
+    val dockCardBg = th.card
     val screenW = resources.configuration.screenWidthDp
     val compactH = resources.configuration.screenHeightDp in 1..480
     val unified = isWideScreen() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE

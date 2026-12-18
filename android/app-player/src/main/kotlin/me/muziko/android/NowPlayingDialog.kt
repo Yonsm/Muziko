@@ -24,6 +24,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 
@@ -700,13 +701,18 @@ class NowPlayingDialog(
                 }
                 coverImg = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
                 coverBox.addView(coverImg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                val wideCover = minOf(dp(if (isThreeColLayout) 248 else 264), (dm.heightPixels - dp(390)).coerceAtLeast(dp(140)))
+                val wideCover = minOf(dp(if (isThreeColLayout) 248 else 264), (dm.heightPixels - dp(390)).coerceAtLeast(dp(88)))
                 coverWrap.addView(coverBox, LinearLayout.LayoutParams(wideCover, wideCover))
                 leftCol.addView(coverWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
             }
             buildControlsBlock(leftCol)
+            val leftScroll = ScrollView(ctx).apply {
+                isFillViewport = true
+                isVerticalScrollBarEnabled = false
+                addView(leftCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
             val leftW = dp(if (isThreeColLayout) 316 else 340)
-            split.addView(leftCol, LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(if (isThreeColLayout) 20 else 24) })
+            split.addView(leftScroll, LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(if (isThreeColLayout) 20 else 24) })
             when {
                 isThreeColLayout -> {
                     split.addView(buildLyricContainer(), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { rightMargin = dp(20) })
@@ -721,7 +727,7 @@ class NowPlayingDialog(
                     split.addView(rightPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 }
                 else -> {
-                    val side = minOf(dp(264), (dm.heightPixels - dp(96)).coerceAtLeast(dp(140)), (dm.widthPixels - dp(420)).coerceAtLeast(dp(140)))
+                    val side = minOf(dp(264), (dm.heightPixels - dp(96)).coerceAtLeast(dp(88)), (dm.widthPixels - dp(420)).coerceAtLeast(dp(88)))
                     split.addView(buildCoverLyricsStage(side), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 }
             }
@@ -730,7 +736,7 @@ class NowPlayingDialog(
 
         // 窄屏上半区：封面与同步歌词原地切换，下方播控区常驻不动
         val panel = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val coverSide = minOf(dp(280), (dm.widthPixels * 0.76f).toInt(), (dm.heightPixels - dp(380)).coerceAtLeast(dp(140)))
+        val coverSide = minOf(dp(280), (dm.widthPixels * 0.76f).toInt(), (dm.heightPixels - dp(380)).coerceAtLeast(dp(88)))
         panel.addView(buildCoverLyricsStage(coverSide), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(10) })
         buildControlsBlock(panel)
         return panel
