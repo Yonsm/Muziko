@@ -131,7 +131,6 @@ bool MainWindow::ensure_paint_resources() {
       {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 18.5f, true, true, false},
       {&np_sub_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, true, true, false},
       {&np_tag_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 11.0f, true, true, false},
-      {&sub_brand_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
       {&menu_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
   };
   for (auto& sp : specs) {
@@ -534,7 +533,6 @@ void MainWindow::on_paint() {
   if (!ensure_paint_resources()) { d2d_.end_draw(); return; }
 
   float w = d2d_.dip_width();
-  float h = d2d_.dip_height();
   auto* brush = brush_.Get();
   auto* title_fmt = title_fmt_.Get();
   auto* btn_fmt = btn_fmt_.Get();
@@ -569,9 +567,6 @@ void MainWindow::on_paint() {
       float dx = badge_rc.right - 1.0f, dy = badge_rc.top + 1.0f;
       brush->SetColor(theme_.bg); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 4.8f, 4.8f), brush);
       brush->SetColor(theme_.accent); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 3.4f, 3.4f), brush);
-    }
-    if (overlay_ == OverlayMode::None && w >= 800.0f && sub_brand_fmt_) {
-      draw_txt(dc, brush, sub_brand_fmt_.Get(), {brand_rc_.right + 8.0f, 10.0f, w - 70.0f, 44.0f}, tr(L"独乐乐 · 不如众乐乐", L"One World · One Rhythm"), theme_.text_secondary);
     }
     if (overlay_ != OverlayMode::None) {
       size_t qn = user_store_.queue.size();
