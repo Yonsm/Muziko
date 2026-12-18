@@ -81,7 +81,8 @@ namespace Muziko {
             main_vbox.append (header_overlay);
 
             page_stack = new Gtk.Stack ();
-            page_stack.transition_type = Gtk.StackTransitionType.NONE;
+            page_stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
+            page_stack.transition_duration = 140;
             page_stack.vexpand = true;
             page_stack.hexpand = true;
 
