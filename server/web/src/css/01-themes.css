@@ -163,8 +163,49 @@
   html {
     overflow-x: clip;
     overflow-y: auto;
-    scrollbar-gutter: stable;
+    scrollbar-width: none;
   }
+  html::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  /* 统一悬浮滚动条：不占布局宽度，静止自动隐藏，滚动/悬停/拖拽可见 */
+  .ov-sb {
+    position: fixed;
+    top: calc(var(--safe-t) + 6px);
+    bottom: calc(var(--safe-b) + 6px);
+    right: 2px;
+    width: 12px;
+    z-index: 34;
+    opacity: 0;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: opacity 0.24s ease;
+  }
+  .ov-sb.is-scrollable { pointer-events: auto; }
+  .ov-sb.is-active, .ov-sb.is-dragging { opacity: 1; transition-duration: 0.1s; }
+  .ov-sb-thumb {
+    position: absolute;
+    top: 0;
+    right: 2px;
+    width: 6px;
+    min-height: 28px;
+    border-radius: 999px;
+    background: var(--text-3);
+    opacity: 0.45;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+    transition: width 0.14s ease, opacity 0.14s ease, background-color 0.14s ease;
+  }
+  @media (hover: hover) {
+    .ov-sb.is-scrollable:hover { opacity: 1; transition-duration: 0.12s; }
+    .ov-sb.is-scrollable:hover .ov-sb-thumb,
+    .ov-sb.is-dragging .ov-sb-thumb { width: 8px; opacity: 0.72; }
+    .ov-sb.is-dragging .ov-sb-thumb { opacity: 0.88; }
+  }
+  @media (hover: none) {
+    .ov-sb { pointer-events: none !important; width: 8px; }
+    .ov-sb-thumb { width: 4px; right: 2px; }
+  }
+  html.overlay-open .ov-sb.is-page { opacity: 0 !important; pointer-events: none !important; }
   html, body {
     min-height: 100%;
     background-color: var(--bg);

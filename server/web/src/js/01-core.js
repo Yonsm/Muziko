@@ -447,6 +447,110 @@
     if (edgeRO) edgeRO.observe(el);
     new MutationObserver(() => queueScrollEdge(el)).observe(el, { childList: true, subtree: true });
   });
+  function attachOverlayScrollbar(target, host, extraClass) {
+    if (!target || !host) return null;
+    const isWin = target === window;
+    const track = document.createElement('div');
+    track.className = 'ov-sb' + (extraClass ? ' ' + extraClass : '');
+    track.setAttribute('aria-hidden', 'true');
+    const thumb = document.createElement('div');
+    thumb.className = 'ov-sb-thumb';
+    track.appendChild(thumb);
+    host.appendChild(track);
+    let raf = 0, hideTimer = 0, dragging = false;
+    const getMetrics = () => {
+      if (isWin) {
+        const de = document.documentElement;
+        return {
+          scrollHeight: Math.max(de.scrollHeight, document.body ? document.body.scrollHeight : 0),
+          clientHeight: window.innerHeight || de.clientHeight || 0,
+          scrollTop: window.scrollY || de.scrollTop || 0,
+        };
+      }
+      return { scrollHeight: target.scrollHeight, clientHeight: target.clientHeight, scrollTop: target.scrollTop };
+    };
+    const setScrollTop = (y) => { if (isWin) window.scrollTo(0, y); else target.scrollTop = y; };
+    const sync = () => {
+      raf = 0;
+      const { scrollHeight, clientHeight, scrollTop } = getMetrics();
+      const maxScroll = scrollHeight - clientHeight;
+      const scrollable = maxScroll > 2 && clientHeight > 0;
+      track.classList.toggle('is-scrollable', scrollable);
+      if (!scrollable) {
+        clearTimeout(hideTimer);
+        track.classList.remove('is-active');
+        return;
+      }
+      const trackH = track.clientHeight;
+      if (trackH <= 0) return;
+      const thumbH = Math.max(28, Math.min(trackH, Math.round((clientHeight / scrollHeight) * trackH)));
+      const maxThumbY = Math.max(0, trackH - thumbH);
+      const ratio = maxScroll > 0 ? Math.max(0, Math.min(1, scrollTop / maxScroll)) : 0;
+      thumb.style.height = thumbH + 'px';
+      thumb.style.transform = 'translate3d(0,' + (ratio * maxThumbY).toFixed(1) + 'px,0)';
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(sync); };
+    const reveal = () => {
+      schedule();
+      if (isWin && document.documentElement.classList.contains('overlay-open')) return;
+      const { scrollHeight, clientHeight } = getMetrics();
+      if (scrollHeight - clientHeight <= 2) return;
+      track.classList.add('is-active');
+      clearTimeout(hideTimer);
+      if (!dragging) hideTimer = setTimeout(() => { track.classList.remove('is-active'); }, 900);
+    };
+    target.addEventListener('scroll', reveal, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(schedule);
+      const els = isWin
+        ? [document.documentElement, document.body, document.querySelector('main')]
+        : [target, target.firstElementChild];
+      els.forEach((el) => { if (el) ro.observe(el); });
+    }
+    track.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const { scrollHeight, clientHeight } = getMetrics();
+      const maxScroll = scrollHeight - clientHeight;
+      const trackH = track.clientHeight;
+      if (maxScroll <= 2 || trackH <= 0) return;
+      e.preventDefault();
+      const thumbH = Math.max(28, Math.min(trackH, Math.round((clientHeight / scrollHeight) * trackH)));
+      const maxThumbY = Math.max(1, trackH - thumbH);
+      if (e.target !== thumb) {
+        const rect = track.getBoundingClientRect();
+        const ty = Math.max(0, Math.min(maxThumbY, e.clientY - rect.top - thumbH / 2));
+        setScrollTop((ty / maxThumbY) * maxScroll);
+      }
+      const startY = e.clientY, startTop = getMetrics().scrollTop;
+      dragging = true;
+      clearTimeout(hideTimer);
+      track.classList.add('is-dragging', 'is-active');
+      try { track.setPointerCapture(e.pointerId); } catch (_) {}
+      const onMove = (ev) => {
+        const dy = ev.clientY - startY;
+        const m = getMetrics(), ms = Math.max(0, m.scrollHeight - m.clientHeight);
+        setScrollTop(Math.max(0, Math.min(ms, startTop + (dy / maxThumbY) * ms)));
+      };
+      const onEnd = () => {
+        dragging = false;
+        track.classList.remove('is-dragging');
+        track.removeEventListener('pointermove', onMove);
+        track.removeEventListener('pointerup', onEnd);
+        track.removeEventListener('pointercancel', onEnd);
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => { track.classList.remove('is-active'); }, 900);
+      };
+      track.addEventListener('pointermove', onMove);
+      track.addEventListener('pointerup', onEnd);
+      track.addEventListener('pointercancel', onEnd);
+    });
+    schedule();
+    return { sync: schedule };
+  }
+  const pageOvSb = attachOverlayScrollbar(window, document.body, 'is-page');
+  const queueBoxForSb = document.querySelector('.queue-box');
+  const queueOvSb = queueBoxForSb ? attachOverlayScrollbar(queueBoxForSb, queueBoxForSb.parentElement, 'is-queue') : null;
   function openOverlay(box, preferred) {
     if (box.classList.contains('open')) return;
     overlayFocus.set(box, kbdNav ? document.activeElement : null);
