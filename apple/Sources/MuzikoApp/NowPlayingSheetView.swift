@@ -628,7 +628,6 @@ public struct NowPlayingSheetView: View {
                 return idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key)
             }
             : Array(player.queue.indices)
-        let sideBleed: CGFloat = inColumn ? 14 : hPad
         return ScrollViewReader { proxy in
             GeometryReader { geo in
                 ScrollView {
@@ -650,12 +649,13 @@ public struct NowPlayingSheetView: View {
                     }
                     .muzikoSurfaceCard(pal: pal, minHeight: player.queue.isEmpty ? 160 : nil, alignment: player.queue.isEmpty ? .center : .topLeading)
                     .padding(.top, 12)
-                    .padding(.horizontal, sideBleed)
+                    .padding(.leading, inColumn ? 0 : hPad)
+                    .padding(.trailing, hPad)
                     .padding(.bottom, bottomInset)
                 }
                 .scrollIndicators(.automatic)
                 .muzikoScrollEdgeSoft([.top, .bottom])
-                .padding(.horizontal, inColumn ? -sideBleed : 0)
+                .padding(.trailing, inColumn ? -hPad : 0)
                 .coordinateSpace(name: "queueViewport")
             }
             .onDisappear { resetQueueDrag() }
