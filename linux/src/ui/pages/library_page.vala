@@ -38,6 +38,7 @@ namespace Muziko {
         private bool alive = true;
         private ulong[] sig_ids = {};
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
+        private HashTable<string, Gtk.Box> rendered_coll_rows = new HashTable<string, Gtk.Box> (str_hash, str_equal);
 
         public void set_remote_mode (bool remote) { remote_mode = remote; }
 
@@ -97,6 +98,7 @@ namespace Muziko {
 
             sig_ids += ctrl.track_changed.connect (sync_playing_rows);
             sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);
+            sig_ids += ctrl.playlist_loading_changed.connect (sync_playing_rows);
         }
 
         public void set_column_count (int cols) {
@@ -315,7 +317,10 @@ namespace Muziko {
         }
 
         private void sync_playing_rows () {
-            if (alive) TrackRow.sync_rows (rendered_rows, controller);
+            if (!alive) return;
+            TrackRow.sync_rows (rendered_rows, controller);
+            bool has_q = controller.user_store.queue.length > 0, is_pl = controller.is_playing || controller.is_buffering;
+            rendered_coll_rows.foreach ((key, row) => TrackRow.sync_collection_row (row, has_q && controller.active_playlist_key == key, is_pl, controller.loading_playlist_key == key));
         }
 
         private void append_track_rows (int start_idx) {
@@ -350,6 +355,7 @@ namespace Muziko {
             TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
+            rendered_coll_rows.remove_all ();
             var sub_items = new GenericArray<TrackItem> ();
             for (int i = 0; i < tracks.length; i++) if (tracks[i].kind == "playlist") sub_items.add (tracks[i]);
             if (sub_items.length > 0) {
@@ -358,14 +364,17 @@ namespace Muziko {
                 for (int i = 0; i < sub_items.length; i++) {
                     var sd = sub_items[i];
                     var sd_dir = sd.rid;
+                    var dir_key = "_libdir:" + sd_dir;
                     var row = TrackRow.make_collection_row (
                         "", "library", sd.title, sd.artist.length > 0 ? sd.artist : tr ("目录", "Folder"),
                         () => controller.open_playlist_async ("_libdir", sd_dir, false, 500),
                         () => controller.open_playlist_async ("_libdir", sd_dir, true, 500),
                         (anchor, x, y) => dir_context_requested (sd_dir, anchor, x, y),
-                        false, "",
-                        controller.active_playlist_key == ("_libdir:" + sd_dir) && controller.user_store.queue.length > 0
+                        controller.loading_playlist_key == dir_key, "",
+                        controller.active_playlist_key == dir_key && controller.user_store.queue.length > 0,
+                        controller.is_playing || controller.is_buffering
                     );
+                    rendered_coll_rows.insert (dir_key, row);
                     sgrid.attach (row, i % col_count, i / col_count, 1, 1);
                 }
                 list_box.append (sgrid);
@@ -402,6 +411,7 @@ namespace Muziko {
             TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
+            rendered_coll_rows.remove_all ();
             list_box.append (TrackRow.make_error_box (msg, (owned) on_retry));
         }
 
@@ -409,6 +419,7 @@ namespace Muziko {
             TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
+            rendered_coll_rows.remove_all ();
             var lbl = new Gtk.Label (msg);
             lbl.add_css_class ("mz-muted");
             lbl.margin_top = 48;
