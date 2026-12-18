@@ -137,6 +137,7 @@ class MainWindow {
   void apply_titlebar_theme();
   void rebuild_queue_list(bool reset_scroll = false);
   void locate_current_in_queue();
+  void toggle_queue_locate_or_top();
   std::optional<PodcastFeed> queue_podcast_feed() const;
   bool queue_has_podcast_filter() const;
   int queue_real_index(int displayed_idx) const;

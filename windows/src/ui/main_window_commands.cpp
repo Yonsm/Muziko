@@ -811,6 +811,26 @@ void MainWindow::locate_current_in_queue() {
   }
 }
 
+void MainWindow::toggle_queue_locate_or_top() {
+  if (!np_queue_visible()) return;
+  if (user_store_.queue_index >= 0) {
+    for (int i = 0; i < static_cast<int>(queue_row_map_.size()); ++i) {
+      if (queue_row_map_[static_cast<size_t>(i)] == user_store_.queue_index) {
+        if (!list_.is_index_visible(i)) {
+          list_.scroll_to_index_centered(i);
+          invalidate(false);
+          return;
+        }
+        break;
+      }
+    }
+  }
+  if (list_.scroll_y() > 4.0f) {
+    list_.smooth_scroll_to_top();
+    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  }
+}
+
 int MainWindow::queue_real_index(int displayed_idx) const {
   if (!np_queue_visible()) return displayed_idx;
   if (displayed_idx < 0 || displayed_idx >= static_cast<int>(queue_row_map_.size())) return -1;

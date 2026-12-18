@@ -204,6 +204,14 @@ void VirtualList::scroll_to_index_centered(int idx) {
   clamp_scroll();
 }
 
+bool VirtualList::is_index_visible(int idx) const {
+  if (idx < 0 || idx >= static_cast<int>(items_.size())) return true;
+  float rh = row_height();
+  float y = top_inset_ + static_cast<float>(idx / col_count()) * rh;
+  float view_h = std::max(rh, (bounds_.bottom - bounds_.top) - bottom_inset_);
+  return (y + rh) > (scroll_y_ + 16.0f) && y < (scroll_y_ + view_h - 16.0f);
+}
+
 bool VirtualList::is_near_bottom(float threshold_px) const {
   float mscroll = max_scroll();
   if (mscroll <= 0.0f) return false;
