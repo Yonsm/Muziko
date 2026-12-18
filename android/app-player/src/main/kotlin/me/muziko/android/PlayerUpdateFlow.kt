@@ -18,11 +18,9 @@ private val MD_LINE_RE = Regex("^\\s*(?:#{1,6}\\s+(.+)|[-*+]\\s+(.+)|(\\d+\\.)\\
 private val MD_INLINE_RE = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`|\\[([^\\]]+)]\\((https?://[^)]+)\\)|(https?://[^\\s<>()]+)")
 private val MD_FULL_CHANGELOG_RE = Regex("(?i)\\bFull Changelog\\b")
 
-internal fun normalizeUpdateVersion(raw: String) = raw.trim().trimStart('v', 'V').trim()
-internal fun displayUpdateVersion(raw: String) = normalizeUpdateVersion(raw).ifEmpty { "—" }
 private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
 private fun formatUpdateBytes(b: Long) = if (b <= 0L) "" else if (b < 1048576L) "%.0f KB".format(Locale.US, b / 1024.0) else "%.1f MB".format(Locale.US, b / 1048576.0)
-private fun sanitizeApkFilename(rawName: String, ver: String) = rawName.trim().substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').let { if (it.isEmpty()) "muziko-${normalizeUpdateVersion(ver).ifEmpty { "latest" }}.apk" else if (it.endsWith(".apk", true)) it else "$it.apk" }
+private fun sanitizeApkFilename(rawName: String, ver: String) = rawName.trim().substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').let { if (it.isEmpty()) "muziko-${ver.trim().ifEmpty { "latest" }}.apk" else if (it.endsWith(".apk", true)) it else "$it.apk" }
 private fun sha256OfFile(file: File) = MessageDigest.getInstance("SHA-256").apply { val buf = ByteArray(16384); file.inputStream().use { s -> generateSequence { s.read(buf).takeIf { it > 0 } }.forEach { update(buf, 0, it) } } }.digest().toHex()
 private fun lp(w: Int = ViewGroup.LayoutParams.MATCH_PARENT, h: Int = ViewGroup.LayoutParams.WRAP_CONTENT, wt: Float = 0f, l: Int = 0, r: Int = 0, b: Int = 0) = LinearLayout.LayoutParams(w, h, wt).apply { leftMargin = l; rightMargin = r; bottomMargin = b }
 private fun PlayerActivity.txt(t: CharSequence = "", sz: Float = 13f, color: Int, mono: Boolean = false, bold: Boolean = false, init: TextView.() -> Unit = {}) = TextView(this).apply { text = t; textSize = sz; setTextColor(color); if (mono) typeface = if (bold) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE; init() }
@@ -67,8 +65,8 @@ private fun PlayerActivity.uiPrefs() = getSharedPreferences("muziko_ui", Context
 private fun PlayerActivity.refreshAboutIfOpen() { if (aboutDialog?.isShowing == true) showAboutDialog(animate = false) }
 private fun PlayerActivity.applyUpdateResult(info: UpdateInfo) { uiPrefs().edit().putLong(UPDATE_PREF_LAST_CHECK_AT, System.currentTimeMillis()).apply(); latestUpdateInfo = info; updateHeaderBrand(); refreshAboutIfOpen() }
 internal fun PlayerActivity.hasVisibleUpdateBadge(): Boolean {
-    val info = latestUpdateInfo ?: return false; val latest = normalizeUpdateVersion(info.latestVersion)
-    return info.hasUpdate && latest.isNotEmpty() && normalizeUpdateVersion(userStore.getIgnoredUpdateVersion()).let { it.isEmpty() || !it.equals(latest, true) }
+    val info = latestUpdateInfo ?: return false; val latest = info.latestVersion.trim()
+    return info.hasUpdate && latest.isNotEmpty() && userStore.getIgnoredUpdateVersion().trim() != latest
 }
 internal fun PlayerActivity.scheduleAutoUpdateCheck() {
     if (autoUpdateScheduled || !isUiAlive()) return; autoUpdateScheduled = true
@@ -83,10 +81,10 @@ internal fun PlayerActivity.checkForUpdatesManual() {
         main.post {
             updateChecking = false; if (!isUiAlive()) return@post
             res.onSuccess { info ->
-                val latest = normalizeUpdateVersion(info.latestVersion)
-                if (info.hasUpdate && latest.isNotEmpty() && normalizeUpdateVersion(userStore.getIgnoredUpdateVersion()).equals(latest, true)) userStore.setIgnoredUpdateVersion("")
+                val latest = info.latestVersion.trim()
+                if (info.hasUpdate && latest.isNotEmpty() && userStore.getIgnoredUpdateVersion().trim() == latest) userStore.setIgnoredUpdateVersion("")
                 applyUpdateResult(info)
-                if (info.hasUpdate && latest.isNotEmpty()) showUpdateDialog(info) else displayUpdateVersion(info.currentVersion.ifEmpty { BuildConfig.VERSION_NAME }).let { toast(tr("当前已是最新版本（$it）", "You're up to date ($it)")) }
+                if (info.hasUpdate && latest.isNotEmpty()) showUpdateDialog(info) else toast(tr("当前已是最新版本", "You're up to date"))
             }
                 .onFailure { err -> refreshAboutIfOpen(); toast(err.message?.takeIf { it.isNotBlank() } ?: tr("检查更新失败", "Update check failed"), isError = true) }
         }
@@ -108,7 +106,7 @@ internal fun PlayerActivity.installDownloadedApk(apkFile: File): Boolean {
 }
 internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
     val th = currentTheme; updateDialog?.dismissImmediate()
-    val hasDirectApk = info.downloadUrl.isNotBlank(); val curVer = displayUpdateVersion(info.currentVersion.ifEmpty { BuildConfig.VERSION_NAME }); val newVer = displayUpdateVersion(info.latestVersion)
+    val hasDirectApk = info.downloadUrl.isNotBlank(); val curVer = info.currentVersion.ifEmpty { BuildConfig.VERSION_NAME }.ifEmpty { "—" }; val newVer = info.latestVersion.ifEmpty { "—" }
     var downloading = false; var readyApkFile: File? = null; val cancelFlag = AtomicBoolean(false); var dlgRef: MuzikoCardDialog? = null
     val card = box(bg = if (!isTv) android.graphics.drawable.ColorDrawable(th.card) else cardBorderBg(th.card, th.line, dp(22))) { setPadding(dp(20), dp(16), dp(20), dp(18)) }
     card.addView(dialogHeader(tr("发现新版本", "Update Available"), th, bottomPadDp = 10) { cancelFlag.set(true); dlgRef?.dismiss() })
