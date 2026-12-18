@@ -319,10 +319,10 @@ namespace Muziko {
         }
 
         public static string sort_label (string mode) {
-            if (mode == "title") return tr ("标题升序", "Title ↑");
-            if (mode == "title_desc") return tr ("标题降序", "Title ↓");
-            if (mode == "artist") return tr ("歌手升序", "Artist ↑");
-            if (mode == "artist_desc") return tr ("歌手降序", "Artist ↓");
+            if (mode == "title") return tr ("标题升序", "Title↑");
+            if (mode == "title_desc") return tr ("标题降序", "Title↓");
+            if (mode == "artist") return tr ("歌手升序", "Artist↑");
+            if (mode == "artist_desc") return tr ("歌手降序", "Artist↓");
             return tr ("默认排序", "Default");
         }
 

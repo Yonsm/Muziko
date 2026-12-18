@@ -406,11 +406,11 @@ namespace Muziko {
         public void show_online_playlist_menu (Gtk.Widget anchor, TrackItem pl, double x = -1, double y = -1) {
             Gtk.Box box;
             var pop = TrackRow.make_popover (anchor, out box, x, y);
-            var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
+            var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play"), false, "mz-play-symbolic");
             b_play.clicked.connect (() => { pop.popdown (); controller.open_playlist_async (pl.source, pl.rid, false); });
             box.append (b_play);
             if (controller.library_enabled) {
-                var b_dl = TrackRow.make_menu_btn (tr ("下载歌单", "Download Playlist"), false, "mz-download-symbolic");
+                var b_dl = TrackRow.make_menu_btn (tr ("下载歌单", "Download"), false, "mz-download-symbolic");
                 b_dl.clicked.connect (() => {
                     pop.popdown ();
                     new Thread<void> ("muziko-pl-dl", () => {
@@ -426,7 +426,7 @@ namespace Muziko {
                 });
                 box.append (b_dl);
             }
-            var b_imp = TrackRow.make_menu_btn (tr ("存为歌单", "Save as Playlist"), false, "mz-playlist-add-symbolic");
+            var b_imp = TrackRow.make_menu_btn (tr ("存为歌单", "Save"), false, "mz-playlist-add-symbolic");
             b_imp.clicked.connect (() => { pop.popdown (); import_online_playlist (pl); });
             box.append (b_imp);
             if (!summary.read_only) {

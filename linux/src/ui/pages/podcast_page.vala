@@ -571,11 +571,11 @@ namespace Muziko {
                     (anchor, x, y) => {
                         Gtk.Box box;
                         var pop = TrackRow.make_popover (anchor, out box, x, y);
-                        var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play Now"), false, "mz-play-symbolic");
+                        var b_play = TrackRow.make_menu_btn (tr ("立即播放", "Play"), false, "mz-play-symbolic");
                         b_play.clicked.connect (() => { pop.popdown (); open_feed (f, false); });
                         box.append (b_play);
                         if (controller.library_enabled) {
-                            var b_dl = TrackRow.make_menu_btn (tr ("下载频道", "Download Show"), false, "mz-download-symbolic");
+                            var b_dl = TrackRow.make_menu_btn (tr ("下载频道", "Download"), false, "mz-download-symbolic");
                             b_dl.clicked.connect (() => { pop.popdown (); var psrc = controller.user_store.podcast_source; var pcountry = summary.feed_is_remote ("podcast", psrc) ? controller.user_store.podcast_country : ""; new Thread<void> ("muziko-pod-dl", () => { try { var ep_list = client.fetch_podcast_episodes (f, psrc, pcountry); Idle.add (() => { if (alive) controller.download_tracks_requested (ep_list, tr ("播客/", "Podcasts/") + f.name); return Source.REMOVE; }); } catch (ServiceError e) { var err = e.message; Idle.add (() => { if (alive) controller.toast_requested (err.length > 0 ? err : tr ("下载频道失败", "Failed to download show"), true); return Source.REMOVE; }); } }); });
                             box.append (b_dl);
                         }
@@ -589,7 +589,7 @@ namespace Muziko {
                         });
                         box.append (b_sub);
                         if (f.url.length > 0) {
-                            var b_copy = TrackRow.make_menu_btn (tr ("复制链接", "Copy URL"), false, "mz-ext-symbolic");
+                            var b_copy = TrackRow.make_menu_btn (tr ("复制链接", "Copy"), false, "mz-ext-symbolic");
                             b_copy.clicked.connect (() => { pop.popdown (); get_clipboard ().set_text (f.url); controller.toast_requested (tr ("已复制", "Copied"), false); });
                             box.append (b_copy);
                         }
