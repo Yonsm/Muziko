@@ -345,10 +345,7 @@ class NowPlayingDialog(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(if (isShortLandscape) 6 else 12))
         }
-        segWrap = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-        }
+        segWrap = ctx.segTrack()
         tabNowBtn = segButton(tr("封面", "Cover")) {
             if (isThreeColLayout) playPauseBtn.requestFocus() else switchPanel(0)
         }
@@ -1149,10 +1146,10 @@ class NowPlayingDialog(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(t.card, t.bg)
         )
-        segWrap.background = roundRect(t.line, dp(20))
-        styleSegBtn(tabNowBtn, !hasSplitLyrics && activePanel == 0, t, locked = isThreeColLayout)
-        styleSegBtn(tabLyricBtn, (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t, locked = isThreeColLayout)
-        styleSegBtn(tabQueueBtn, activePanel == 1, t, locked = isThreeColLayout)
+        segWrap.background = roundRect(t.line, dp(999))
+        ctx.styleSegTab(tabNowBtn, !hasSplitLyrics && activePanel == 0, t, locked = isThreeColLayout)
+        ctx.styleSegTab(tabLyricBtn, (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t, locked = isThreeColLayout)
+        ctx.styleSegTab(tabQueueBtn, activePanel == 1, t, locked = isThreeColLayout)
 
         closeBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BACK, t.text2, dp(18)))
         closeBtn.background = focusRingBg(t.subtleCircleColor(), dp(20), t.accent)
@@ -1254,11 +1251,6 @@ class NowPlayingDialog(
             dlProgressView.animate().cancel()
             dlProgressView.scaleX = 0.06f
         }
-    }
-
-    private fun styleSegBtn(btn: TextView, active: Boolean, t: MuzikoTheme, locked: Boolean = false) {
-        btn.background = focusRingBg(if (active && !locked) t.card else Color.TRANSPARENT, dp(16), t.accent)
-        btn.setTextColor(if (active || locked) t.text else t.text2)
     }
 
     fun refresh() {
@@ -1498,17 +1490,8 @@ class NowPlayingDialog(
         return Triple(box, icon, label)
     }
 
-    private fun segButton(label: String, onClick: () -> Unit) = TextView(ctx).apply {
-        text = label
-        textSize = 14f
-        typeface = MUZIKO_MEDIUM_TYPEFACE
-        gravity = Gravity.CENTER
-        minHeight = dp(34)
-        isFocusable = true
-        val padH = dp(16)
-        setPadding(padH, 0, padH, 0)
-        setOnClickListener { onClick() }
-    }
+    private fun segButton(label: String, onClick: () -> Unit) =
+        ctx.segTabButton(label, onClick = onClick).apply { minHeight = dp(32) }
 
     private fun openQueueMenu(anchor: View) {
         if (engine.queue.isEmpty()) return
