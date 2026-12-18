@@ -118,8 +118,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
 
     val btnMinW = dp(74); val btnH = dp(34); val btnPadH = dp(12); val btnIconSize = dp(14); val btnDotSize = dp(6); val btnIconGap = dp(5)
     fun settingPill(label: String, destructive: Boolean = false, active: Boolean = false, accent: Boolean = false, dot: Boolean = false, icon: MuzikoIcons.Kind? = null, enabled: Boolean = true, loading: Boolean = false, onClick: () -> Unit) = FrameLayout(this).apply {
-        val clickable = enabled && !loading
-        minimumWidth = btnMinW; minimumHeight = btnH; isFocusable = clickable; isEnabled = clickable; alpha = if (enabled || loading) 1f else 0.38f
+        minimumWidth = btnMinW; minimumHeight = btnH; isFocusable = enabled; isEnabled = enabled; alpha = if (enabled || loading) 1f else 0.38f
         val fg = when { accent -> th.accentFg; destructive -> th.danger; active -> th.accent; dot -> th.text2; else -> th.text }
         background = when {
             accent -> focusableBg(th.accent, dp(999), th.text, lightRipple = true)
@@ -137,8 +136,8 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
             if (d != null) { compoundDrawablePadding = btnIconGap; setCompoundDrawables(d, null, null, null) }
             visibility = if (loading) View.INVISIBLE else View.VISIBLE
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        if (loading) addView(ProgressBar(this@showAboutDialog, null, android.R.attr.progressBarStyleSmall).apply { isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(th.text2) }, FrameLayout.LayoutParams(btnIconSize, btnIconSize, Gravity.CENTER))
-        if (clickable) setOnClickListener { onClick() }
+        if (loading) addView(ProgressBar(this@showAboutDialog, null, android.R.attr.progressBarStyleSmall).apply { isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(th.accent) }, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+        if (enabled && !loading) setOnClickListener { onClick() }
     }
     fun settingBtnRow(vararg views: View) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -249,8 +248,8 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
                 toast(if (!autoUpdateOn) tr("已开启启动时自动检查更新", "Auto-check updates on launch enabled") else tr("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"))
                 showAboutDialog(animate = false)
             },
-            if (upd != null && !updateChecking) settingPill(upd.latestVersion, accent = true) { showUpdateDialog(upd) }
-            else settingPill(tr("检查", "Check"), icon = MuzikoIcons.Kind.REFRESH, loading = updateChecking) { checkForUpdatesManual() }
+            (if (upd != null && !updateChecking) settingPill(upd.latestVersion, accent = true) { showUpdateDialog(upd) }
+            else settingPill(tr("检查", "Check"), icon = MuzikoIcons.Kind.REFRESH, loading = updateChecking) { checkForUpdatesManual() }).apply { tag = "upd_chk" }
         )
     })
     card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
@@ -278,8 +277,9 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
     val reuse = dialogRef
     if (reuse != null) {
         val prevScrollY = ((reuse.currentContent as? ViewGroup)?.getChildAt(0) as? ScrollView ?: reuse.currentContent as? ScrollView)?.scrollY ?: 0
+        val prevFocusTag = reuse.window?.currentFocus?.tag
         reuse.replaceContent(scrollWrap, maxWidthDp = 600, sheetBgColor = th.card)
-        if (prevScrollY > 0) scroll.post { scroll.scrollTo(0, prevScrollY) }
+        scroll.post { if (prevScrollY > 0) scroll.scrollTo(0, prevScrollY); if (prevFocusTag != null) scrollWrap.findViewWithTag<View>(prevFocusTag)?.requestFocus() }
     } else {
         val dlg = showCardDialog(scrollWrap, maxWidthDp = 600, animate = animate, fullScreen = true, sheetBgColor = th.card) { if (aboutDialog === dialogRef) aboutDialog = null }
         dialogRef = dlg; aboutDialog = dlg
@@ -784,7 +784,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     }
     card.addView(statusBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(12) })
 
-    val bodyFrame = FrameLayout(this).apply { minimumHeight = dp(300) }
+    val bodyFrame = FrameLayout(this)
     card.addView(bodyFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
     var activeInput: EditText? = null
@@ -870,17 +870,17 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             }
             statusActions.addView(logoutBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(6) })
         }
-        if (meta.supportsWebLogin) {
-            statusActions.addView(makeMiniPill(tr("网页", "Web")) {
-                showWebLoginDialog(meta, pfName)
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { if (meta.supportsQr) rightMargin = dp(6) })
+        val segItems = buildList {
+            if (meta.supportsQr) add("qr" to tr("扫码", "Scan"))
+            if (meta.supportsWebLogin) add("web" to tr("网页", "Web"))
+            if (meta.supportsQr || meta.supportsWebLogin) add("manual" to tr("凭据", "Cookie"))
         }
-        if (meta.supportsQr) {
+        if (segItems.isNotEmpty()) {
             val modeSeg = segTrack(th, padDp = 2)
-            for ((mKey, mLbl) in listOf("qr" to tr("扫码", "Scan"), "manual" to tr("凭据", "Cookie"))) {
+            for ((mKey, mLbl) in segItems) {
                 val active = (mode == mKey)
                 val segBtn = segTabButton(mLbl, textSp = 12f, padHDp = 10) {
-                    if (mode != mKey) { mode = mKey; renderAll() }
+                    if (mKey == "web") showWebLoginDialog(meta, pfName) else if (mode != mKey) { mode = mKey; renderAll() }
                 }.apply {
                     if (active) typeface = Typeface.DEFAULT_BOLD
                     styleSegTab(this, active, th, chipStyle = true)
@@ -1451,10 +1451,18 @@ private fun PlayerActivity.makeQrStage(th: MuzikoTheme, onRefresh: () -> Unit): 
         setOnClickListener { onRefresh() }
         addView(qrIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
-    val stage = FrameLayout(this).apply {
-        val maxH = (resources.displayMetrics.heightPixels - dp(240)).coerceAtLeast(dp(120))
-        val side = minOf(dp(288), (resources.displayMetrics.widthPixels * 0.68f).toInt(), maxH)
-        addView(qrBox, FrameLayout.LayoutParams(side, side, Gravity.CENTER))
+    val stage = object : FrameLayout(this) {
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            val side = minOf(dp(288), w, h)
+            val lp = qrBox.layoutParams
+            if (lp.width != side || lp.height != side) {
+                lp.width = side; lp.height = side; post { qrBox.requestLayout() }
+            }
+        }
+    }.apply {
+        addView(qrBox, FrameLayout.LayoutParams(dp(180), dp(180), Gravity.CENTER))
     }
     return stage to qrIv
 }

@@ -1,6 +1,5 @@
 package me.muziko.android
 
-import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -15,7 +14,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.Window
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
@@ -36,6 +34,7 @@ import android.widget.TextView
  * - 底部平滑滑入/滑出转场与面板横向微位移过渡
  */
 class NowPlayingDialog(
+    private val host: FrameLayout,
     private val ctx: Context,
     private val engine: PlaybackEngine,
     private val themeProvider: () -> MuzikoTheme,
@@ -56,7 +55,14 @@ class NowPlayingDialog(
     private val onCancelDownload: (() -> Unit)? = null,
     private val isVipUnlocked: (TrackItem) -> Boolean = { it.vipPlayable },
     private val initialPanel: Int = 0
-) : Dialog(ctx, android.R.style.Theme_Material_NoActionBar) {
+) {
+    var isShowing: Boolean = false; private set
+    val currentPanel: Int get() = activePanel
+    val isThreeCol: Boolean get() = isThreeColLayout
+    val hasSplit: Boolean get() = hasSplitLyrics
+    private var onDismissCb: (() -> Unit)? = null
+    fun setOnDismissListener(fn: () -> Unit) { onDismissCb = fn }
+    fun switchPanelPublic(panel: Int) = switchPanel(panel)
 
     private val isWideLayout: Boolean get() = ctx.resources.configuration.screenWidthDp >= 720
     private val isShortLandscape: Boolean get() = isWideLayout && ctx.resources.configuration.screenHeightDp < 480
@@ -234,10 +240,9 @@ class NowPlayingDialog(
         }
     }
 
-    init {
-        requestWindowFeature(Window.FEATURE_NO_TITLE)
-        setContentView(buildRootView())
-        switchPanel(activePanel, animate = false)
+    private fun mountRoot() {
+        host.removeAllViews()
+        host.addView(buildRootView(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     private var dismissing = false
@@ -258,23 +263,14 @@ class NowPlayingDialog(
             .start()
     }
 
-    override fun show() {
+    fun show() {
         dismissing = false
-        window?.setWindowAnimations(0)
-        window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        window?.setDimAmount(0.32f)
-        rootView.alpha = 0f
-        rootView.translationY = dp(16).toFloat()
-        rootView.scaleX = 0.985f
-        rootView.scaleY = 0.985f
-        super.show()
+        mountRoot(); switchPanel(activePanel, animate = false)
+        host.visibility = View.VISIBLE; isShowing = true
+        rootView.alpha = 0f; rootView.translationY = dp(16).toFloat(); rootView.scaleX = 0.985f; rootView.scaleY = 0.985f
         uiHandler.removeCallbacks(sleepTick)
         if (engine.sleepTimerMinutes > 0) uiHandler.post(sleepTick)
-        rootView.post {
-            if (!isShowing || dismissing) return@post
-            animateSheet(true)
-            focusActivePanel()
-        }
+        rootView.post { if (isShowing && !dismissing) { animateSheet(true); focusActivePanel() } }
     }
 
     private fun clearQueueDrag() {
@@ -296,22 +292,24 @@ class NowPlayingDialog(
         uiHandler.removeCallbacks(sleepTick)
     }
 
-    fun dismissImmediate() {
-        dismissing = false
-        if (::rootView.isInitialized) rootView.animate().cancel()
-        stopEffects()
-        if (isShowing) {
-            window?.setWindowAnimations(0)
-            super.dismiss()
-        }
+    private fun finishDismiss() {
+        isShowing = false; dismissing = false
+        host.removeAllViews(); host.visibility = View.GONE
+        onDismissCb?.invoke()
     }
 
-    override fun dismiss() {
+    fun dismissImmediate() {
+        if (::rootView.isInitialized) rootView.animate().cancel()
+        stopEffects()
+        if (isShowing) finishDismiss()
+    }
+
+    fun dismiss() {
         if (!isShowing || dismissing) return
         stopEffects()
-        if (!::rootView.isInitialized) { super.dismiss(); return }
+        if (!::rootView.isInitialized) { finishDismiss(); return }
         dismissing = true
-        animateSheet(false) { dismissing = false; if (isShowing) super.dismiss() }
+        animateSheet(false) { if (isShowing) finishDismiss() }
     }
 
     fun refreshTheme() {
@@ -328,15 +326,14 @@ class NowPlayingDialog(
         if (::playPauseBtn.isInitialized) syncBreathing(playPauseBtn, false)
         lastMetaSig = ""; lastPlayBtnKey = ""; lastScrolledLyricIdx = -1; renderSigs.clear()
         rootView.animate().cancel()
-        setContentView(buildRootView())
+        mountRoot()
         switchPanel(activePanel, animate = false)
     }
 
     private fun buildRootView(): View {
         rootView = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true
-            setPadding(dp(if (isWideLayout) 14 else 18), dp(if (isShortLandscape) 10 else 16), dp(if (isWideLayout) 14 else 18), dp(if (isShortLandscape) 12 else 20))
+            setPadding(dp(if (isWideLayout) 14 else 18), dp(if (isShortLandscape) 6 else 10), dp(if (isWideLayout) 14 else 18), dp(if (isShortLandscape) 4 else 8))
         }
 
         // 顶栏：三栏锁死「封面 | 歌词 | 队列」、两栏「歌词 | 队列」、单栏「封面 | 歌词 | 队列」
@@ -1141,7 +1138,6 @@ class NowPlayingDialog(
 
     private fun applyTheme() {
         val t = th
-        window?.applySystemBars(t.card, t.bg, t.isDark)
         rootView.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(t.card, t.bg)
@@ -1556,18 +1552,18 @@ class NowPlayingDialog(
     private fun cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int) = ctx.cardBorderBg(fillColor, strokeColor, radius)
     private fun dp(v: Int): Int = ctx.dp(v)
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    fun handleDispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isQueueVisible && !isThreeColLayout && cachedVisibleQueueIndices.isNotEmpty()) {
-            val cur = currentFocus
+            val cur = rootView.findFocus()
             if (cur === closeBtn || cur === tabNowBtn || cur === tabLyricBtn || cur === tabQueueBtn || cur === queueMoreBtn) {
                 focusQueueRow()
                 return true
             }
         }
-        return super.dispatchKeyEvent(event)
+        return false
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    fun handleKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_MENU -> { switchPanel(if (activePanel == 1) 0 else 1); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { engine.togglePlayPause(); return true }
@@ -1593,7 +1589,7 @@ class NowPlayingDialog(
                 KeyEvent.KEYCODE_Q -> { if (isQueueVisible) dismiss() else switchPanel(1); return true }
             }
         }
-        return super.onKeyDown(keyCode, event)
+        return false
     }
 
     private fun formatMs(ms: Int): String {

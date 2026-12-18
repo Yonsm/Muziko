@@ -240,8 +240,11 @@ internal fun PlayerActivity.refreshCurrentTab() {
 internal fun PlayerActivity.switchTab(tab: String) {
     hideKeyboard()
     activeDropdown?.dismiss()
+    val wasNp = nowPlayingDialog?.isShowing == true
+    if (wasNp) nowPlayingDialog?.dismiss()
     val sameTab = activeTab == tab
     if (sameTab) {
+        if (wasNp) return
         if (trackListView.firstVisiblePosition > 20) {
             trackListView.setSelection(15)
             trackListView.post { trackListView.smoothScrollToPosition(0) }
@@ -289,7 +292,7 @@ internal fun PlayerActivity.fadeListContent() {
 internal fun PlayerActivity.updateTabStyles() {
     val th = currentTheme
     for ((k, holder) in tabButtons) {
-        val active = k == activeTab
+        val active = k == activeTab && nowPlayingDialog?.isShowing != true
         val fg = if (active) th.accent else th.text3
         holder.icon.setImageDrawable(MuzikoIcons.drawable(holder.kind, fg, dp(20)))
         holder.label.setTextColor(fg)
