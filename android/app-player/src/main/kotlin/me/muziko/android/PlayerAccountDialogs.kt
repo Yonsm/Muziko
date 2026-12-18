@@ -407,10 +407,8 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     render = { focusTag, focusFirst ->
         rowsWrap.visibility = if (editMode) View.GONE else View.VISIBLE
         et.visibility = if (editMode) View.VISIBLE else View.GONE
-        segSwitch.setTextColor(if (!editMode) th.text else th.text2)
-        segSwitch.background = focusableBg(if (!editMode) th.card else Color.TRANSPARENT, dp(999), th.accent)
-        segEdit.setTextColor(if (editMode) th.text else th.text2)
-        segEdit.background = focusableBg(if (editMode) th.card else Color.TRANSPARENT, dp(999), th.accent)
+        styleSegTab(segSwitch, !editMode, th)
+        styleSegTab(segEdit, editMode, th)
         syncActions()
         val c = cur
         if (c != null && !editMode) {
@@ -485,25 +483,18 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         }
     }
 
-    fun makeSrcSeg(label: String, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 13.5f; gravity = Gravity.CENTER; isFocusable = true
-        typeface = MUZIKO_MEDIUM_TYPEFACE; setPadding(dp(16), 0, dp(16), 0)
-        setOnClickListener { onClick() }
-    }
-    segSwitch = makeSrcSeg(tr("开关", "Switches")) {
-        val c = cur ?: return@makeSrcSeg
-        if (!editMode || busy || saving) return@makeSrcSeg
+    segSwitch = segTabButton(tr("开关", "Switches")) {
+        val c = cur ?: return@segTabButton
+        if (!editMode || busy || saving) return@segTabButton
         val raw = et.text.toString()
         if (raw == c.json) { editMode = false; render(null, false) }
         else runOp(raw = raw.ifBlank { "{}" }, exitEdit = true)
     }
-    segEdit = makeSrcSeg(tr("编辑", "Edit")) {
-        if (editMode || cur == null || busy || saving) return@makeSrcSeg
+    segEdit = segTabButton(tr("编辑", "Edit")) {
+        if (editMode || cur == null || busy || saving) return@segTabButton
         editMode = true; render(null, false)
     }
-    val modeSeg = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
+    val modeSeg = segTrack(th).apply {
         addView(segSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
         addView(segEdit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
     }
@@ -772,10 +763,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         pollHandler.removeCallbacksAndMessages(null)
     }
 
-    val segBar = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
-    }
+    val segBar = segTrack(th)
     val segScroll = android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false; isFocusable = false
         addView(segBar)
@@ -839,7 +827,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 addView(View(this@showVipDialog).apply { background = roundRect(dotCol, dp(3)) },
                     LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(6) })
                 addView(TextView(this@showVipDialog).apply {
-                    text = label; textSize = 13f; typeface = MUZIKO_MEDIUM_TYPEFACE; setSingleLine(true)
+                    text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setSingleLine(true)
                     setTextColor(if (on) th.text else th.text2)
                 })
                 setOnClickListener {
@@ -889,28 +877,14 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { if (meta.supportsQr) rightMargin = dp(6) })
         }
         if (meta.supportsQr) {
-            val modeSeg = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = roundRect(th.line, dp(999))
-                setPadding(dp(2), dp(2), dp(2), dp(2))
-            }
+            val modeSeg = segTrack(th, padDp = 2)
             for ((mKey, mLbl) in listOf("qr" to tr("扫码", "Scan"), "manual" to tr("凭据", "Cookie"))) {
                 val active = (mode == mKey)
-                val segBtn = TextView(this).apply {
-                    text = mLbl; textSize = 12f
-                    typeface = if (active) Typeface.DEFAULT_BOLD else MUZIKO_MEDIUM_TYPEFACE
-                    setTextColor(if (active) th.card else th.text2)
-                    gravity = Gravity.CENTER
-                    setPadding(dp(10), 0, dp(10), 0)
-                    background = if (active) focusableBg(th.text, dp(999), th.accent) else focusableBg(Color.TRANSPARENT, dp(999), th.accent)
-                    isClickable = true; isFocusable = true
-                    setOnClickListener {
-                        if (mode != mKey) {
-                            mode = mKey
-                            renderAll()
-                        }
-                    }
+                val segBtn = segTabButton(mLbl, textSp = 12f, padHDp = 10) {
+                    if (mode != mKey) { mode = mKey; renderAll() }
+                }.apply {
+                    if (active) typeface = Typeface.DEFAULT_BOLD
+                    styleSegTab(this, active, th, chipStyle = true)
                 }
                 modeSeg.addView(segBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)))
             }
@@ -1533,23 +1507,14 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
 
     fun syncTab(next: String) {
         tab = next
-        for ((k, tv) in segBtns) {
-            val on = k == tab
-            tv.setTextColor(if (on) th.text else th.text2)
-            tv.background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
-        }
+        for ((k, tv) in segBtns) styleSegTab(tv, k == tab, th)
         qrPanel.visibility = if (tab == "qr") View.VISIBLE else View.GONE
         textPanel.visibility = if (tab == "text") View.VISIBLE else View.GONE
         if (tab == "qr") startQrRef?.invoke() else stopSession()
     }
-    val seg = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
+    val seg = segTrack(th).apply {
         for ((k, lbl) in listOf("qr" to tr("扫码", "Scan"), "text" to tr("天书", "Tianshu"))) {
-            val tv = TextView(this@showTransferDialog).apply {
-                text = lbl; textSize = 13.5f; gravity = Gravity.CENTER; isFocusable = true; typeface = MUZIKO_MEDIUM_TYPEFACE
-                setPadding(dp(16), 0, dp(16), 0); setOnClickListener { if (tab != k) syncTab(k) }
-            }
+            val tv = segTabButton(lbl) { if (tab != k) syncTab(k) }
             segBtns.add(k to tv)
             addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
         }
