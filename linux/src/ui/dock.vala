@@ -2,8 +2,8 @@ namespace Muziko {
 
     /**
      * 底部悬浮 Dock：
-     * - 宽屏（>= 760px）：单条合一（左侧 5 个主导航 Tab + 分割线 + 右侧迷你播放控制）
-     * - 窄屏（< 760px）：自动拆分为上下双条（上方迷你播放条 + 下方导航栏），同时通知顶栏隐藏口号
+     * - 宽屏（>= 720px）：单条合一（左侧 5 个主导航 Tab + 分割线 + 右侧迷你播放控制）
+     * - 窄屏（< 720px）：自动拆分为上下双条（上方迷你播放条 + 下方导航栏），同时通知顶栏隐藏口号
      */
     public class FloatingDock : Gtk.Box {
         private PlaybackController controller;
@@ -38,7 +38,9 @@ namespace Muziko {
 
         private HashTable<string, Gtk.Button> tab_buttons;
         private ulong[] sig_ids = {};
+        private const int COMPACT_WIDE_BREAK = 1120;
         private bool is_dual = false;
+        private bool is_compact_wide = false;
         private bool is_compact_narrow = false;
         private int last_width = -1;
         private int last_opt = -1;
@@ -369,8 +371,8 @@ namespace Muziko {
 
         /**
          * 播放条 4→10 通用自适应（与 macOS ShellDockView 四形态完全对齐）：
-         * - >= 1024px：宽屏单条合一（66×64 Tab）
-         * - 720–1023px：紧凑宽屏单条合一（52×64 Tab）
+         * - >= 1120px：宽屏单条合一（66×64 Tab）
+         * - 720–1119px：紧凑宽屏单条合一（52×64 Tab）
          * - 431–719px：窄屏上下双条（82px 播放条 + 68px 导航栏）
          * - <= 430px：超窄紧凑双条（34px 封面 / 36px 播放键 / 30px 图标）
          */
@@ -422,16 +424,17 @@ namespace Muziko {
                 }
             }
 
-            if (!now_dual) {
-                if (width < 1024) container.add_css_class ("mz-dock-compact");
+            bool now_compact_wide = !now_dual && width < COMPACT_WIDE_BREAK;
+            if (now_compact_wide != is_compact_wide || need_repack) {
+                is_compact_wide = now_compact_wide;
+                if (now_compact_wide) container.add_css_class ("mz-dock-compact");
                 else container.remove_css_class ("mz-dock-compact");
-            } else {
-                if (now_compact_narrow) container.add_css_class ("mz-dock-narrow-compact");
-                else container.remove_css_class ("mz-dock-narrow-compact");
             }
 
             if (now_compact_narrow != is_compact_narrow || need_repack) {
                 is_compact_narrow = now_compact_narrow;
+                if (now_dual && now_compact_narrow) container.add_css_class ("mz-dock-narrow-compact");
+                else container.remove_css_class ("mz-dock-narrow-compact");
                 mini_cover.set_box_size (now_compact_narrow ? 34 : 38);
                 main_row.spacing = now_compact_narrow ? 6 : 10;
                 now_box.spacing = now_compact_narrow ? 8 : 10;
@@ -447,7 +450,7 @@ namespace Muziko {
             if (is_dual) {
                 player_w = width - (compact_narrow ? 44 : 60);
             } else {
-                bool compact_wide = width < 1024;
+                bool compact_wide = width < COMPACT_WIDE_BREAK;
                 int tab_w = compact_wide ? 52 : 66;
                 int extra = compact_wide ? 45 : 65;
                 int tabs_w = visible_tab_count * tab_w + int.max (0, visible_tab_count - 1) * 4 + extra;
