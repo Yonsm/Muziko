@@ -406,7 +406,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   float card_bot = bounds_.bottom;
   if (items_.empty()) {
     if (!loading_ || !error_msg_.empty()) {
-      float empty_h = (!error_msg_.empty() || !empty_action_label_.empty()) ? 180.0f : 160.0f;
+      float empty_h = (!error_msg_.empty() || !empty_action_label_.empty()) ? 180.0f : 90.0f;
       card_bot = std::min(bounds_.bottom, card_top + empty_h);
     }
   } else {
