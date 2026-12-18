@@ -704,12 +704,15 @@ void MainWindow::on_paint() {
   if (paint_chips) {
     if (paint_chips->empty() && is_chip_skeleton_active()) {
       D2D1_COLOR_F sk_bg = theme_.card; sk_bg.a *= 0.65f;
-      for (float sw : {64.0f, 82.0f, 68.0f, 76.0f, 60.0f}) {
-        if (cx + sw >= 18.0f && cx <= w - 18.0f) {
-          card_rr(dc, brush, {cx, kChipBarTop, cx + sw, kChipBarBot}, 14.0f, sk_bg, theme_.border, 1.0f);
-        }
+      const float sk_w[] = {64.0f, 82.0f, 68.0f, 76.0f, 60.0f};
+      for (int i = 0; cx < w - 18.0f; ++i) {
+        float sw = sk_w[i % 5];
+        card_rr(dc, brush, {cx, kChipBarTop, cx + sw, kChipBarBot}, 14.0f, sk_bg, theme_.border, 1.0f);
         cx += sw + 8.0f;
       }
+      float fcy = (kChipBarTop + kChipBarBot) * 0.5f;
+      D2D1_COLOR_F solid = theme_.bg, clear = theme_.bg; clear.a = 0.0f;
+      draw_linear_fade(dc, chip_fade_r_, {w - 44.0f, kChipBarTop - 2.0f, w - 18.0f, kChipBarBot + 2.0f}, {w - 44.0f, fcy}, {w - 18.0f, fcy}, clear, solid);
     }
     for (const auto& chip : *paint_chips) {
       float cw = chip_width(chip.label);
