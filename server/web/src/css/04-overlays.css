@@ -344,9 +344,7 @@
     transform: scale(1);
     letter-spacing: -0.2px;
   }
-  .queue-box { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 0 var(--dock-clear); }
-  .queue-box > .list-surface { min-height: 100%; }
-  .queue-box > .list-surface:has(> .empty) { justify-content: center; }
+  .queue-box { flex: 1; min-height: 0; overflow-y: auto; margin-right: -16px; padding: 12px 16px var(--dock-clear) 0; }
   .queue-box .row-actions .icon-btn { width: 32px; height: 32px; }
   .queue-box .row-actions .drag-handle + .icon-btn { margin-left: 2px; }
   .queue-box.is-single .drag-handle { display: none; }
@@ -380,7 +378,7 @@
   .queue-drag-ghost { position: fixed; margin: 0; pointer-events: none; z-index: 95; content-visibility: visible; background: var(--card); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); opacity: 0.88; transform: translate3d(0, 0, 0) scale(1.01); will-change: transform; }
   .queue-drag-ghost::after { display: none; }
 
-  .load-more { overflow-anchor: none; display: flex; justify-content: center; padding: 4px 0 18px; }
+  .load-more { overflow-anchor: none; display: flex; justify-content: center; padding: 10px 0 4px; }
 
   .menu-chev { margin-left: -1px; transition: transform .18s ease; flex-shrink: 0; }
   .src-btn.open .menu-chev { transform: rotate(180deg); }

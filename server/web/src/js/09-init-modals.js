@@ -342,7 +342,10 @@
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
   if ($('sheetTabCover')) $('sheetTabCover').onclick = () => openSheet('cover');
   if ($('sheetTabLyric')) $('sheetTabLyric').onclick = () => openSheet('lyric');
-  $('sheetTabQueue').onclick = () => openSheet('queue');
+  $('sheetTabQueue').onclick = () => {
+    const q = $('sheetBackdrop').classList.contains('open') && state.sheetMode === 'queue' && document.querySelector('.queue-box');
+    if (q && q.scrollTop > 4) q.scrollTo({ top: 0, behavior: 'smooth' }); else openSheet('queue');
+  };
   document.querySelector('.np-cover').onclick = () => {
     const cols = sheetCols();
     if (cols === 2) openSheet(state.sheetMode === 'queue' ? 'lyric' : 'queue');
