@@ -149,6 +149,7 @@ class MainWindow {
   void invalidate(bool dirty_chips = true);
   void show_toast(const std::string& msg, bool is_error = false, bool persist = false);
   void reload_after_store_reset();
+  bool handle_clear_data(HWND host);
   void apply_transfer_imported(const TransferImportResult& res);
   void drain_app_messages();
   bool ensure_paint_resources();

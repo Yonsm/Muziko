@@ -61,6 +61,11 @@ add_executable(muziko-desktop WIN32
   src/audio/smtc.cpp
   src/ui/virtual_list.cpp
   src/ui/dialogs.cpp
+  src/ui/dialogs_about.cpp
+  src/ui/dialogs_account.cpp
+  src/ui/dialogs_sources.cpp
+  src/ui/dialogs_track.cpp
+  src/ui/dialogs_update.cpp
   src/ui/dock_bar.cpp
   src/ui/main_window.cpp
   src/ui/main_window_paint.cpp
