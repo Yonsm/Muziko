@@ -151,7 +151,7 @@
 
   function applySourcesReload(health) {
     if ($('localFilter')) $('localFilter').value = '';
-    boardsRequest = null; beginOnline('board'); state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.cloudPlErrors = {}; state.search = []; state.searchHasMore = false; searchOffset = 0;
+    boardsRequest = null; boardsLoading = false; beginOnline('board'); state.boards = []; state.activeBoard = ''; state.boardTracks = []; state.boardQuery = ''; state.cloudPlaylists = {}; state.cloudPlLoading = {}; state.cloudPlErrors = {}; state.search = []; state.searchHasMore = false; searchOffset = 0;
     beginRadioSession(); radioRenderedSrc = ''; clearListLoading($('radioList')); state.radios = []; radiosLoaded = false; state.radioCat = ''; state.radioBoards = []; state.radioBoard = ''; state.radioList = [];
     beginPodcastSession(); podcastRenderedKey = ''; clearListLoading($('podcastList')); state.podcastFeeds = []; podcastFeedsLoaded = false; state.podcastCat = ''; state.podcastBoards = []; state.podcastBoard = ''; state.podcastList = [];
     state.vips = [];
