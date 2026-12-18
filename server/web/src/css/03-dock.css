@@ -9,7 +9,6 @@
     padding: 0 16px;
     padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
     pointer-events: none;
-    transform: translateZ(0);
   }
   .dock {
     width: 100%;
