@@ -1045,7 +1045,8 @@ void MainWindow::on_paint() {
       float gap = side < 96.0f ? 8.0f : 16.0f;
       float total_h = side + gap + deck_h;
       float start_y = rc.top + std::max(0.0f, (ah - total_h) * 0.5f), cov_x = col_l + (col_w - side) * 0.5f;
-      draw_rounded_cover({cov_x, start_y, cov_x + side, start_y + side});
+      np_stage_rc_ = {cov_x, start_y, cov_x + side, start_y + side};
+      draw_rounded_cover(np_stage_rc_);
       draw_meta_and_controls(col_l, col_r, start_y + side + gap);
       if (overlay_ == OverlayMode::Lyrics) {
         draw_lyrics_block({rc.left + left_w + 18.0f, rc.top, rc.right - 8.0f, rc.bottom}, false);
@@ -1648,15 +1649,22 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       return true;
     };
     if (w >= 720.0f) {
-      if (in_rect(lyric_area_rc_, dip_x, dip_y)) try_seek_lyric(lyric_area_rc_);
+      if (!np_is_three_col() && in_rect(np_stage_rc_, dip_x, dip_y)) {
+        if (overlay_ == OverlayMode::Queue) open_overlay_lyrics(false);
+        else open_overlay_queue(true);
+      } else if (in_rect(lyric_area_rc_, dip_x, dip_y)) {
+        try_seek_lyric(lyric_area_rc_);
+      }
     } else if (lyrics_in_cover_ && in_rect(lyric_area_rc_, dip_x, dip_y)) {
-      try_seek_lyric(lyric_area_rc_);
-    } else if (!lyrics_in_cover_ && in_rect(np_stage_rc_, dip_x, dip_y)) {
-      if (cur_tr && cur_tr->kind != "radio" && cur_tr->kind != "podcast" && !player_.lyrics().empty()) {
-        lyrics_in_cover_ = true;
+      if (!try_seek_lyric(lyric_area_rc_)) {
+        lyrics_in_cover_ = false;
         start_body_anim(130.0f);
         invalidate(false);
       }
+    } else if (!lyrics_in_cover_ && in_rect(np_stage_rc_, dip_x, dip_y)) {
+      lyrics_in_cover_ = true;
+      start_body_anim(130.0f);
+      invalidate(false);
     }
     return;
   }
