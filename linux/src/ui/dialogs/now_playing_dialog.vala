@@ -445,9 +445,8 @@ namespace Muziko {
             big_cover.valign = Gtk.Align.CENTER;
             var cover_click = new Gtk.GestureClick ();
             cover_click.released.connect (() => {
-                var cur = controller.current_track ();
-                bool supports_lrc = cur != null && cur.kind != "radio" && cur.kind != "podcast";
-                if (layout_cols == 1 && supports_lrc && controller.lyrics.length > 0) switch_pane ("lyric");
+                if (layout_cols == 2) switch_pane (active_pane == "queue" ? "lyric" : "queue");
+                else if (layout_cols == 1) switch_pane ("lyric");
             });
             big_cover.add_controller (cover_click);
             cover_slot.append (big_cover);
