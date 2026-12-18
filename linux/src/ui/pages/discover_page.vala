@@ -95,18 +95,19 @@ namespace Muziko {
 
             // 圆角曲目列表卡片
             var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-            card.vexpand = true;
             card.add_css_class ("mz-card");
             list_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             card.append (list_box);
-            append (card);
 
             btn_load_more = new Gtk.Button.with_label (tr ("加载更多", "Load More"));
             btn_load_more.add_css_class ("mz-btn-soft");
             btn_load_more.halign = Gtk.Align.CENTER;
+            btn_load_more.margin_top = 8;
+            btn_load_more.margin_bottom = 4;
             btn_load_more.visible = false;
             btn_load_more.clicked.connect (load_more_board);
-            append (btn_load_more);
+            card.append (btn_load_more);
+            append (card);
 
             sig_ids += ctrl.track_changed.connect (sync_playing_rows);
             sig_ids += ctrl.playback_state_changed.connect (sync_playing_rows);

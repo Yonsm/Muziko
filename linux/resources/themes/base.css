@@ -32,10 +32,6 @@ window.muziko-window {
   border-color: @mz_accent;
 }
 
-.mz-now-btn.active .mz-row-title {
-  color: @mz_accent;
-}
-
 .mz-brand-mark {
   background-color: @mz_card;
   border: 1px solid @mz_line;
@@ -132,8 +128,8 @@ window.mz-modal-window .mz-card {
 }
 
 .mz-modal-seg {
-  background-color: @mz_bg;
-  border: 1px solid @mz_line;
+  background-color: @mz_line;
+  border: none;
   border-radius: 999px;
   padding: 3px;
 }

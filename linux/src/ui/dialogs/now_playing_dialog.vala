@@ -202,6 +202,7 @@ namespace Muziko {
             if (on) { add_css_class ("mz-embedded"); sheet.add_css_class ("mz-sheet-embedded"); }
             else { remove_css_class ("mz-embedded"); sheet.remove_css_class ("mz-sheet-embedded"); }
             top_bar.visible = !on;
+            np_columns.margin_top = on ? 62 : 8;
             if (!on && seg_box.get_parent () != top_bar) {
                 var p = seg_box.get_parent ();
                 if (p is Gtk.Box) ((Gtk.Box) p).remove (seg_box);
@@ -444,9 +445,8 @@ namespace Muziko {
             big_cover.valign = Gtk.Align.CENTER;
             var cover_click = new Gtk.GestureClick ();
             cover_click.released.connect (() => {
-                var cur = controller.current_track ();
-                bool supports_lrc = cur != null && cur.kind != "radio" && cur.kind != "podcast";
-                if (layout_cols == 1 && supports_lrc && controller.lyrics.length > 0) switch_pane ("lyric");
+                if (layout_cols == 2) switch_pane (active_pane == "queue" ? "lyric" : "queue");
+                else if (layout_cols == 1) switch_pane ("lyric");
             });
             big_cover.add_controller (cover_click);
             cover_slot.append (big_cover);
@@ -793,7 +793,10 @@ namespace Muziko {
             if (layout_cols == 2 && norm == "cover") norm = "lyric";
             bool already_same = !from_open && active_pane == norm;
             if (already_same) {
-                if (norm == "queue" || layout_cols == 3) locate_current_in_queue ();
+                if (layout_cols == 3 || norm == "queue") {
+                    if (!is_current_queue_row_visible ()) locate_current_in_queue ();
+                    else if (queue_scroller.vadjustment.value > 4.0) queue_scroller.vadjustment.value = 0.0;
+                }
                 return;
             }
             active_pane = norm;
@@ -1417,6 +1420,24 @@ namespace Muziko {
                     return Source.REMOVE;
                 });
             }
+        }
+
+        private bool is_current_queue_row_visible () {
+            int cur = controller.user_store.queue_index;
+            if (cur < 0 || queue_rows.length == 0) return true;
+            var adj = queue_scroller.vadjustment;
+            for (int i = 0; i < queue_rows.length; i++) {
+                if (queue_row_indices[i] == cur) {
+                    Graphene.Rect bounds = Graphene.Rect.zero ();
+                    if (queue_rows[i].compute_bounds (queue_box, out bounds)) {
+                        double top = bounds.origin.y;
+                        double bot = top + bounds.size.height;
+                        return bot > adj.value + 16.0 && top < adj.value + adj.page_size - 16.0;
+                    }
+                    break;
+                }
+            }
+            return true;
         }
 
         private void locate_current_in_queue () {
