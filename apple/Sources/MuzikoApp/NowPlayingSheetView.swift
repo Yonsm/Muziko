@@ -660,6 +660,7 @@ public struct NowPlayingSheetView: View {
                     .padding(.leading, inColumn ? 0 : hPad)
                     .padding(.trailing, hPad)
                     .padding(.bottom, bottomInset)
+                    .id("__top__")
                 }
                 .scrollIndicators(.automatic)
                 .muzikoScrollEdgeSoft([.top, .bottom])
@@ -681,16 +682,14 @@ public struct NowPlayingSheetView: View {
                 }
             }
             .onValueChange(of: queueTopToken) { _ in
-                if let first = visibleIndices.first {
-                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
-                }
+                withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
             }
             .onValueChange(of: player.currentIndex) { _ in currentQueueRowVisible = false }
             .onValueChange(of: queueToggleToken) { _ in
                 if visibleIndices.contains(player.currentIndex) && !currentQueueRowVisible {
                     withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
-                } else if let first = visibleIndices.first {
-                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
+                } else {
+                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
                 }
             }
         }
