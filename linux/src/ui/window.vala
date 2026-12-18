@@ -15,7 +15,9 @@ namespace Muziko {
         private Gtk.Overlay header_overlay;
         private Gtk.Box header_seg_slot;
         private Gtk.Label lbl_brand_title;
-        private Gtk.Box? update_dot_brand = null; private uint silent_update_timer_id = 0;
+        private GenericArray<Gtk.Box> update_dots = new GenericArray<Gtk.Box> ();
+        private GenericArray<Gtk.Box> page_wraps = new GenericArray<Gtk.Box> ();
+        private uint silent_update_timer_id = 0;
         private UpdateInfo? available_update = null; private AboutDialog? active_about_dialog = null;
 
         private Gtk.ProgressBar boot_progress;
@@ -72,11 +74,10 @@ namespace Muziko {
             var overlay = new Gtk.Overlay ();
             var main_vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
 
-            header_box = build_header ();
+            header_box = build_header (true);
             header_seg_slot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, visible = false };
-            header_overlay = new Gtk.Overlay () { child = header_box };
+            header_overlay = new Gtk.Overlay () { child = header_box, valign = Gtk.Align.START, visible = false };
             header_overlay.add_overlay (header_seg_slot);
-            main_vbox.append (header_overlay);
 
             page_stack = new Gtk.Stack ();
             page_stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
@@ -132,6 +133,7 @@ namespace Muziko {
             now_playing_sheet.open_state_changed.connect ((open) => { sync_np_embed (); });
             now_playing_sheet.mode_changed.connect ((pane, cols) => { dock.set_overlay_mode (now_playing_sheet.is_open (), pane, cols); });
             page_overlay.add_overlay (now_playing_sheet);
+            page_overlay.add_overlay (header_overlay);
 
             dock = new FloatingDock (ctrl);
             dock.tab_selected.connect (switch_tab);
@@ -221,7 +223,7 @@ namespace Muziko {
             schedule_silent_update_check ();
         }
 
-        private Gtk.Box build_header () {
+        private Gtk.Box build_header (bool is_overlay = false) {
             var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
             header.add_css_class ("mz-header");
 
@@ -237,15 +239,17 @@ namespace Muziko {
             mark_wrap.valign = Gtk.Align.CENTER;
             mark_wrap.append (new BrandMark (26));
 
-            lbl_brand_title = new Gtk.Label (tr ("众乐乐", "Muziko"));
-            lbl_brand_title.add_css_class ("mz-brand-title");
+            var title_lbl = new Gtk.Label (tr ("众乐乐", "Muziko"));
+            title_lbl.add_css_class ("mz-brand-title");
+            if (is_overlay) lbl_brand_title = title_lbl;
 
-            update_dot_brand = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.END, valign = Gtk.Align.START, can_target = false, visible = false };
-            update_dot_brand.add_css_class ("mz-update-dot");
+            var dot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.END, valign = Gtk.Align.START, can_target = false, visible = false };
+            dot.add_css_class ("mz-update-dot");
+            update_dots.add (dot);
             var mark_ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = mark_wrap };
-            mark_ov.add_overlay (update_dot_brand);
+            mark_ov.add_overlay (dot);
             brand_box.append (mark_ov);
-            brand_box.append (lbl_brand_title);
+            brand_box.append (title_lbl);
             brand_btn.child = brand_box;
             brand_btn.clicked.connect (open_about_dialog);
             header.append (brand_btn);
@@ -270,15 +274,18 @@ namespace Muziko {
         }
 
         private Gtk.ScrolledWindow wrap_scroll (Gtk.Widget page) {
-            page.margin_top = 6;
-            page.margin_bottom = 8;
-            page.margin_start = 16;
-            page.margin_end = 16;
+            var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
+            wrap.margin_bottom = 8;
+            wrap.margin_start = 16;
+            wrap.margin_end = 16;
+            wrap.append (build_header (false));
+            wrap.append (page);
+            page_wraps.add (wrap);
             var sw = new Gtk.ScrolledWindow ();
             sw.hscrollbar_policy = Gtk.PolicyType.NEVER;
             sw.vexpand = true;
             sw.hexpand = true;
-            sw.child = page;
+            sw.child = wrap;
             sw.vadjustment.value_changed.connect (() => {
                 var adj = sw.vadjustment;
                 if (adj.upper <= adj.page_size + 40.0 || adj.value + adj.page_size < adj.upper - 360.0) return;
@@ -509,10 +516,9 @@ namespace Muziko {
             int hpad = w <= 430 ? 12 : 16;
             header_overlay.margin_start = hpad;
             header_overlay.margin_end = hpad;
-            Gtk.Widget[] pages = { discover_page, library_page, podcast_page, radio_page, mine_page };
-            foreach (var p in pages) {
-                p.margin_start = hpad;
-                p.margin_end = hpad;
+            for (int i = 0; i < page_wraps.length; i++) {
+                page_wraps[i].margin_start = hpad;
+                page_wraps[i].margin_end = hpad;
             }
 
             int cols = w >= 1200 ? 3 : (w >= 720 ? 2 : 1);
@@ -527,6 +533,7 @@ namespace Muziko {
 
         private void sync_np_embed () {
             bool open = now_playing_sheet.is_open ();
+            header_overlay.visible = open;
             lbl_brand_title.visible = !open || last_layout_width >= 580;
             dock.set_overlay_mode (open, now_playing_sheet.active_pane, now_playing_sheet.layout_cols);
             dl_bar.margin_top = open ? 54 : 10;
@@ -1150,7 +1157,8 @@ namespace Muziko {
         }
 
         private void sync_update_dot () {
-            if (update_dot_brand != null) update_dot_brand.visible = available_update != null && available_update.is_actionable (controller.user_store);
+            bool show = available_update != null && available_update.is_actionable (controller.user_store);
+            for (int i = 0; i < update_dots.length; i++) update_dots[i].visible = show;
         }
         private void schedule_silent_update_check () {
             if (!controller.user_store.auto_check_update) return;

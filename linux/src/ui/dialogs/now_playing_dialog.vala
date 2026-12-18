@@ -202,6 +202,7 @@ namespace Muziko {
             if (on) { add_css_class ("mz-embedded"); sheet.add_css_class ("mz-sheet-embedded"); }
             else { remove_css_class ("mz-embedded"); sheet.remove_css_class ("mz-sheet-embedded"); }
             top_bar.visible = !on;
+            np_columns.margin_top = on ? 62 : 8;
             if (!on && seg_box.get_parent () != top_bar) {
                 var p = seg_box.get_parent ();
                 if (p is Gtk.Box) ((Gtk.Box) p).remove (seg_box);
