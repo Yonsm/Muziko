@@ -413,8 +413,8 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   auto draw_pill = [&](D2D1_RECT_F r, const std::wstring& txt, bool highlight = false, bool hov = false, bool disabled = false) {
     float rad = (r.bottom - r.top) * 0.5f;
-    if (highlight || (hov && !disabled)) {
-      brush->SetColor(highlight ? theme.accent_soft : theme.surface_hover);
+    if (hov && !disabled) {
+      brush->SetColor(theme.surface_hover);
       dc->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), brush);
     }
     D2D1_COLOR_F col = highlight ? theme.accent : (hov && !disabled ? theme.text_primary : theme.text_secondary);
@@ -424,8 +424,8 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   };
   auto draw_btn_icon = [&](D2D1_RECT_F r, IconKind k, bool highlight = false, float sz = 18.0f, bool hov = false, bool disabled = false) {
     float rad = std::min(r.right - r.left, r.bottom - r.top) * 0.5f;
-    if (highlight || (hov && !disabled)) {
-      brush->SetColor(highlight ? theme.accent_soft : theme.surface_hover);
+    if (hov && !disabled) {
+      brush->SetColor(theme.surface_hover);
       dc->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), brush);
     }
     D2D1_COLOR_F col = highlight ? theme.accent : (hov && !disabled ? theme.text_primary : theme.text_secondary);

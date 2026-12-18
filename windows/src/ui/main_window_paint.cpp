@@ -837,8 +837,8 @@ void MainWindow::on_paint() {
     float ah = rc.bottom - rc.top;
     bool tight_h = (ah < 290.0f);
     float meta_h = tight_h ? 74.0f : 84.0f;
-    float btn_h = tight_h ? 38.0f : 44.0f;
-    float row_step = tight_h ? 43.0f : 50.0f;
+    float btn_h = tight_h ? 40.0f : 48.0f;
+    float row_step = tight_h ? 46.0f : 56.0f;
     float vol_h = tight_h ? 28.0f : 34.0f;
     float deck_h = meta_h + (btn_h + 2.0f) + (row2.empty() ? 0.0f : (row_step + 2.0f)) + (ov.vol_slider_hidden ? vol_h : 0.0f);
 
@@ -908,13 +908,16 @@ void MainWindow::on_paint() {
         cur_y += tight_h ? 25.0f : 30.0f;
       }
 
+      float deck_w = std::min(320.0f, col_r - col_l);
+      float deck_l = col_l + std::max(0.0f, ((col_r - col_l) - deck_w) * 0.5f);
+      float deck_r = deck_l + deck_w;
       auto draw_deck_row = [&](const std::vector<DeckBtnSpec>& btns) {
         if (btns.empty()) return;
-        float gap = 6.0f;
-        float bw = (col_r - col_l - gap * static_cast<float>(btns.size() - 1)) / static_cast<float>(btns.size());
+        float gap = 8.0f;
+        float bw = (deck_r - deck_l - gap * static_cast<float>(btns.size() - 1)) / static_cast<float>(btns.size());
         for (size_t i = 0; i < btns.size(); ++i) {
           int action_idx = static_cast<int>(np_actions_.size());
-          float x0 = col_l + static_cast<float>(i) * (bw + gap);
+          float x0 = deck_l + static_cast<float>(i) * (bw + gap);
           D2D1_RECT_F brc{x0, cur_y, x0 + bw, cur_y + btn_h};
           np_actions_.push_back({btns[i].kind, brc, btns[i].disabled});
           bool hov = (np_hover_btn_ == 100 + action_idx) && !btns[i].disabled;
@@ -925,8 +928,8 @@ void MainWindow::on_paint() {
               : (btns[i].danger && hov ? theme_.danger : (hov ? theme_.text_primary : theme_.text_secondary));
           if (btns[i].disabled) fg.a *= 0.38f;
           brush->SetColor(fg);
-          dock_.icons().draw(dc, brush, {brc.left, brc.top + (tight_h ? 3.0f : 5.0f), brc.right, brc.top + (tight_h ? 19.0f : 23.0f)}, btns[i].icon, tight_h ? 13.5f : 14.5f);
-          draw_txt(dc, brush, np_tag_fmt_.Get(), {brc.left + 2.0f, brc.top + (tight_h ? 20.0f : 24.0f), brc.right - 2.0f, brc.bottom - (tight_h ? 3.0f : 4.0f)}, btns[i].label, fg);
+          dock_.icons().draw(dc, brush, {brc.left, brc.top + (tight_h ? 4.0f : 6.0f), brc.right, brc.top + (tight_h ? 20.0f : 24.0f)}, btns[i].icon, tight_h ? 13.5f : 15.0f);
+          draw_txt(dc, brush, np_tag_fmt_.Get(), {brc.left + 2.0f, brc.top + (tight_h ? 21.0f : 25.0f), brc.right - 2.0f, brc.bottom - (tight_h ? 3.0f : 5.0f)}, btns[i].label, fg);
         }
         cur_y += row_step;
       };
@@ -1058,7 +1061,7 @@ void MainWindow::on_paint() {
       float col_l = rc.left + 12.0f, col_r = rc.right - 12.0f;
       float cw = col_r - col_l;
       float side = std::clamp(std::min(cw - 16.0f, ah - deck_h - 14.0f), 56.0f, 300.0f);
-      float gap = side < 96.0f ? 8.0f : 14.0f;
+      float gap = side < 96.0f ? 8.0f : 18.0f;
       float total_h = side + gap + deck_h;
       float start_y = rc.top + std::max(0.0f, (ah - total_h) * 0.5f), cov_x = col_l + (cw - side) * 0.5f;
       D2D1_RECT_F cov_rc{cov_x, start_y, cov_x + side, start_y + side};

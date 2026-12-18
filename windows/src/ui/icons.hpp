@@ -226,13 +226,12 @@ inline IconGlyph create_glyph(ID2D1Factory* f, IconKind k) {
       break;
     case IconKind::Sleep:
       g.stroke = build_geo(f, [](ID2D1GeometrySink* s) {
-        s->BeginFigure({16.4f, 17.2f}, D2D1_FIGURE_BEGIN_HOLLOW);
-        s->AddArc({{8.8f, 7.6f}, {6.6f, 6.6f}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE});
-        s->AddArc({{16.4f, 17.2f}, {5.2f, 5.2f}, 0.0f, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
+        s->BeginFigure({17.6f, 15.6f}, D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddArc({{8.8f, 6.2f}, {7.4f, 7.4f}, 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE});
+        s->AddArc({{17.6f, 15.6f}, {5.9f, 5.9f}, 0.0f, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL});
         s->EndFigure(D2D1_FIGURE_END_CLOSED);
-        add_poly(s, {{13.0f, 3.4f}, {16.2f, 3.4f}, {13.0f, 6.8f}, {16.2f, 6.8f}});
-        add_poly(s, {{17.8f, 7.2f}, {20.5f, 7.2f}, {17.8f, 10.0f}, {20.5f, 10.0f}});
-        add_poly(s, {{14.2f, 10.5f}, {16.4f, 10.5f}, {14.2f, 12.8f}, {16.4f, 12.8f}});
+        add_poly(s, {{14.5f, 3.8f}, {19.5f, 3.8f}, {14.5f, 8.6f}, {19.5f, 8.6f}});
+        add_poly(s, {{12.2f, 9.8f}, {15.6f, 9.8f}, {12.2f, 13.0f}, {15.6f, 13.0f}});
       });
       break;
     case IconKind::Lyric:
