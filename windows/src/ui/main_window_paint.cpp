@@ -1078,14 +1078,16 @@ void MainWindow::on_paint() {
   }
 
   if (overlay_ == OverlayMode::None || np_queue_visible()) {
-    std::string active_key;
-    if (auto cur = player_.current_track()) active_key = cur->canonical_key();
+    auto cur = player_.current_track();
+    std::string active_key = cur ? cur->canonical_key() : std::string();
+    std::string active_coll_key = (!active_playlist_key_.empty() && !user_store_.queue.empty())
+        ? active_playlist_key_ : ((cur && cur->kind == "podcast") ? cur->feed_url : std::string());
     uint64_t now_ms = GetTickCount64();
     bool is_queue = np_queue_visible();
     bool show_badge = !is_queue &&
                       ((active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::LocalPlaylists && mine_sub_ != MineSubTab::CloudPlaylists) ||
                        (active_tab_ == MainTab::Discover && !search_query_.empty() && active_online_source_.empty() && summary_.online_sources.size() > 1));
-    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering());
+    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering(), active_coll_key);
     if (is_queue) {
       D2D1_RECT_F qb = list_.bounds();
       D2D1_COLOR_F bg_clear = theme_.bg;
