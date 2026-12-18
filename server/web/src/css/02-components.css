@@ -496,10 +496,10 @@
 
   .empty {
     grid-column: 1 / -1;
-    min-height: 160px; display: flex; align-items: center; justify-content: center;
+    min-height: 70px; display: flex; align-items: center; justify-content: center;
     text-align: center;
     color: var(--text-3);
-    padding: 20px 24px;
+    padding: 16px 24px;
     font-size: 15.5px;
   }
 
