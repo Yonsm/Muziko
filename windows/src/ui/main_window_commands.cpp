@@ -22,20 +22,6 @@ void MainWindow::open_header_menu(POINT pt) {
   };
 
   if (overlay_ != OverlayMode::None) {
-    if (overlay_ == OverlayMode::Lyrics) {
-      if (const TrackItem* cur_tr = player_.current_track()) {
-        TrackItem tc = *cur_tr;
-        add(tr(L"曲目详情", L"Track Info"), [this, tc]() { show_track_info(tc); }, IconKind::Info);
-        has_top = true;
-        if (summary_.can_write_library()) {
-          if (cur_tr->is_downloadable()) {
-            add(tr(L"下载歌曲", L"Download Track"), [this, tc]() { if (!batch_dl_running_) start_batch_download({tc}); }, IconKind::Download, batch_dl_running_);
-          } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
-            add(tr(L"删除曲目", L"Delete Track"), [this, tc]() { confirm_delete_local_track(tc); }, IconKind::Trash, false, true);
-          }
-        }
-      }
-    }
     if (np_queue_visible() && !user_store_.queue.empty()) {
       if (has_top) menu_sep(items);
       auto pod_feed = queue_podcast_feed();

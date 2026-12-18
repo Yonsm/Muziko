@@ -124,13 +124,14 @@ bool MainWindow::ensure_paint_resources() {
   struct FmtSpec { Microsoft::WRL::ComPtr<IDWriteTextFormat>* dst; DWRITE_FONT_WEIGHT w; float sz; bool ctr; bool ell; bool vctr; };
   FmtSpec specs[] = {
       {&btn_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, true, false, false},
-      {&lrc_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 18.0f, true, true, false},
-      {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 20.0f, true, true, false},
+      {&lrc_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 19.0f, true, true, false},
+      {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, false},
+      {&lrc_empty_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 16.0f, true, true, false},
       {&search_hist_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
       {&search_bar_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, true},
-      {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 18.5f, true, true, false},
+      {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 19.0f, true, true, false},
       {&np_sub_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, true, true, false},
-      {&np_tag_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 11.0f, true, true, false},
+      {&np_tag_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.0f, true, true, false},
       {&menu_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
   };
   for (auto& sp : specs) {
@@ -901,7 +902,7 @@ void MainWindow::on_paint() {
           const auto& [tag, cached_tw] = cached_tags_[i];
           float tw = std::min(cached_tw, col_r - tx);
           if (tw < 28.0f) break;
-          draw_pill(dc, brush, np_tag_fmt_.Get(), {tx, cur_y, tx + tw, cur_y + 21.0f}, 7.0f, tag, theme_.card, theme_.text_secondary, &theme_.border, 0.75f);
+          draw_pill(dc, brush, np_tag_fmt_.Get(), {tx, cur_y, tx + tw, cur_y + 20.0f}, 6.0f, tag, theme_.border, theme_.text_secondary);
           tx += tw + 6.0f;
         }
         cur_y += tight_h ? 25.0f : 30.0f;
@@ -970,14 +971,15 @@ void MainWindow::on_paint() {
           }
         }
         float cx = (area.left + area.right) * 0.5f, cy = (area.top + area.bottom) * 0.5f;
-        D2D1_RECT_F box_rc{cx - 28.0f, cy - 56.0f, cx + 28.0f, cy};
+        float top_box = cy - 60.0f;
+        D2D1_RECT_F box_rc{cx - 28.0f, top_box, cx + 28.0f, top_box + 56.0f};
         card_rr(dc, brush, box_rc, 18.0f, theme_.card, theme_.border, 1.0f);
-        brush->SetColor(theme_.text_secondary);
+        D2D1_COLOR_F muted_c = theme_.text_secondary; muted_c.a *= 0.65f;
+        brush->SetColor(muted_c);
         dock_.icons().draw(dc, brush, box_rc, ik, 22.0f, 1.75f);
-        lrc_fmt_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        draw_txt(dc, brush, lrc_fmt_.Get(), {area.left + 16.0f, cy + 12.0f, area.right - 16.0f, cy + 38.0f}, etitle, theme_.text_secondary);
-        D2D1_COLOR_F sub_c = theme_.text_secondary; sub_c.a *= 0.8f;
-        draw_txt(dc, brush, np_sub_fmt_.Get(), {area.left + 20.0f, cy + 40.0f, area.right - 20.0f, cy + 64.0f}, esub, sub_c);
+        float max_tw = std::min(280.0f, std::max(120.0f, area.right - area.left - 32.0f));
+        draw_txt(dc, brush, lrc_empty_fmt_.Get(), {cx - max_tw * 0.5f, top_box + 66.0f, cx + max_tw * 0.5f, top_box + 90.0f}, etitle, theme_.text_secondary);
+        draw_txt(dc, brush, np_sub_fmt_.Get(), {cx - max_tw * 0.5f, top_box + 94.0f, cx + max_tw * 0.5f, top_box + 120.0f}, esub, muted_c);
       } else {
         auto align = centered ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_LEADING;
         lrc_fmt_->SetTextAlignment(align);
@@ -986,15 +988,15 @@ void MainWindow::on_paint() {
         int end = std::min(static_cast<int>(lrc.size()) - 1, start + visible_rows);
         float y = area.top + 16.0f;
         int cur_lrc = player_.active_lyric_idx(), last_drawn = start - 1;
-        for (int i = start; i <= end && y + 34.0f <= area.bottom; ++i) {
+        for (int i = start; i <= end && y + 36.0f <= area.bottom; ++i) {
           bool hl = (i == cur_lrc), hov = (i == lyric_hover_idx_);
-          if (hov && !hl) fill_rr(dc, brush, {area.left + 12.0f, y - 2.0f, area.right - 12.0f, y + 36.0f}, 10.0f, theme_.surface_hover);
+          if (hov && !hl) fill_rr(dc, brush, {area.left + 12.0f, y - 3.0f, area.right - 12.0f, y + 39.0f}, 10.0f, theme_.surface_hover);
           D2D1_COLOR_F col = hl ? theme_.lyric_active : (hov ? theme_.text_primary : theme_.text_secondary);
           if (!hl && !hov) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.7f : 0.4f;
-          draw_txt(dc, brush, hl ? lrc_active_fmt_.Get() : lrc_fmt_.Get(), {area.left + 16.0f, y, area.right - 16.0f, y + 34.0f},
+          draw_txt(dc, brush, hl ? lrc_active_fmt_.Get() : lrc_fmt_.Get(), {area.left + 16.0f, y, area.right - 16.0f, y + 36.0f},
                    utf8_to_wide(lrc[static_cast<size_t>(i)].text), col);
           last_drawn = i;
-          y += 38.0f;
+          y += 42.0f;
         }
         if (start > 0 || last_drawn < static_cast<int>(lrc.size()) - 1) {
           if (!lrc_fade_.brush || !lrc_fade_.valid || !color_eq(lrc_fade_.c0, theme_.bg)) {
@@ -1260,7 +1262,7 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   int lrc_hov = -1;
   if (np_cover_visible() && !player_.lyrics().empty() && in_rect(lyric_area_rc_, dip_x, dip_y) && dip_y >= lyric_area_rc_.top + 16.0f) {
     const auto& lrc = player_.lyrics();
-    int idx = compute_lyric_start(lyric_area_rc_, lrc) + static_cast<int>((dip_y - (lyric_area_rc_.top + 16.0f)) / 38.0f);
+    int idx = compute_lyric_start(lyric_area_rc_, lrc) + static_cast<int>((dip_y - (lyric_area_rc_.top + 16.0f)) / 42.0f);
     if (idx >= 0 && idx < static_cast<int>(lrc.size())) lrc_hov = idx;
   }
   upd(lyric_hover_idx_, lrc_hov);
@@ -1327,7 +1329,7 @@ int MainWindow::compute_lyric_start(const D2D1_RECT_F& area, const std::vector<L
   auto cur_tr = player_.current_track();
   std::string cur_key = cur_tr ? cur_tr->canonical_key() : "";
   if (cur_key != last_lyric_track_key_) { last_lyric_track_key_ = cur_key; lyric_scroll_offset_ = 0; lyric_manual_until_ms_ = 0; }
-  int visible_rows = std::max(4, static_cast<int>((area.bottom - area.top - 32.0f) / 38.0f));
+  int visible_rows = std::max(4, static_cast<int>((area.bottom - area.top - 32.0f) / 42.0f));
   int max_start = std::max(0, static_cast<int>(lrc.size()) - visible_rows);
   if (max_start_out) *max_start_out = max_start;
   if (visible_rows_out) *visible_rows_out = visible_rows;
@@ -1640,7 +1642,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     auto try_seek_lyric = [&](const D2D1_RECT_F& area) -> bool {
       const auto& lrc = player_.lyrics();
       if (lrc.empty() || dip_y < area.top + 16.0f || dip_y > area.bottom) return false;
-      int idx = compute_lyric_start(area, lrc) + static_cast<int>((dip_y - (area.top + 16.0f)) / 38.0f);
+      int idx = compute_lyric_start(area, lrc) + static_cast<int>((dip_y - (area.top + 16.0f)) / 42.0f);
       if (idx < 0 || idx >= static_cast<int>(lrc.size())) return false;
       lyric_manual_until_ms_ = 0; player_.seek(lrc[static_cast<size_t>(idx)].time_sec);
       return true;

@@ -101,7 +101,7 @@ int VirtualList::hit_cell(float x, float y, float& cell_r, float* cell_l_out) co
 
 float VirtualList::max_scroll() const {
   float view_h = std::max(0.0f, bounds_.bottom - bounds_.top);
-  float total_h = top_inset_ + 10.0f + static_cast<float>(row_count()) * row_height() +
+  float total_h = top_inset_ + 20.0f + static_cast<float>(row_count()) * row_height() +
                   (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   return std::max(0.0f, total_h - view_h);
 }
@@ -235,7 +235,7 @@ bool VirtualList::scrollbar_metrics(float& sb_top, float& sb_track_h, float& thu
   sb_top = bounds_.top + 6.0f;
   float sb_bottom = bounds_.bottom - 6.0f;
   sb_track_h = std::max(40.0f, sb_bottom - sb_top);
-  float total_h = top_inset_ + 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
+  float total_h = top_inset_ + 20.0f + static_cast<float>(row_count()) * rh + (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   float ratio = view_h / std::max(view_h, total_h);
   thumb_h = std::clamp(sb_track_h * ratio, 28.0f, sb_track_h);
   thumb_y = sb_top + (scroll_y_ / mscroll) * (sb_track_h - thumb_h);
