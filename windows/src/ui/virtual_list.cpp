@@ -40,6 +40,11 @@ void VirtualList::set_bounds(D2D1_RECT_F bounds) {
   clamp_scroll();
 }
 
+void VirtualList::set_top_inset(float inset) {
+  top_inset_ = std::max(0.0f, inset);
+  clamp_scroll();
+}
+
 void VirtualList::set_bottom_inset(float inset) {
   bottom_inset_ = std::max(0.0f, inset);
   clamp_scroll();
@@ -59,7 +64,7 @@ int VirtualList::insertion_index_at_y(float dip_y) const {
   int n = static_cast<int>(items_.size());
   if (n <= 0) return 0;
   float rh = row_height();
-  float rel = dip_y - (bounds_.top + 10.0f) + scroll_y_;
+  float rel = dip_y - (bounds_.top + top_inset_ + 10.0f) + scroll_y_;
   int idx = static_cast<int>(std::floor(rel / rh + 0.5f));
   return std::clamp(idx, 0, n);
 }
@@ -82,7 +87,7 @@ int VirtualList::hit_cell(float x, float y, float& cell_r, float* cell_l_out) co
   float cell_w = (inner_r - inner_l - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
   if (cell_w <= 1.0f || x < inner_l || x > inner_r) return -1;
   float rh = row_height();
-  float rel_y = y - (bounds_.top + 10.0f) + scroll_y_;
+  float rel_y = y - (bounds_.top + top_inset_ + 10.0f) + scroll_y_;
   if (rel_y < 0.0f) return -1;
   int row = static_cast<int>(rel_y / rh);
   int col = std::clamp(static_cast<int>((x - inner_l) / (cell_w + kGap)), 0, cols - 1);
@@ -96,7 +101,7 @@ int VirtualList::hit_cell(float x, float y, float& cell_r, float* cell_l_out) co
 
 float VirtualList::max_scroll() const {
   float view_h = std::max(0.0f, bounds_.bottom - bounds_.top);
-  float total_h = 10.0f + static_cast<float>(row_count()) * row_height() +
+  float total_h = top_inset_ + 10.0f + static_cast<float>(row_count()) * row_height() +
                   (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   return std::max(0.0f, total_h - view_h);
 }
@@ -170,7 +175,7 @@ void VirtualList::set_scroll_y(float y) {
 void VirtualList::scroll_to_index(int idx) {
   if (idx < 0 || idx >= static_cast<int>(items_.size())) return;
   float rh = row_height();
-  float y = static_cast<float>(idx / col_count()) * rh;
+  float y = top_inset_ + static_cast<float>(idx / col_count()) * rh;
   float view_h = std::max(rh, (bounds_.bottom - bounds_.top) - bottom_inset_);
   if (y < scroll_y_) scroll_y_ = y;
   else if (y + rh > scroll_y_ + view_h) scroll_y_ = y + rh - view_h;
@@ -181,7 +186,7 @@ void VirtualList::scroll_to_index(int idx) {
 void VirtualList::scroll_to_index_centered(int idx) {
   if (idx < 0 || idx >= static_cast<int>(items_.size())) return;
   float rh = row_height();
-  float y = static_cast<float>(idx / col_count()) * rh;
+  float y = top_inset_ + static_cast<float>(idx / col_count()) * rh;
   float view_h = std::max(rh, (bounds_.bottom - bounds_.top) - bottom_inset_);
   scroll_y_ = y - (view_h - rh) * 0.5f;
   velocity_y_ = 0.0f;
@@ -219,7 +224,7 @@ bool VirtualList::scrollbar_metrics(float& sb_top, float& sb_track_h, float& thu
   sb_top = bounds_.top + 10.0f;
   float sb_bottom = bounds_.bottom - 10.0f;
   sb_track_h = std::max(40.0f, sb_bottom - sb_top);
-  float total_h = 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
+  float total_h = top_inset_ + 10.0f + static_cast<float>(row_count()) * rh + (!footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   float ratio = view_h / std::max(view_h, total_h);
   thumb_h = std::clamp(sb_track_h * ratio, 28.0f, sb_track_h);
   thumb_y = sb_top + (scroll_y_ / mscroll) * (sb_track_h - thumb_h);
@@ -369,18 +374,42 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   dc->PushAxisAlignedClip(bounds_, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
   float rh = row_height();
-  float content_top = bounds_.top + 10.0f;
+  float card_top = bounds_.top + top_inset_ - scroll_y_;
+  float content_top = bounds_.top + top_inset_ + 10.0f;
+  float footer_h = (!items_.empty() && !footer_label_.empty()) ? 56.0f : 0.0f;
+  float card_bot = bounds_.bottom;
+  if (items_.empty()) {
+    if (!loading_ || !error_msg_.empty()) {
+      float empty_h = (!error_msg_.empty() || !empty_action_label_.empty()) ? 180.0f : 160.0f;
+      card_bot = std::min(bounds_.bottom, card_top + empty_h);
+    }
+  } else {
+    card_bot = std::max(card_top + 60.0f, card_top + 10.0f + static_cast<float>(row_count()) * rh + footer_h + 10.0f);
+  }
 
-  // ShellListSurfaceContainer: 统一圆角卡片底面，严格收口于 bounds_ 内（Dock 上方留白分区）
-  D2D1_RECT_F surf_rc{bounds_.left + 0.5f, bounds_.top + 0.5f, bounds_.right - 0.5f, bounds_.bottom - 0.5f};
+  // ShellListSurfaceContainer: 自然高度圆角卡片，随内容滚动
+  D2D1_RECT_F surf_rc{bounds_.left + 0.5f, card_top + 0.5f, bounds_.right - 0.5f, card_bot - 0.5f};
   brush->SetColor(theme.card);
   dc->FillRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush);
-  dc->PushAxisAlignedClip({bounds_.left + 2.0f, bounds_.top + 4.0f, bounds_.right - 2.0f, bounds_.bottom - 4.0f},
+  dc->PushAxisAlignedClip({bounds_.left + 2.0f, std::max(bounds_.top, card_top + 4.0f), bounds_.right - 2.0f, std::min(bounds_.bottom, card_bot - 4.0f)},
                           D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-  auto finish_card = [&]() {
+  auto finish_card = [&](bool draw_sb) {
     dc->PopAxisAlignedClip();
     brush->SetColor(theme.border);
     dc->DrawRoundedRectangle(D2D1::RoundedRect(surf_rc, 22.0f, 22.0f), brush, 1.0f);
+    if (draw_sb) {
+      float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
+      if (scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll)) {
+        float sb_w = (sb_dragging_ || sb_hover_) ? 6.5f : 4.0f;
+        float sb_r = bounds_.right - (is_queue_mode ? 4.0f : 2.5f);
+        D2D1_RECT_F sb_rc = D2D1::RectF(sb_r - sb_w, thumb_y, sb_r, thumb_y + thumb_h);
+        D2D1_COLOR_F sb_col = (sb_dragging_ || sb_hover_) ? theme.text_secondary : theme.border;
+        if (sb_dragging_) sb_col.a *= 0.78f;
+        else if (sb_hover_) sb_col.a *= 0.52f;
+        brush->SetColor(sb_col);
+        dc->FillRoundedRectangle(D2D1::RoundedRect(sb_rc, sb_w * 0.5f, sb_w * 0.5f), brush);
+      }
+    }
     dc->PopAxisAlignedClip();
   };
 
@@ -391,12 +420,12 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       float inner_l = bounds_.left + 12.0f, inner_r = bounds_.right - 14.0f;
       constexpr float kGap = 12.0f;
       float cell_w = (inner_r - inner_l - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-      float avail_h = std::max(0.0f, view_h - bottom_inset_);
+      float avail_h = std::max(0.0f, view_h - top_inset_ - bottom_inset_);
       int rows = std::clamp(static_cast<int>(avail_h / rh), 3, 10);
       float phase = static_cast<float>(GetTickCount64() % 1400ULL) / 1400.0f;
       float pulse = 0.5f - 0.5f * std::cos(phase * 6.2831853f);
       for (int r = 0; r < rows; ++r) {
-        float y0 = content_top + static_cast<float>(r) * rh;
+        float y0 = card_top + 10.0f + static_cast<float>(r) * rh;
         for (int c = 0; c < cols; ++c) {
           float cell_l = inner_l + static_cast<float>(c) * (cell_w + kGap);
           float cell_r = cell_l + cell_w;
@@ -414,13 +443,13 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
           dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(tl, y0 + 39.0f, tl + w2, y0 + 50.0f), 4.0f, 4.0f), brush);
         }
       }
-      finish_card();
+      finish_card(false);
       return;
     }
     std::wstring empty_w = error_msg_.empty() ? (empty_msg_.empty() ? tr(L"暂无曲目", L"No tracks") : empty_msg_) : utf8_to_wide(error_msg_);
     if (!error_msg_.empty()) {
       float cx = (bounds_.left + bounds_.right) * 0.5f;
-      float cy = (bounds_.top + bounds_.bottom) * 0.5f;
+      float cy = (card_top + card_bot) * 0.5f;
       brush->SetColor(theme.danger);
       icons_.draw(dc, brush, D2D1::RectF(cx - 18.0f, cy - 72.0f, cx + 18.0f, cy - 36.0f), IconKind::Alert, 30.0f, 1.85f);
       brush->SetColor(theme.text_secondary);
@@ -434,7 +463,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       dc->DrawText(retry_txt, static_cast<UINT32>(wcslen(retry_txt)), empty_fmt_.Get(), empty_action_rc_, brush);
     } else if (!empty_action_label_.empty()) {
       float cx = (bounds_.left + bounds_.right) * 0.5f;
-      float cy = (bounds_.top + bounds_.bottom) * 0.5f;
+      float cy = (card_top + card_bot) * 0.5f;
       brush->SetColor(theme.text_secondary);
       dc->DrawText(empty_w.c_str(), static_cast<UINT32>(empty_w.size()), empty_fmt_.Get(),
                    D2D1::RectF(bounds_.left, cy - 42.0f, bounds_.right, cy - 10.0f), brush);
@@ -447,9 +476,9 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     } else {
       brush->SetColor(theme.text_secondary);
       dc->DrawText(empty_w.c_str(), static_cast<UINT32>(empty_w.size()), empty_fmt_.Get(),
-                   bounds_, brush);
+                   D2D1::RectF(bounds_.left + 24.0f, card_top, bounds_.right - 24.0f, card_bot), brush);
     }
-    finish_card();
+    finish_card(false);
     return;
   }
 
@@ -457,9 +486,10 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   float inner_l = bounds_.left + 12.0f, inner_r = bounds_.right - (is_queue_mode ? 16.0f : 14.0f);
   constexpr float kGap = 12.0f;
   float cell_w = (inner_r - inner_l - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-  int first = std::max(0, static_cast<int>(std::floor(scroll_y_ / rh))) * cols;
+  float eff_sy = std::max(0.0f, scroll_y_ - top_inset_);
+  int first = std::max(0, static_cast<int>(std::floor(eff_sy / rh))) * cols;
   int last = std::min(static_cast<int>(items_.size()) - 1,
-                      (static_cast<int>(std::ceil((scroll_y_ + view_h) / rh)) + 1) * cols - 1);
+                      (static_cast<int>(std::ceil((eff_sy + view_h) / rh)) + 1) * cols - 1);
   float row_r = 16.0f;
   float cov_sz = 50.0f;
   float cov_r = 13.0f;
@@ -746,22 +776,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     }
   }
 
-  // 极简可拖动滚动条（轨道收在 Dock 上方；悬停/拖动加宽提亮）
-  {
-    float sb_top = 0.0f, sb_track_h = 0.0f, thumb_y = 0.0f, thumb_h = 0.0f, mscroll = 0.0f;
-    if (scrollbar_metrics(sb_top, sb_track_h, thumb_y, thumb_h, mscroll)) {
-      float sb_w = (sb_dragging_ || sb_hover_) ? 6.5f : 4.0f;
-      float sb_r = bounds_.right - (is_queue_mode ? 4.0f : 2.5f);
-      D2D1_RECT_F sb_rc = D2D1::RectF(sb_r - sb_w, thumb_y, sb_r, thumb_y + thumb_h);
-      D2D1_COLOR_F sb_col = (sb_dragging_ || sb_hover_) ? theme.text_secondary : theme.border;
-      if (sb_dragging_) sb_col.a *= 0.78f;
-      else if (sb_hover_) sb_col.a *= 0.52f;
-      brush->SetColor(sb_col);
-      dc->FillRoundedRectangle(D2D1::RoundedRect(sb_rc, sb_w * 0.5f, sb_w * 0.5f), brush);
-    }
-  }
-
-  finish_card();
+  finish_card(true);
 }
 
 }  // namespace muziko

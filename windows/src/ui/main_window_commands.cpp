@@ -299,9 +299,10 @@ void MainWindow::sync_search_edit_theme() {
 
 void MainWindow::sync_search_edit_layout() {
   if (!search_edit_) return;
-  if (overlay_ != OverlayMode::None || popup_overlaps_search()) {
-    if (overlay_ != OverlayMode::None && GetFocus() == search_edit_) SetFocus(hwnd_);
-    if (overlay_ != OverlayMode::None) search_history_open_ = false;
+  const bool scrolled = (overlay_ == OverlayMode::None && list_.scroll_y() > 0.5f);
+  if (overlay_ != OverlayMode::None || popup_overlaps_search() || scrolled) {
+    if ((overlay_ != OverlayMode::None || scrolled) && GetFocus() == search_edit_) SetFocus(hwnd_);
+    if (overlay_ != OverlayMode::None || scrolled) search_history_open_ = false;
     if (last_search_edit_visible_) { ShowWindow(search_edit_, SW_HIDE); last_search_edit_visible_ = false; }
     return;
   }
@@ -353,6 +354,7 @@ std::string MainWindow::get_search_edit_text() const {
 void MainWindow::focus_search_bar() {
   if (overlay_ != OverlayMode::None) close_overlay(true);
   if (!search_edit_) return;
+  if (list_.scroll_y() > 0.5f) list_.scroll_to_top();
   sync_search_edit_layout();
   SetFocus(search_edit_);
   SendMessageW(search_edit_, EM_SETSEL, 0, -1);
