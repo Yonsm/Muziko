@@ -1181,7 +1181,7 @@ struct MainShellView: View {
                     .padding(.horizontal, m.hPad)
                     .padding(.bottom, dockBottomInset)
                     .animation(.snappy(duration: 0.22), value: isUnifiedDock)
-                    .animation(.snappy(duration: 0.2), value: winW < 1024)
+                    .animation(.snappy(duration: 0.2), value: winW < Self.dockCompactWideBreak)
                 }
                 .background(pal.bg.ignoresSafeArea())
                 .onValueChange(of: selectedTab) { _ in
