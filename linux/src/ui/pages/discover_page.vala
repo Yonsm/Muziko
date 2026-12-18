@@ -34,7 +34,7 @@ namespace Muziko {
         public signal void loading_changed (bool loading);
         public signal void open_queue_requested ();
         public signal void populate_online_playlist_menu (Gtk.Box box, Gtk.Popover pop, TrackItem pl);
-        public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = tr ("加载更多", "Load More"); if (current_tracks.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
+        public void cancel_loading () { req_seq++; loading_changed (false); btn_load_more.sensitive = true; btn_load_more.label = tr ("加载更多", "Load More"); render_board_chips (); if (current_tracks.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
         private GenericArray<TrackRow> rendered_rows = new GenericArray<TrackRow> ();
         private HashTable<string, Gtk.Box> rendered_coll_rows = new HashTable<string, Gtk.Box> (str_hash, str_equal);
 
@@ -148,6 +148,7 @@ namespace Muziko {
                 collapse_sources = should_collapse_sources (last_layout_width);
             }
             render_source_bar ();
+            if (!in_search_mode && filtered_boards ().length == 0) board_chips.show_skeleton ();
             show_empty (tr ("正在加载榜单…", "Loading charts…"));
             loaded = true;
             uint seq = ++req_seq;
@@ -184,6 +185,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        render_board_chips ();
                         if (current_tracks.length == 0) loaded = false;
                         show_error (err, () => load_initial (sources));
                         return Source.REMOVE;

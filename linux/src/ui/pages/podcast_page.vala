@@ -51,6 +51,7 @@ namespace Muziko {
             bool was_feed = loading_feed_url.length > 0;
             loading_feed_url = "";
             loading_changed (false);
+            render_board_chips ();
             if (feeds.length == 0) show_empty (tr ("已取消加载", "Loading cancelled"));
             else if (was_feed) sync_feed_rows ();
         }
@@ -403,6 +404,7 @@ namespace Muziko {
             active_genre = genre;
             string country = controller.user_store.podcast_country;
             uint seq = ++req_seq;
+            if (!in_search_mode && boards.length == 0) board_chips.show_skeleton ();
             show_empty (tr ("正在加载播客榜…", "Loading podcast charts…"));
             loading_changed (true);
             new Thread<void> ("muziko-pod-boards", () => {
@@ -423,6 +425,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        render_board_chips ();
                         if (feeds.length == 0) loaded = false;
                         show_error (err, () => load_public_board (genre));
                         return Source.REMOVE;

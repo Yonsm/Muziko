@@ -596,6 +596,10 @@ scrollbar slider:hover {
   font-weight: 600;
 }
 
+.mz-chip.skel {
+  opacity: 0.65;
+}
+
 .mz-flag-emoji {
   font-family: "Noto Color Emoji", "Twemoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
   font-size: 13px;
