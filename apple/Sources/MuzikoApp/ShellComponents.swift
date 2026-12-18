@@ -419,14 +419,57 @@ func isClickInSearchHistory(_ event: NSEvent) -> Bool {
 }
 #endif
 
-private struct MuzikoListSurfaceMinHeightKey: EnvironmentKey {
-    static let defaultValue: CGFloat? = nil
-}
+/// 垂直容器：除 `.layoutPriority(1)` 主列表卡片外按真实高度排版，剩余视口高度全部分配给主卡片；
+/// 内容超过视口时按真实高度自然滚动，内容不足时精确贴合视口零滚动条，彻底消除手工魔数估算。
+struct MuzikoFillVStack: Layout {
+    var spacing: CGFloat = muzikoContentGap
+    var minHeight: CGFloat = 0
 
-extension EnvironmentValues {
-    var muzikoListSurfaceMinHeight: CGFloat? {
-        get { self[MuzikoListSurfaceMinHeightKey.self] }
-        set { self[MuzikoListSurfaceMinHeightKey.self] = newValue }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? 0
+        guard !subviews.isEmpty else { return CGSize(width: w, height: max(0, minHeight)) }
+        let totalSpacing = spacing * CGFloat(max(0, subviews.count - 1))
+        var fixedH: CGFloat = 0
+        var flexNaturalH: CGFloat = 0
+        var hasFlex = false
+        for sv in subviews {
+            let h = sv.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            if sv.priority > 0 && !hasFlex {
+                hasFlex = true
+                flexNaturalH = h
+            } else {
+                fixedH += h
+            }
+        }
+        return CGSize(width: w, height: max(minHeight, fixedH + flexNaturalH + totalSpacing))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let w = bounds.width
+        let totalSpacing = spacing * CGFloat(max(0, subviews.count - 1))
+        var heights: [CGFloat] = []
+        heights.reserveCapacity(subviews.count)
+        var fixedH: CGFloat = 0
+        var flexIdx: Int? = nil
+        for (i, sv) in subviews.enumerated() {
+            let h = sv.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            heights.append(h)
+            if sv.priority > 0 && flexIdx == nil {
+                flexIdx = i
+            } else {
+                fixedH += h
+            }
+        }
+        if let fi = flexIdx {
+            let remH = max(0, bounds.height - fixedH - totalSpacing)
+            heights[fi] = max(heights[fi], remH)
+        }
+        var y = bounds.minY
+        for (i, sv) in subviews.enumerated() {
+            sv.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: w, height: heights[i]))
+            y += heights[i] + spacing
+        }
     }
 }
 
@@ -435,37 +478,40 @@ let muzikoColumnGap: CGFloat = 18
 
 extension View {
     /// 全端统一的内容卡片表面（Tab 列表与播放队列共用）
-    func muzikoSurfaceCard(pal: WebPalette, minHeight: CGFloat? = nil, alignment: Alignment = .topLeading) -> some View {
+    func muzikoSurfaceCard(pal: WebPalette, minHeight: CGFloat? = nil, fillHeight: Bool = false, alignment: Alignment = .topLeading) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         return self
             .padding(14)
-            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: alignment)
+            .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: fillHeight ? .infinity : nil, alignment: alignment)
             .background(pal.card, in: shape)
             .clipShape(shape)
             .overlay(shape.stroke(LinearGradient(colors: [pal.theme.isDark ? Color.white.opacity(0.14) : pal.line, pal.line], startPoint: .top, endPoint: .bottom), lineWidth: 1))
             .shadow(color: pal.shadowColor, radius: 14, y: 4)
     }
 
-    /// 全端统一的底部滚动留白（iOS 26 TabView 走系统 contentMargins，其余走滚动条底边距）
+    /// OS 26+ 滚到悬浮条边缘时启用系统柔化边缘效果
     @ViewBuilder
-    func muzikoScrollBottomMargin(_ bottomInset: CGFloat, usesSystemSafeArea: Bool) -> some View {
-        #if os(iOS)
-        if #available(iOS 26.0, *), usesSystemSafeArea {
-            self.contentMargins(.bottom, bottomInset, for: .scrollContent)
-        } else if #available(iOS 17.0, *) {
-            self.contentMargins(.bottom, bottomInset, for: .scrollIndicators)
+    func muzikoScrollEdgeSoft(_ edges: Edge.Set) -> some View {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            self.scrollEdgeEffectStyle(.soft, for: edges)
         } else {
             self
         }
-        #else
-        self.contentMargins(.bottom, bottomInset, for: .scrollIndicators)
-        #endif
+    }
+
+    /// 内容未溢出视口时禁止无意义弹性滚动
+    @ViewBuilder
+    func muzikoScrollBounceBasedOnSize() -> some View {
+        if #available(iOS 16.4, macOS 13.3, *) {
+            self.scrollBounceBehavior(.basedOnSize)
+        } else {
+            self
+        }
     }
 }
 
-/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化 + 铺满剩余视口高度
+/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化 + 自动铺满剩余视口高度
 struct ShellListSurfaceContainer<Content: View>: View {
-    @Environment(\.muzikoListSurfaceMinHeight) private var surfaceMinHeight
     let pal: WebPalette
     let tabKey: String
     let isLoading: Bool
@@ -501,7 +547,8 @@ struct ShellListSurfaceContainer<Content: View>: View {
                     .allowsHitTesting(!(showDim && hasContent))
             }
         }
-        .muzikoSurfaceCard(pal: pal, minHeight: surfaceMinHeight, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
+        .muzikoSurfaceCard(pal: pal, fillHeight: true, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
+        .layoutPriority(1)
         .task(id: "\(tabKey)|\(isLoading)") {
             guard isLoading else {
                 showDim = false
@@ -796,6 +843,9 @@ struct MacOSHWheelBridge: NSViewRepresentable {
                 guard let self, let sv = self.sv, let win = sv.window, event.window === win, let doc = sv.documentView else { return event }
                 let maxX = doc.frame.width - sv.contentView.bounds.width
                 guard maxX > 2, sv.bounds.contains(sv.convert(event.locationInWindow, from: nil)) else { return event }
+                guard let root = win.contentView else { return event }
+                let hitPt = root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+                guard let hit = root.hitTest(hitPt), hit.isDescendant(of: sv) else { return event }
                 let dy = event.scrollingDeltaY
                 guard abs(dy) > abs(event.scrollingDeltaX), abs(dy) > 0.1 else { return event }
                 let nextX = min(maxX, max(0, sv.contentView.bounds.origin.x + (event.hasPreciseScrollingDeltas ? -dy : -dy * 12)))
