@@ -993,9 +993,31 @@ void MainWindow::on_paint() {
           last_drawn = i;
           y += 38.0f;
         }
-        brush->SetColor(theme_.border);
-        if (start > 0) dc->DrawLine({area.left, area.top + 0.5f}, {area.right, area.top + 0.5f}, brush, 1.0f);
-        if (last_drawn < static_cast<int>(lrc.size()) - 1) dc->DrawLine({area.left, area.bottom - 0.5f}, {area.right, area.bottom - 0.5f}, brush, 1.0f);
+        if (start > 0 || last_drawn < static_cast<int>(lrc.size()) - 1) {
+          if (!lrc_fade_.brush || !lrc_fade_.valid || !color_eq(lrc_fade_.c0, theme_.bg)) {
+            lrc_fade_.reset();
+            D2D1_COLOR_F bg0 = D2D1::ColorF(theme_.bg.r, theme_.bg.g, theme_.bg.b, 0.0f);
+            D2D1_GRADIENT_STOP stops[2] = {{0.0f, theme_.bg}, {1.0f, bg0}};
+            Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> sc;
+            if (SUCCEEDED(dc->CreateGradientStopCollection(stops, 2, sc.GetAddressOf())) && sc &&
+                SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0.0f, 0.0f}, {0.0f, 1.0f}), sc.Get(), lrc_fade_.brush.GetAddressOf()))) {
+              lrc_fade_.c0 = theme_.bg; lrc_fade_.valid = true;
+            }
+          }
+          if (lrc_fade_.brush) {
+            constexpr float kFadeH = 14.0f;
+            if (start > 0) {
+              lrc_fade_.brush->SetStartPoint({0.0f, area.top});
+              lrc_fade_.brush->SetEndPoint({0.0f, area.top + kFadeH});
+              dc->FillRectangle({area.left, area.top, area.right, area.top + kFadeH}, lrc_fade_.brush.Get());
+            }
+            if (last_drawn < static_cast<int>(lrc.size()) - 1) {
+              lrc_fade_.brush->SetStartPoint({0.0f, area.bottom});
+              lrc_fade_.brush->SetEndPoint({0.0f, area.bottom - kFadeH});
+              dc->FillRectangle({area.left, area.bottom - kFadeH, area.right, area.bottom}, lrc_fade_.brush.Get());
+            }
+          }
+        }
       }
     };
 
