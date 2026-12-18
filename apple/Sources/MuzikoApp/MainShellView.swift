@@ -1177,9 +1177,9 @@ struct MainShellView: View {
                             scrollProxy.scrollTo("__top__", anchor: .top)
                         }
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, m.hPad)
                     .padding(.bottom, dockBottomInset)
-                    .frame(width: winW)
                     .animation(.snappy(duration: 0.22), value: isUnifiedDock)
                     .animation(.snappy(duration: 0.2), value: winW < Self.dockCompactWideBreak)
                 }
