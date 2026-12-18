@@ -1105,15 +1105,19 @@ scale.mz-scale slider {
   font-weight: 600;
 }
 
-.mz-scroll-edge {
-  background-color: @mz_line;
-  min-height: 1px;
-  opacity: 0;
-  transition: opacity 160ms ease;
+.mz-scroll-fade-t {
+  background-image: linear-gradient(to bottom, @mz_bg, transparent);
+  min-height: 12px;
 }
 
-.mz-scroll-edge.visible {
-  opacity: 1;
+.mz-scroll-fade-b {
+  background-image: linear-gradient(to top, @mz_bg, transparent);
+  min-height: 12px;
+}
+
+.mz-card .mz-scroll-fade-t {
+  background-image: linear-gradient(to bottom, @mz_card, transparent);
+  min-height: 8px;
 }
 
 /* 关于弹窗与 5 色主题圆点 */
