@@ -310,6 +310,7 @@ MainWindow::SourceBarState MainWindow::build_source_bar(float win_w) {
           active_podcast_cat_.clear();
           user_store_.podcast_source = src;
           user_store_.save();
+          invalidate(true);
           load_podcasts();
         }
       } else if (user_store_.radio_source != src) {
@@ -318,6 +319,7 @@ MainWindow::SourceBarState MainWindow::build_source_bar(float win_w) {
         radio_boards_.clear();
         active_radio_cat_.clear();
         active_radio_board_.clear();
+        invalidate(true);
         load_radios();
       }
     };
@@ -486,6 +488,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
           tab_queries_[static_cast<size_t>(MainTab::Radio)].clear();
           set_search_edit_text("");
           active_radio_board_ = bid;
+          invalidate(true);
           load_radios();
         }});
       }
