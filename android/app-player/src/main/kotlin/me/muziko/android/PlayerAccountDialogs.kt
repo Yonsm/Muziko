@@ -1547,11 +1547,11 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
         background = roundRect(th.line, dp(999)); setPadding(dp(3), dp(3), dp(3), dp(3))
         for ((k, lbl) in listOf("qr" to tr("扫码", "Scan"), "text" to tr("天书", "Tianshu"))) {
             val tv = TextView(this@showTransferDialog).apply {
-                text = lbl; textSize = 14f; gravity = Gravity.CENTER; isFocusable = true; typeface = MUZIKO_MEDIUM_TYPEFACE
+                text = lbl; textSize = 13.5f; gravity = Gravity.CENTER; isFocusable = true; typeface = MUZIKO_MEDIUM_TYPEFACE
                 setPadding(dp(16), 0, dp(16), 0); setOnClickListener { if (tab != k) syncTab(k) }
             }
             segBtns.add(k to tv)
-            addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)))
+            addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
         }
     }
     card.addView(dialogHeader(kindLabel, th, centerView = seg, bottomPadDp = 12) { dlgRef?.dismiss() })
