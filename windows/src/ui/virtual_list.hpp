@@ -27,7 +27,7 @@ struct ListHitResult {
 class VirtualList {
  public:
   static constexpr float kRowHeight = 70.0f;
-  static constexpr float kQueueRowHeight = 62.0f;
+  static constexpr float kQueueRowHeight = kRowHeight;
   float row_height() const { return queue_mode_ ? kQueueRowHeight : kRowHeight; }
 
   void set_items(std::vector<TrackItem> items, bool reset_scroll = true);
@@ -67,6 +67,10 @@ class VirtualList {
 
   bool on_mouse_move(float x, float y);
   bool on_mouse_leave();
+  bool begin_scrollbar_drag(float x, float y);
+  bool update_scrollbar_drag(float y);
+  void end_scrollbar_drag();
+  bool is_scrollbar_dragging() const { return sb_dragging_; }
   int hover_idx() const { return hover_idx_; }
   ListHitResult hit_test(float x, float y) const;
 
@@ -101,12 +105,14 @@ class VirtualList {
     std::wstring sub;
     std::wstring badge;
     std::wstring vip;
+    float badge_w = 0.0f;
     bool ready = false;
   };
 
   int col_count() const;
   int row_count() const;
   int hit_cell(float x, float y, float& cell_r, float* cell_l_out = nullptr) const;
+  bool scrollbar_metrics(float& sb_top, float& sb_track_h, float& thumb_y, float& thumb_h, float& mscroll) const;
   float max_scroll() const;
   void clamp_scroll();
   void maybe_trigger_near_bottom();
@@ -123,6 +129,9 @@ class VirtualList {
   bool loading_ = false;
   int hover_idx_ = -1;
   bool hover_action_ = false;
+  bool sb_hover_ = false;
+  bool sb_dragging_ = false;
+  float sb_drag_offset_ = 0.0f;
   bool queue_mode_ = false;
   int drag_from_idx_ = -1;
   int drag_target_idx_ = -1;

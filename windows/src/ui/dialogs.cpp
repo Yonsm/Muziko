@@ -120,7 +120,7 @@ struct FontBank {
 };
 
 enum class BtnStyle { Primary, Secondary, Danger, Pill, Proxy, Link, Subtle };
-enum class BtnIcon { None, Sliders, QrCode, User, Trash, Switch, Folder, Refresh, Copy };
+enum class BtnIcon { None, Sliders, QrCode, User, Trash, Switch, Folder, Refresh, Copy, Safari };
 constexpr int kBtnPadHDip = 8, kBtnIconDip = 12, kBtnIconGapDip = 5;
 
 inline D2D1_COLOR_F col_to_d2d(COLORREF c, float a = 1.0f) {
@@ -388,6 +388,15 @@ void draw_d2d_btn_icon(HDC hdc, const RECT& bound, float cx, float cy, float d, 
         rt->DrawRoundedRectangle(D2D1::RoundedRect({X(0.32f), Y(0.12f), X(0.88f), Y(0.68f)}, 2.0f, 2.0f), br, sw);
         seg(0.32f, 0.32f, 0.14f, 0.32f); seg(0.14f, 0.32f, 0.14f, 0.88f); seg(0.14f, 0.88f, 0.68f, 0.88f); seg(0.68f, 0.88f, 0.68f, 0.68f);
         break;
+      case BtnIcon::Safari: {
+        float r = d * 0.44f;
+        rt->DrawEllipse(D2D1::Ellipse({lx, ly}, r, r), br, sw);
+        seg(0.72f, 0.28f, 0.57f, 0.57f);
+        seg(0.57f, 0.57f, 0.28f, 0.72f);
+        seg(0.28f, 0.72f, 0.43f, 0.43f);
+        seg(0.43f, 0.43f, 0.72f, 0.28f);
+        break;
+      }
       default: break;
     }
   });
@@ -1328,19 +1337,22 @@ COLORREF seg_track_bg(const DialogThemeGdi& tg, bool on_card) {
   return tg.is_dark ? mix_colorref(tg.bg, tg.surface, 0.45f) : mix_colorref(tg.bg, tg.border, 0.35f);
 }
 
-void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, bool active, COLORREF track_bg, bool header_style = false) {
+void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi, bool active, COLORREF track_bg, bool header_style = false,
+                   bool has_dot = false, COLORREF dot_col = 0) {
   if (!dis || !dis->hDC) return;
   MemDcGuard buf(dis->hDC, dis->rcItem);
   if (!buf.valid()) return;
   HDC hdc = buf.dc(); RECT lrc = buf.rc();
 
   bool pressed = (dis->itemState & ODS_SELECTED) != 0, focused = (dis->itemState & ODS_FOCUS) != 0;
-  bool hovered = is_btn_hovered(dis->hwndItem);
+  bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+  bool hovered = !disabled && is_btn_hovered(dis->hwndItem);
   HBRUSH br_t = CreateSolidBrush(track_bg);
   FillRect(hdc, &lrc, br_t);
   DeleteObject(br_t);
   int radius = (std::max)(scale_px(6, dpi), static_cast<int>((lrc.bottom - lrc.top) / 2));
   COLORREF fg = active ? (header_style ? tg.text : tg.card) : (hovered ? tg.text : tg.text_sec);
+  if (disabled) fg = mix_colorref(track_bg, fg, 0.45f);
   if (active) {
     if (header_style) {
       COLORREF fill = pressed ? tg.hover : tg.card;
@@ -1348,6 +1360,7 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
     } else {
       COLORREF fill = pressed ? mix_colorref(tg.text, tg.bg, 0.16f)
                               : (hovered ? mix_colorref(tg.text, tg.bg, 0.08f) : tg.text);
+      if (disabled) fill = mix_colorref(track_bg, fill, 0.45f);
       draw_round_box(hdc, lrc, radius, fill, fill, 0);
     }
   } else if (pressed || hovered) {
@@ -1355,13 +1368,27 @@ void draw_seg_item(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, UINT dpi
                                   : (pressed ? tg.border : tg.hover);
     draw_round_box(hdc, lrc, radius, hfill, hfill, 0);
   }
-  wchar_t text_buf[128]{}; GetWindowTextW(dis->hwndItem, text_buf, 128);
+  wchar_t text_buf[128]{}; int len = GetWindowTextW(dis->hwndItem, text_buf, 128);
   HFONT f = reinterpret_cast<HFONT>(SendMessageW(dis->hwndItem, WM_GETFONT, 0, 0));
   HGDIOBJ old_f = f ? SelectObject(hdc, f) : nullptr;
   SetBkMode(hdc, TRANSPARENT); SetTextColor(hdc, fg);
-  DrawTextW(hdc, text_buf, -1, &lrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+  if (has_dot) {
+    SIZE ts{}; if (len > 0) GetTextExtentPoint32W(hdc, text_buf, len, &ts);
+    int dsz = scale_px(6, dpi), gap = scale_px(5, dpi), pad_h = scale_px(6, dpi);
+    int total_w = dsz + (len > 0 ? gap + ts.cx : 0);
+    int start_x = lrc.left + (std::max)(pad_h, static_cast<int>((lrc.right - lrc.left - total_w) / 2));
+    DialogD2D::get().run(hdc, lrc, [&](ID2D1DCRenderTarget* rt, ID2D1SolidColorBrush* br, float, float) {
+      br->SetColor(col_to_d2d(dot_col, disabled ? 0.45f : 1.0f));
+      float r = dsz * 0.5f;
+      rt->FillEllipse(D2D1::Ellipse({static_cast<float>(start_x - lrc.left) + r, (lrc.bottom - lrc.top) * 0.5f}, r, r), br);
+    });
+    RECT trc = lrc; trc.left = start_x + dsz + gap; trc.right = (std::max)(trc.left, static_cast<LONG>(lrc.right - pad_h));
+    DrawTextW(hdc, text_buf, len, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+  } else {
+    DrawTextW(hdc, text_buf, len, &lrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+  }
   if (old_f) SelectObject(hdc, old_f);
-  if (focused) draw_focus_ring(hdc, lrc, radius, tg.accent, dpi);
+  if (focused && !disabled) draw_focus_ring(hdc, lrc, radius, tg.accent, dpi);
 }
 
 void about_scroll_to(HWND hwnd, AboutDialogState* st, int new_y) {
@@ -2112,21 +2139,113 @@ HBITMAP decode_png_hbitmap(const std::vector<uint8_t>& bytes, int& w_out, int& h
   return bmp;
 }
 
+struct MultilineEditCue {
+  WNDPROC orig = nullptr;
+  std::wstring placeholder;
+  COLORREF color = RGB(130, 134, 145);
+  UINT dpi = 96;
+};
+
+constexpr wchar_t kPropEditCue[] = L"MuzikoEditCue";
+
+LRESULT CALLBACK multiline_edit_cue_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  auto* cue = reinterpret_cast<MultilineEditCue*>(GetPropW(hwnd, kPropEditCue));
+  if (!cue || !cue->orig) return DefWindowProcW(hwnd, msg, wp, lp);
+  WNDPROC orig = cue->orig;
+  if (msg == WM_NCDESTROY) {
+    RemovePropW(hwnd, kPropEditCue);
+    delete cue;
+    return CallWindowProcW(orig, hwnd, msg, wp, lp);
+  }
+  LRESULT res = CallWindowProcW(orig, hwnd, msg, wp, lp);
+  if (msg == WM_PAINT && GetWindowTextLengthW(hwnd) == 0 && !cue->placeholder.empty()) {
+    HDC hdc = GetDC(hwnd);
+    if (hdc) {
+      RECT rc{}; GetClientRect(hwnd, &rc);
+      rc.left += scale_px(2, cue->dpi);
+      rc.top += scale_px(1, cue->dpi);
+      HFONT f = reinterpret_cast<HFONT>(SendMessageW(hwnd, WM_GETFONT, 0, 0));
+      HGDIOBJ old_f = f ? SelectObject(hdc, f) : nullptr;
+      SetBkMode(hdc, TRANSPARENT);
+      SetTextColor(hdc, cue->color);
+      DrawTextW(hdc, cue->placeholder.c_str(), -1, &rc, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+      if (old_f) SelectObject(hdc, old_f);
+      ReleaseDC(hwnd, hdc);
+    }
+  } else if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
+    InvalidateRect(hwnd, nullptr, TRUE);
+    if (HWND p = GetParent(hwnd)) InvalidateRect(p, nullptr, FALSE);
+  }
+  return res;
+}
+
+void attach_multiline_placeholder(HWND edit, const std::wstring& placeholder, COLORREF color, UINT dpi) {
+  if (!edit || GetPropW(edit, kPropEditCue)) return;
+  auto* cue = new MultilineEditCue{nullptr, placeholder, color, dpi};
+  cue->orig = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(multiline_edit_cue_proc)));
+  SetPropW(edit, kPropEditCue, reinterpret_cast<HANDLE>(cue));
+}
+
 struct QrBox {
   HBITMAP bmp = nullptr;
   int w = 0, h = 0;
   RECT rect{};
+  bool loading = false, expired = false, failed = false, hovered = false;
   ~QrBox() { release(); }
   void release() { if (bmp) { DeleteObject(bmp); bmp = nullptr; } w = h = 0; }
   void set_png(const std::vector<uint8_t>& png) { release(); bmp = decode_png_hbitmap(png, w, h); }
-  void paint(HDC hdc, UINT dpi, const DialogThemeGdi& tg) const {
+  bool update_hover(HWND hwnd, LPARAM lp) {
+    bool in = PtInRect(&rect, {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}) != 0;
+    if (in) {
+      TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+      TrackMouseEvent(&tme);
+    }
+    if (in != hovered) { hovered = in; InvalidateRect(hwnd, &rect, FALSE); return true; }
+    return false;
+  }
+  void clear_hover(HWND hwnd) {
+    if (hovered) { hovered = false; InvalidateRect(hwnd, &rect, FALSE); }
+  }
+  void paint(HDC hdc, UINT dpi, const DialogThemeGdi& tg, HFONT font = nullptr) const {
     draw_round_box(hdc, rect, scale_px(16, dpi), RGB(255, 255, 255), tg.border, 1);
-    if (!bmp || w <= 0 || h <= 0) return;
-    HDC mem = CreateCompatibleDC(hdc); HGDIOBJ old = SelectObject(mem, bmp);
-    SetStretchBltMode(hdc, COLORONCOLOR);
-    int p = scale_px(12, dpi);
-    StretchBlt(hdc, rect.left + p, rect.top + p, (rect.right - rect.left) - p * 2, (rect.bottom - rect.top) - p * 2, mem, 0, 0, w, h, SRCCOPY);
-    SelectObject(mem, old); DeleteDC(mem);
+    bool has_img = (bmp && w > 0 && h > 0);
+    bool is_loading = loading || (!has_img && !failed);
+    bool need_prompt = !is_loading && (failed || expired);
+    if (has_img) {
+      HDC mem = CreateCompatibleDC(hdc); HGDIOBJ old = SelectObject(mem, bmp);
+      SetStretchBltMode(hdc, COLORONCOLOR);
+      int p = scale_px(12, dpi);
+      StretchBlt(hdc, rect.left + p, rect.top + p, (rect.right - rect.left) - p * 2, (rect.bottom - rect.top) - p * 2, mem, 0, 0, w, h, SRCCOPY);
+      SelectObject(mem, old); DeleteDC(mem);
+      if (is_loading || need_prompt) {
+        RECT inner = rect; InflateRect(&inner, -scale_px(2, dpi), -scale_px(2, dpi));
+        draw_round_box(hdc, inner, scale_px(14, dpi), RGB(255, 255, 255), RGB(255, 255, 255), 0, false, is_loading ? 0.75f : 0.80f);
+      }
+    }
+    HGDIOBJ old_f = font ? SelectObject(hdc, font) : nullptr;
+    SetBkMode(hdc, TRANSPARENT);
+    if (is_loading) {
+      SetTextColor(hdc, RGB(96, 98, 106));
+      RECT trc = rect;
+      DrawTextW(hdc, tr(L"加载中…", L"Loading…"), -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    } else if (need_prompt || (hovered && has_img)) {
+      const wchar_t* lbl = tr(L"点击刷新", L"Click to refresh");
+      SIZE ts{}; GetTextExtentPoint32W(hdc, lbl, static_cast<int>(wcslen(lbl)), &ts);
+      int ico_d = scale_px(12, dpi), gap = scale_px(5, dpi);
+      int pad_h = scale_px(need_prompt ? 13 : 11, dpi);
+      int ph = scale_px(need_prompt ? 30 : 25, dpi);
+      int pw = pad_h * 2 + ico_d + gap + ts.cx;
+      int px = (rect.left + rect.right - pw) / 2;
+      int py = need_prompt ? ((rect.top + rect.bottom - ph) / 2) : (rect.bottom - scale_px(11, dpi) - ph);
+      RECT pill{px, py, px + pw, py + ph};
+      draw_round_box(hdc, pill, ph / 2, RGB(20, 20, 24), RGB(20, 20, 24), 0, false, need_prompt ? 0.76f : 0.72f);
+      draw_d2d_btn_icon(hdc, pill, static_cast<float>(pill.left + pad_h) + ico_d * 0.5f, (pill.top + pill.bottom) * 0.5f,
+                        static_cast<float>(ico_d), BtnIcon::Refresh, RGB(255, 255, 255), dpi);
+      SetTextColor(hdc, RGB(255, 255, 255));
+      RECT trc{pill.left + pad_h + ico_d + gap, pill.top, pill.right - pad_h, pill.bottom};
+      DrawTextW(hdc, lbl, -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    if (old_f) SelectObject(hdc, old_f);
   }
   bool hit_cursor(HWND hwnd) const {
     POINT pt{}; return GetCursorPos(&pt) && ScreenToClient(hwnd, &pt) && PtInRect(&rect, pt);
@@ -2245,7 +2364,7 @@ LRESULT qr_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shar
 // 主题化「平台账号」对话框（单层平铺：平台分段 + 状态/操作条 + 扫码/凭据主体；只读用户回退列表）
 // ============================================================================
 
-constexpr int kIdVipModeToggle = 6002, kIdVipFlatLogout = 6003;
+constexpr int kIdVipModeQr = 6001, kIdVipModeManual = 6002, kIdVipFlatLogout = 6003;
 constexpr int kIdVipOpenUrl = 6004, kIdVipSave = 6005, kIdVipEdit = 6006;
 constexpr int kIdVipPlatBase = 6100;
 constexpr UINT kMsgVipRefreshed = WM_APP + 80, kMsgVipQrLoaded = WM_APP + 81, kMsgVipQrPolled = WM_APP + 82, kMsgVipSaved = WM_APP + 83;
@@ -2286,15 +2405,15 @@ struct VipFlatDialogState : DialogBase {
   size_t active_idx = 0;
   bool is_qr = true;
 
-  RECT plat_bar_rc{}, status_bar_rc{}, status_dot_rc{}, status_txt_rc{};
+  RECT plat_bar_rc{}, status_bar_rc{}, status_dot_rc{}, status_txt_rc{}, mode_seg_rc{}, edit_card_rc{};
   COLORREF status_tint = RGB(140, 145, 155);
   bool status_logged_in = false;
   std::wstring status_text;
 
   HFONT f_body = nullptr, f_small = nullptr, f_mono = nullptr;
   std::vector<HWND> plat_btns;
-  HWND btn_logout = nullptr, btn_mode = nullptr;
-  HWND lbl_qr_hint = nullptr, lbl_qr_status = nullptr;
+  HWND btn_logout = nullptr, btn_mode_qr = nullptr, btn_mode_manual = nullptr;
+  HWND lbl_qr_status = nullptr;
   HWND lbl_manual_hint = nullptr, edit_cookie = nullptr, btn_open_url = nullptr, btn_save = nullptr;
   QrBox qr;
   std::string qr_sid, pending_qr_sid, pending_qr_err;
@@ -2302,7 +2421,8 @@ struct VipFlatDialogState : DialogBase {
   VIPQRPoll pending_qr_poll;
   std::atomic<bool> qr_polling{false};
   std::atomic<int> qr_gen{0};
-  bool qr_loading = false, qr_failed = false, qr_refresh = false, is_saving = false, busy_logout = false;
+  bool qr_loading = false, qr_failed = false, qr_expired = false, qr_refresh = false, is_saving = false, busy_logout = false;
+  bool is_busy() const { return is_saving || busy_logout; }
 
   std::mutex mu;
   std::vector<VIPStatus> pending_vips;
@@ -2323,8 +2443,13 @@ void vip_flat_stop_qr(HWND hwnd, VipFlatDialogState* st) {
   ++st->qr_gen;
   st->qr_sid.clear();
   st->qr.release();
+  st->qr.loading = false;
+  st->qr.expired = false;
+  st->qr.failed = false;
+  st->qr.hovered = false;
   st->qr_loading = false;
   st->qr_failed = false;
+  st->qr_expired = false;
   st->qr_refresh = false;
 }
 
@@ -2334,11 +2459,16 @@ void vip_flat_start_qr(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st,
   st->qr_sid.clear();
   st->qr_loading = true;
   st->qr_failed = false;
+  st->qr_expired = false;
   st->qr_refresh = refresh;
+  st->qr.loading = true;
+  st->qr.failed = false;
+  st->qr.expired = false;
   if (!refresh) st->qr.release();
-  if (st->lbl_qr_status) {
-    set_text_redraw(st->lbl_qr_status, refresh ? tr(L"正在刷新二维码…", L"Refreshing QR code…") : tr(L"正在获取二维码…", L"Fetching QR code…"));
+  if (st->lbl_qr_status && !refresh) {
+    set_text_redraw(st->lbl_qr_status, tr(L"正在获取二维码…", L"Loading QR code…"));
   }
+  InvalidateRect(hwnd, &st->qr.rect, FALSE);
   int my_gen = ++st->qr_gen;
   std::string pf = st->cur_meta().id;
   std::thread([hwnd, st, pf, my_gen]() {
@@ -2368,6 +2498,7 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   st->status_text = vip_format_summary(cur_v, false);
 
   // 1. 顶部平台分段栏
+  bool busy = st->is_busy();
   int y = S(14);
   if (st->sources.size() > 1) {
     int bar_h = S(34), pad_x = S(4), pad_y = S(3), gap_s = S(2);
@@ -2377,6 +2508,7 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
     int bw = (bar_w - pad_x * 2 - gap_s * (std::max)(0, n - 1)) / (std::max)(1, n);
     for (int i = 0; i < n; ++i) {
       MoveWindow(st->plat_btns[static_cast<size_t>(i)], pad + pad_x + i * (bw + gap_s), y + pad_y, bw, bar_h - pad_y * 2, FALSE);
+      EnableWindow(st->plat_btns[static_cast<size_t>(i)], !busy);
       ShowWindow(st->plat_btns[static_cast<size_t>(i)], SW_SHOW);
     }
     y += bar_h + S(12);
@@ -2385,27 +2517,35 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
     for (HWND b : st->plat_btns) ShowWindow(b, SW_HIDE);
   }
 
-  // 2. 固定 46px 状态与操作栏
+  // 2. 固定 46px 状态与操作栏（右侧双项分段切换条 [ 扫码 | 凭据 ]，对齐 macOS AppleVIPSheet）
   int st_h = S(46);
   st->status_bar_rc = {pad, y, cw - pad, y + st_h};
   int rx = st->status_bar_rc.right - S(10), bh = S(28), by_st = y + (st_h - bh) / 2;
   bool show_mode = meta.supports_qr;
   if (show_mode) {
-    int mw = S(58);
-    rx -= mw;
-    SetWindowTextW(st->btn_mode, st->is_qr ? tr(L"凭据", L"Cookie") : tr(L"扫码", L"QR"));
-    MoveWindow(st->btn_mode, rx, by_st, mw, bh, FALSE);
-    ShowWindow(st->btn_mode, SW_SHOW);
-    rx -= S(6);
+    int seg_px = S(3), seg_py = S(2), seg_gap = S(2);
+    int tab_w = is_zh() ? S(46) : S(54);
+    int seg_w = tab_w * 2 + seg_gap + seg_px * 2;
+    rx -= seg_w;
+    st->mode_seg_rc = {rx, by_st, rx + seg_w, by_st + bh};
+    MoveWindow(st->btn_mode_qr, rx + seg_px, by_st + seg_py, tab_w, bh - seg_py * 2, FALSE);
+    MoveWindow(st->btn_mode_manual, rx + seg_px + tab_w + seg_gap, by_st + seg_py, tab_w, bh - seg_py * 2, FALSE);
+    EnableWindow(st->btn_mode_qr, !busy);
+    EnableWindow(st->btn_mode_manual, !busy);
+    ShowWindow(st->btn_mode_qr, SW_SHOW);
+    ShowWindow(st->btn_mode_manual, SW_SHOW);
+    rx -= S(8);
   } else {
-    ShowWindow(st->btn_mode, SW_HIDE);
+    st->mode_seg_rc = {};
+    ShowWindow(st->btn_mode_qr, SW_HIDE);
+    ShowWindow(st->btn_mode_manual, SW_HIDE);
   }
   if (logged_in) {
-    int lw = S(54);
+    int lw = is_zh() ? S(52) : S(64);
     rx -= lw;
     MoveWindow(st->btn_logout, rx, by_st, lw, bh, FALSE);
     ShowWindow(st->btn_logout, SW_SHOW);
-    EnableWindow(st->btn_logout, !st->busy_logout);
+    EnableWindow(st->btn_logout, !busy);
     rx -= S(8);
   } else {
     ShowWindow(st->btn_logout, SW_HIDE);
@@ -2413,12 +2553,11 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   int dsz = S(7), dx0 = st->status_bar_rc.left + S(12), dy0 = y + (st_h - dsz) / 2;
   st->status_dot_rc = {dx0, dy0, dx0 + dsz, dy0 + dsz};
   st->status_txt_rc = {dx0 + dsz + S(8), y + S(6), (std::max)(dx0 + dsz + S(40), rx), y + st_h - S(6)};
-  y += st_h + S(14);
+  y += st_h + S(12);
 
   // 3. 等高主体区（扫码 / 凭据）
   bool is_qr = meta.supports_qr && st->is_qr;
   bool is_manual = !is_qr;
-  ShowWindow(st->lbl_qr_hint, is_qr ? SW_SHOW : SW_HIDE);
   ShowWindow(st->lbl_qr_status, is_qr ? SW_SHOW : SW_HIDE);
   ShowWindow(st->lbl_manual_hint, SW_HIDE);
   ShowWindow(st->edit_cookie, is_manual ? SW_SHOW : SW_HIDE);
@@ -2426,15 +2565,15 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   ShowWindow(st->btn_save, is_manual ? SW_SHOW : SW_HIDE);
 
   if (is_qr) {
-    std::wstring pname = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
-    std::wstring hint = tr(L"请使用 ", L"Scan with the ") + pname + tr(L" App 扫描二维码并确认登录", L" app and confirm");
-    MoveWindow(st->lbl_qr_hint, pad, y, cw - pad * 2, S(22), FALSE);
-    set_text_redraw(st->lbl_qr_hint, hint.c_str(), FALSE);
-    int avail_h = ch - S(18) - (y + S(28)) - S(42);
-    int qr_sz = std::clamp(avail_h, S(140), S(252));
-    int qr_x = (cw - qr_sz) / 2, qr_y = y + S(28);
+    st->edit_card_rc = {};
+    int stage_h = (std::max)(S(190), ch - S(18) - y);
+    int status_h = S(34), gap_s = S(12);
+    int qr_sz = std::clamp(stage_h - status_h - gap_s - S(16), S(140), S(224));
+    int block_h = qr_sz + gap_s + status_h;
+    int qr_y = y + (std::max)(0, (stage_h - block_h) / 2);
+    int qr_x = (cw - qr_sz) / 2;
     st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
-    MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + S(10), cw - pad * 2, S(34), FALSE);
+    MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + gap_s, cw - pad * 2, status_h, FALSE);
   } else {
     int my = y;
     if (!meta.manual_hint.empty()) {
@@ -2449,19 +2588,23 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
       ShowWindow(st->lbl_manual_hint, SW_SHOW);
       my += hh + S(10);
     }
-    int fbh = S(34), fby = ch - S(18) - fbh, edit_h = (std::max)(S(80), fby - S(14) - my);
-    MoveWindow(st->edit_cookie, pad, my, cw - pad * 2, edit_h, FALSE);
+    int fbh = S(34), fby = ch - S(18) - fbh, card_h = (std::max)(S(120), fby - S(14) - my);
+    st->edit_card_rc = {pad, my, cw - pad, my + card_h};
+    int ep = S(10);
+    MoveWindow(st->edit_cookie, st->edit_card_rc.left + ep, st->edit_card_rc.top + ep,
+               (st->edit_card_rc.right - st->edit_card_rc.left) - ep * 2,
+               (st->edit_card_rc.bottom - st->edit_card_rc.top) - ep * 2, FALSE);
+    EnableWindow(st->edit_cookie, !busy);
     if (!meta.login_url.empty()) {
-      std::wstring pname = utf8_to_wide(meta.name.empty() ? provider_short_name(meta.id) : meta.name);
-      std::wstring olbl = tr(L"打开", L"Open ") + pname + L" ↗";
-      SetWindowTextW(st->btn_open_url, olbl.c_str());
-      MoveWindow(st->btn_open_url, pad, fby, S(124), fbh, FALSE);
+      SetWindowTextW(st->btn_open_url, tr(L"打开官网", L"Open Site"));
+      MoveWindow(st->btn_open_url, pad, fby, S(108), fbh, FALSE);
+      EnableWindow(st->btn_open_url, !busy);
       ShowWindow(st->btn_open_url, SW_SHOW);
     }
     int sw = S(88);
     MoveWindow(st->btn_save, cw - pad - sw, fby, sw, fbh, FALSE);
     SetWindowTextW(st->btn_save, st->is_saving ? tr(L"保存中…", L"Saving…") : tr(L"保存", L"Save"));
-    EnableWindow(st->btn_save, (!st->is_saving && has_non_space(read_edit_text(st->edit_cookie))) ? TRUE : FALSE);
+    EnableWindow(st->btn_save, (!busy && has_non_space(read_edit_text(st->edit_cookie))) ? TRUE : FALSE);
   }
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
@@ -2504,14 +2647,16 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
         st->plat_btns.push_back(mk_btn(hwnd, lbl.c_str(), 0, 0, S(64), S(28), kIdVipPlatBase + static_cast<int>(i), st->f_small));
       }
       st->btn_logout = mk_btn(hwnd, tr(L"退出", L"Sign out"), 0, 0, S(54), S(28), kIdVipFlatLogout, st->f_small);
-      st->btn_mode = mk_btn(hwnd, tr(L"凭据", L"Cookie"), 0, 0, S(58), S(28), kIdVipModeToggle, st->f_small);
-      st->lbl_qr_hint = mk_static(hwnd, *st, L"", pad, S(110), cw - pad * 2, S(22), st->f_small, false, true, SS_CENTER);
+      st->btn_mode_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), 0, 0, S(48), S(24), kIdVipModeQr, st->f_small);
+      st->btn_mode_manual = mk_btn(hwnd, tr(L"凭据", L"Cookie"), 0, 0, S(48), S(24), kIdVipModeManual, st->f_small);
       st->lbl_qr_status = mk_static(hwnd, *st, L"", pad, S(390), cw - pad * 2, S(34), st->f_small, false, true, SS_CENTER);
       st->lbl_manual_hint = mk_static(hwnd, *st, L"", pad, S(110), cw - pad * 2, S(22), st->f_small, false, true);
       st->edit_cookie = mk_ctrl(hwnd, L"EDIT", L"",
-                                WS_BORDER | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL,
+                                WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL,
                                 pad, S(140), cw - pad * 2, S(240), st->f_mono ? st->f_mono : st->f_body, kIdVipEdit);
-      st->btn_open_url = mk_btn(hwnd, L"", pad, 0, S(124), S(34), kIdVipOpenUrl, st->f_small);
+      attach_multiline_placeholder(st->edit_cookie, tr(L"粘贴整段 Cookie 或 Copy as cURL", L"Paste full Cookie or Copy as cURL"),
+                                   mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);
+      st->btn_open_url = mk_btn(hwnd, tr(L"打开官网", L"Open Site"), pad, 0, S(108), S(34), kIdVipOpenUrl, st->f_small);
       st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), 0, 0, S(88), S(34), kIdVipSave, st->f_body);
       size_t init_idx = 0;
       for (size_t i = 0; i < st->sources.size(); ++i) {
@@ -2546,15 +2691,21 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
     case kMsgVipQrLoaded: {
       if (static_cast<int>(wp) != st->qr_gen.load() || !st->is_qr) return 0;
       st->qr_loading = false;
+      st->qr.loading = false;
       std::string sid, err; std::vector<uint8_t> png;
       { std::lock_guard<std::mutex> lk(st->mu); sid = st->pending_qr_sid; png = std::move(st->pending_qr_png); err = st->pending_qr_err; }
       if (!lp || sid.empty()) {
         st->qr_failed = true;
+        st->qr.failed = true;
         set_text_redraw(st->lbl_qr_status, utf8_to_wide(err).c_str());
+        InvalidateRect(hwnd, &st->qr.rect, FALSE);
         return 0;
       }
       st->qr_sid = sid; st->qr.set_png(png);
-      SetWindowTextW(st->lbl_qr_status, st->qr_refresh ? tr(L"二维码已刷新，等待扫码…", L"QR refreshed, waiting for scan…") : tr(L"等待扫码…", L"Waiting for scan…"));
+      st->qr.failed = false; st->qr.expired = false;
+      std::wstring pname = utf8_to_wide(st->cur_meta().name.empty() ? provider_short_name(st->cur_meta().id) : st->cur_meta().name);
+      std::wstring msg_ok = tr(L"使用 ", L"Scan with the ") + pname + tr(L" App 扫码并确认登录", L" app and confirm");
+      set_text_redraw(st->lbl_qr_status, msg_ok.c_str());
       InvalidateRect(hwnd, &st->qr.rect, FALSE);
       SetTimer(hwnd, kTimerVipQrPoll, 2000, nullptr);
       return 0;
@@ -2577,18 +2728,20 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       if (pr.status == "scanned") {
         SetWindowTextW(st->lbl_qr_status, tr(L"已扫码，请在其他设备上确认登录", L"Scanned — confirm on your device"));
       } else if (pr.status == "expired" || pr.status == "failed") {
-        KillTimer(hwnd, kTimerVipQrPoll); st->qr_sid.clear(); st->qr_failed = (pr.status == "failed");
+        KillTimer(hwnd, kTimerVipQrPoll); st->qr_sid.clear();
+        st->qr_failed = (pr.status == "failed"); st->qr_expired = (pr.status == "expired");
+        st->qr.failed = st->qr_failed; st->qr.expired = st->qr_expired;
         set_text_redraw(st->lbl_qr_status, st->qr_failed
-            ? utf8_to_wide(pr.message.empty() ? tr_u8("扫码受限，请切换凭据登录", "QR login blocked — switch to Cookie") : pr.message).c_str()
+            ? utf8_to_wide(pr.message.empty() ? tr_u8("扫码受限，请切换上方其他登录方式", "QR login blocked — switch to another tab above") : pr.message).c_str()
             : tr(L"二维码已过期，点击二维码刷新", L"QR expired — tap QR to refresh"));
+        InvalidateRect(hwnd, &st->qr.rect, FALSE);
       } else if (pr.status == "ok") {
         KillTimer(hwnd, kTimerVipQrPoll); st->qr_sid.clear();
         if (pr.has_vips) st->vip_list = std::move(pr.vips);
         std::string disp = st->cur_meta().name.empty() ? provider_short_name(st->cur_meta().id) : st->cur_meta().name;
         std::string toast = std::string(tr_u8("已登录：", "Signed in: ")) + disp;
         if (st->on_updated) st->on_updated(st->vip_list, true, toast, false);
-        SetWindowTextW(st->lbl_qr_status, tr(L"登录成功，点击二维码可重新扫码", L"Signed in — tap QR to rescan"));
-        vip_flat_layout(hwnd, st);
+        vip_flat_select(hwnd, st, st->active_idx, false);
       }
       return 0;
     }
@@ -2619,15 +2772,29 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
         draw_round_box(hdc, st->plat_bar_rc, (st->plat_bar_rc.bottom - st->plat_bar_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
       }
       draw_round_box(hdc, st->status_bar_rc, st->S(12), st->tg.card, st->tg.border, 1);
-      draw_round_box(hdc, st->status_dot_rc, (st->status_dot_rc.bottom - st->status_dot_rc.top) / 2, st->status_tint, st->status_tint, 0.0f);
+      if (st->mode_seg_rc.right > st->mode_seg_rc.left) {
+        draw_round_box(hdc, st->mode_seg_rc, (st->mode_seg_rc.bottom - st->mode_seg_rc.top) / 2, seg_track_bg(st->tg, true), st->tg.border, 1);
+      }
+      draw_round_box(hdc, st->status_dot_rc, (st->status_dot_rc.bottom - st->status_dot_rc.top) / 2, st->status_tint, st->status_tint, 0);
       SetBkMode(hdc, TRANSPARENT);
       HGDIOBJ old_f = SelectObject(hdc, st->f_small);
       SetTextColor(hdc, st->status_logged_in ? st->status_tint : st->tg.text_sec);
       DrawTextW(hdc, st->status_text.c_str(), -1, &st->status_txt_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
       SelectObject(hdc, old_f);
-      if (st->is_qr && st->cur_meta().supports_qr) st->qr.paint(hdc, st->dpi, st->tg);
+      if (st->is_qr && st->cur_meta().supports_qr) {
+        st->qr.paint(hdc, st->dpi, st->tg, st->f_small);
+      } else if (st->edit_card_rc.right > st->edit_card_rc.left) {
+        bool focused = (GetFocus() == st->edit_cookie);
+        draw_round_box(hdc, st->edit_card_rc, st->S(12), st->tg.surface, focused ? st->tg.accent : st->tg.border, 1);
+      }
       return 0;
     }
+    case WM_MOUSEMOVE:
+      if (st->is_qr && st->cur_meta().supports_qr) st->qr.update_hover(hwnd, lp);
+      break;
+    case WM_MOUSELEAVE:
+      st->qr.clear_hover(hwnd);
+      break;
     case WM_SETCURSOR:
       if (st->is_qr && !st->qr_loading && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
       break;
@@ -2639,32 +2806,40 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
         auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); int id = static_cast<int>(dis->CtlID);
         if (id >= kIdVipPlatBase && id < kIdVipPlatBase + static_cast<int>(st->sources.size())) {
           size_t idx = static_cast<size_t>(id - kIdVipPlatBase);
-          draw_seg_item(dis, st->tg, st->dpi, idx == st->active_idx, seg_track_bg(st->tg, false), true);
           const VIPStatus* pv = st->find_vip(st->sources[idx].id);
-          if (pv && pv->logged_in) {
-            std::string ts = pv->token_state.empty() ? "untested" : pv->token_state;
-            COLORREF dc = vip_status_color(st->tg, ts, true);
-            int ds = st->S(6), dr_x = dis->rcItem.right - st->S(10), dr_y = (dis->rcItem.top + dis->rcItem.bottom - ds) / 2;
-            draw_round_box(dis->hDC, {dr_x - ds, dr_y, dr_x, dr_y + ds}, ds / 2, dc, dc, 0.0f);
-          }
+          bool logged_in = pv && pv->logged_in;
+          COLORREF track_bg = seg_track_bg(st->tg, false);
+          COLORREF dc = logged_in
+              ? vip_status_color(st->tg, pv->token_state.empty() ? "untested" : pv->token_state, true)
+              : mix_colorref(idx == st->active_idx ? st->tg.card : track_bg, st->tg.text_sec, 0.45f);
+          draw_seg_item(dis, st->tg, st->dpi, idx == st->active_idx, track_bg, true, true, dc);
+          return TRUE;
+        }
+        if (id == kIdVipModeQr || id == kIdVipModeManual) {
+          bool active = (id == kIdVipModeQr) ? st->is_qr : !st->is_qr;
+          draw_seg_item(dis, st->tg, st->dpi, active, seg_track_bg(st->tg, true), false);
           return TRUE;
         }
         BtnStyle bs = (id == kIdVipSave) ? BtnStyle::Primary : ((id == kIdVipFlatLogout) ? BtnStyle::Danger : BtnStyle::Secondary);
-        bool in_card = (id == kIdVipFlatLogout || id == kIdVipModeToggle);
-        draw_themed_button(dis, st->tg, bs, st->dpi, false, in_card);
+        bool in_card = (id == kIdVipFlatLogout);
+        BtnIcon ico = (id == kIdVipOpenUrl) ? BtnIcon::Safari : BtnIcon::None;
+        draw_themed_button(dis, st->tg, bs, st->dpi, false, in_card, ico);
         return TRUE;
       }
       break;
     case WM_COMMAND: {
       int id = LOWORD(wp), code = HIWORD(wp);
-      if (id == IDCANCEL) { st->close_now(hwnd); return 0; }
+      if (id == IDCANCEL) { if (!st->is_busy()) st->close_now(hwnd); return 0; }
       if (id >= kIdVipPlatBase && id < kIdVipPlatBase + static_cast<int>(st->sources.size())) {
+        if (st->is_busy()) return 0;
         size_t idx = static_cast<size_t>(id - kIdVipPlatBase);
         if (idx != st->active_idx) vip_flat_select(hwnd, st, idx, vip_flat_want_qr(*st, idx));
         return 0;
       }
-      if (id == kIdVipModeToggle && st->cur_meta().supports_qr) {
-        vip_flat_select(hwnd, st, st->active_idx, !st->is_qr);
+      if ((id == kIdVipModeQr || id == kIdVipModeManual) && st->cur_meta().supports_qr) {
+        if (st->is_busy()) return 0;
+        bool want_qr = (id == kIdVipModeQr);
+        if (want_qr != st->is_qr) vip_flat_select(hwnd, st, st->active_idx, want_qr);
         return 0;
       }
       if (id == kIdVipFlatLogout && !st->busy_logout) {
@@ -2949,8 +3124,9 @@ struct TransferDialogState : DialogBase {
   TransferImportResult pending_import;
   bool qr_failed = false, qr_loading = false, text_failed = false, is_refresh = false, has_lan = true, copying = false, importing = false;
   int tab = 0;
-  RECT tab_seg_rc{};
-  HWND btn_tab_qr = nullptr, btn_tab_text = nullptr, hwnd_qr_hint = nullptr, hwnd_qr_status = nullptr, btn_open_url = nullptr;
+  RECT tab_seg_rc{}, edit_card_rc{};
+  HFONT f_small = nullptr;
+  HWND btn_tab_qr = nullptr, btn_tab_text = nullptr, hwnd_qr_status = nullptr, btn_open_url = nullptr;
   HWND hwnd_text_hint = nullptr, hwnd_edit = nullptr, hwnd_text_status = nullptr, btn_copy = nullptr, btn_import = nullptr;
   QrBox qr;
   std::function<void(const TransferImportResult&)> on_imported;
@@ -2968,7 +3144,10 @@ void stop_transfer_session(HWND hwnd, const std::shared_ptr<TransferDialogState>
 
 void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st, bool refresh = false) {
   stop_transfer_session(hwnd, st); st->qr_failed = false; st->qr_loading = true; st->is_refresh = refresh;
+  st->qr.loading = true; st->qr.failed = false; st->qr.expired = false;
+  if (!refresh) st->qr.release();
   set_text_redraw(st->hwnd_qr_status, refresh ? tr(L"正在刷新二维码…", L"Refreshing QR code…") : tr(L"正在准备…", L"Preparing…"));
+  InvalidateRect(hwnd, &st->qr.rect, FALSE);
   int my_gen = ++st->gen;
   std::thread([hwnd, st, kind = st->kind, my_gen]() {
     MuzikoClient cli; TransferStartResult res; std::string err; bool ok = cli.transfer_start(kind, res, err);
@@ -2985,7 +3164,7 @@ void start_transfer_qr(HWND hwnd, const std::shared_ptr<TransferDialogState>& st
 
 void sync_transfer_tab(HWND hwnd, const std::shared_ptr<TransferDialogState>& st) {
   bool qr = (st->tab == 0);
-  for (HWND h : {st->hwnd_qr_hint, st->hwnd_qr_status}) ShowWindow(h, qr ? SW_SHOW : SW_HIDE);
+  ShowWindow(st->hwnd_qr_status, qr ? SW_SHOW : SW_HIDE);
   ShowWindow(st->btn_open_url, (qr && !st->open_url.empty()) ? SW_SHOW : SW_HIDE);
   for (HWND h : {st->hwnd_text_hint, st->hwnd_edit, st->hwnd_text_status, st->btn_copy, st->btn_import}) ShowWindow(h, qr ? SW_HIDE : SW_SHOW);
   if (qr) start_transfer_qr(hwnd, st, false); else stop_transfer_session(hwnd, st);
@@ -2998,6 +3177,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       st->init_theme(hwnd);
       auto S = [&](int d) { return st->S(d); };
       HFONT font = st->fonts.add(13, st->dpi);
+      st->f_small = st->fonts.add(12, st->dpi);
       RECT rc{}; GetClientRect(hwnd, &rc);
       int cw = rc.right - rc.left, ch = rc.bottom - rc.top, pad = S(22);
       int seg_h = S(32), pad_x = S(7), pad_y = S(3), tab_gap = S(2), tab_w = S(84);
@@ -3006,21 +3186,29 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       st->tab_seg_rc = {seg_x, seg_y, seg_x + seg_w, seg_y + seg_h};
       st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), seg_x + pad_x, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabQr, font);
       st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), seg_x + pad_x + tab_w + tab_gap, seg_y + pad_y, tab_w, seg_h - pad_y * 2, kIdTfTabText, font);
-      int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(120) : S(160);
-      int qr_y = content_top + S(30);
-      int qr_sz = std::clamp(by - S(42) - qr_y, S(140), S(276)), qr_x = (cw - qr_sz) / 2;
+      int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(128) : S(172);
+      int stage_h = (std::max)(S(200), by - S(12) - content_top);
+      int status_h = S(24), gap_s = S(12);
+      int qr_sz = std::clamp(stage_h - status_h - gap_s - S(12), S(160), S(264));
+      int qr_y = content_top + (std::max)(0, (stage_h - (qr_sz + gap_s + status_h)) / 2);
+      int qr_x = (cw - qr_sz) / 2;
       st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
-      st->hwnd_qr_hint = mk_static(hwnd, *st, tr(L"其他设备扫码导出或导入数据（点击二维码刷新）", L"Scan from another device to transfer (click QR to refresh)"), pad, content_top, cw - pad * 2, S(22), font, false, true, SS_CENTER);
-      st->hwnd_qr_status = mk_static(hwnd, *st, tr(L"正在准备…", L"Preparing…"), pad, qr_y + qr_sz + S(10), cw - pad * 2, S(22), font, false, true, SS_CENTER);
-      st->btn_open_url = mk_btn(hwnd, tr(L"打开迁移页 ↗", L"Open Transfer Page ↗"), (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl, font);
+      st->hwnd_qr_status = mk_static(hwnd, *st, tr(L"正在准备…", L"Preparing…"), pad, qr_y + qr_sz + gap_s, cw - pad * 2, status_h, st->f_small, false, true, SS_CENTER);
+      st->btn_open_url = mk_btn(hwnd, tr(L"打开迁移页", L"Open Transfer Page"), (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl, font);
       const wchar_t* thint = (st->kind == "vip") ? tr(L"复制平台账号天书，或粘贴导入（含凭据，请勿泄露）", L"Copy account Tianshu, or paste to import (contains credentials)")
                            : (st->kind == "sources" ? tr(L"复制动态音源天书，或粘贴天书 / JSON / 链接导入", L"Copy sources Tianshu, or paste Tianshu / JSON / URL")
                                                     : tr(L"复制用户数据天书，或粘贴天书 / JSON 导入", L"Copy user data Tianshu, or paste Tianshu / JSON"));
-      st->hwnd_text_hint = mk_static(hwnd, *st, thint, pad, content_top, cw - pad * 2, S(22), font, false, true);
-      int edit_y = content_top + S(28), edit_h = by - edit_y - S(34);
-      st->hwnd_edit = mk_ctrl(hwnd, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL, pad, edit_y, cw - pad * 2, edit_h, font, kIdTfEdit);
+      st->hwnd_text_hint = mk_static(hwnd, *st, thint, pad, content_top, cw - pad * 2, S(22), st->f_small, false, true);
+      int edit_y = content_top + S(28), card_h = by - edit_y - S(34), ep = S(10);
+      st->edit_card_rc = {pad, edit_y, cw - pad, edit_y + card_h};
+      st->hwnd_edit = mk_ctrl(hwnd, L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL,
+                              st->edit_card_rc.left + ep, st->edit_card_rc.top + ep,
+                              (st->edit_card_rc.right - st->edit_card_rc.left) - ep * 2,
+                              (st->edit_card_rc.bottom - st->edit_card_rc.top) - ep * 2, font, kIdTfEdit);
       SendMessageW(st->hwnd_edit, EM_SETLIMITTEXT, 0, 0);
-      st->hwnd_text_status = mk_static(hwnd, *st, L"", pad, edit_y + edit_h + S(6), cw - pad * 2, S(22), font, false, true);
+      attach_multiline_placeholder(st->hwnd_edit, tr(L"粘贴天书或 JSON 导入", L"Paste Tianshu or JSON to import"),
+                                   mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);
+      st->hwnd_text_status = mk_static(hwnd, *st, L"", pad, edit_y + card_h + S(6), cw - pad * 2, S(22), st->f_small, false, true);
       st->btn_copy = mk_btn(hwnd, tr(L"复制天书", L"Copy Tianshu"), pad, by, S(96), bh, kIdTfCopy, font);
       st->btn_import = mk_btn(hwnd, tr(L"导入", L"Import"), cw - pad - S(84), by, S(84), bh, kIdTfImport, font);
       EnableWindow(st->btn_import, FALSE);
@@ -3030,23 +3218,34 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
     case WM_PAINT: {
       BufferedPaint bp(hwnd, *st);
       draw_round_box(bp.dc(), st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
-      if (st->tab == 0 && st->has_lan) st->qr.paint(bp.dc(), st->dpi, st->tg);
+      if (st->tab == 0 && st->has_lan) {
+        st->qr.paint(bp.dc(), st->dpi, st->tg, st->f_small);
+      } else if (st->tab == 1 && st->edit_card_rc.right > st->edit_card_rc.left) {
+        bool focused = (GetFocus() == st->hwnd_edit);
+        draw_round_box(bp.dc(), st->edit_card_rc, st->S(12), st->tg.surface, focused ? st->tg.accent : st->tg.border, 1);
+      }
       return 0;
     }
+    case WM_MOUSEMOVE:
+      if (st->tab == 0 && st->has_lan) st->qr.update_hover(hwnd, lp);
+      break;
+    case WM_MOUSELEAVE:
+      st->qr.clear_hover(hwnd);
+      break;
     case WM_SETCURSOR: if (st->tab == 0 && st->has_lan && !st->qr_loading && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; } break;
     case WM_LBUTTONUP: if (st->tab == 0 && st->has_lan && !st->qr_loading && st->qr.hit_lp(lp)) { start_transfer_qr(hwnd, st, true); return 0; } break;
     case kMsgTfQrLoaded: {
       if (static_cast<int>(wp) != st->gen.load()) return 0;
-      st->qr_loading = false;
+      st->qr_loading = false; st->qr.loading = false;
       TransferStartResult sr; std::vector<uint8_t> png; std::string err;
       { std::lock_guard<std::mutex> lk(st->mu); sr = std::move(st->pending_start); png = std::move(st->pending_png); err = st->pending_err; }
-      if (!lp || sr.id.empty()) { st->qr_failed = true; st->open_url.clear(); ShowWindow(st->btn_open_url, SW_HIDE); set_text_redraw(st->hwnd_qr_status, utf8_to_wide(err).c_str()); return 0; }
-      st->qr_failed = false; st->session_id = sr.id; st->has_lan = sr.has_lan && !png.empty();
+      if (!lp || sr.id.empty()) { st->qr_failed = true; st->qr.failed = true; st->open_url.clear(); ShowWindow(st->btn_open_url, SW_HIDE); set_text_redraw(st->hwnd_qr_status, utf8_to_wide(err).c_str()); InvalidateRect(hwnd, &st->qr.rect, FALSE); return 0; }
+      st->qr_failed = false; st->qr.failed = false; st->qr.expired = false; st->session_id = sr.id; st->has_lan = sr.has_lan && !png.empty();
       st->open_url = !sr.local_url.empty() ? sr.local_url : sr.url;
       ShowWindow(st->btn_open_url, (st->tab == 0 && !st->open_url.empty()) ? SW_SHOW : SW_HIDE);
       if (st->has_lan) st->qr.set_png(png); else st->qr.release();
       set_text_redraw(st->hwnd_qr_status, st->has_lan
-          ? (st->is_refresh ? tr(L"二维码已刷新，等待扫码…", L"QR refreshed, waiting for scan…") : tr(L"等待扫码…", L"Waiting for scan…"))
+          ? tr(L"其他设备扫码导出或导入数据", L"Scan from another device to transfer")
           : tr(L"未检测到局域网，可点击下方打开迁移页", L"No LAN detected, click below to open transfer page"));
       if (st->tab == 0) InvalidateRect(hwnd, &st->qr.rect, FALSE);
       SetTimer(hwnd, kTimerTfPoll, 1500, nullptr);
@@ -3067,7 +3266,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       if (static_cast<int>(wp) != st->gen.load()) return 0;
       TransferPollResult pr; { std::lock_guard<std::mutex> lk(st->mu); pr = std::move(st->pending_poll); }
       if (pr.received) { if (pr.kind.empty()) pr.kind = st->kind; if (st->on_imported) st->on_imported(pr); SetWindowTextW(st->hwnd_qr_status, tr(L"已接收数据，可继续传输或关闭窗口", L"Data received, continue or close")); }
-      else if (pr.status == "expired") { stop_transfer_session(hwnd, st); SetWindowTextW(st->hwnd_qr_status, tr(L"二维码已过期，点击二维码刷新", L"QR code expired, click to refresh")); }
+      else if (pr.status == "expired") { stop_transfer_session(hwnd, st); st->qr.expired = true; SetWindowTextW(st->hwnd_qr_status, tr(L"二维码已过期，点击二维码刷新", L"QR code expired, click to refresh")); InvalidateRect(hwnd, &st->qr.rect, FALSE); }
       return 0;
     }
     case kMsgTfCopyDone: {
@@ -3096,7 +3295,8 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       if (lp) {
         auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); int id = static_cast<int>(dis->CtlID);
         if (id == kIdTfTabQr || id == kIdTfTabText) draw_seg_item(dis, st->tg, st->dpi, st->tab == (id == kIdTfTabText ? 1 : 0), seg_track_bg(st->tg, false), true);
-        else draw_themed_button(dis, st->tg, id == kIdTfImport ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi, false, false, id == kIdTfCopy ? BtnIcon::Copy : BtnIcon::None);
+        else draw_themed_button(dis, st->tg, id == kIdTfImport ? BtnStyle::Primary : BtnStyle::Secondary, st->dpi, false, false,
+                                id == kIdTfCopy ? BtnIcon::Copy : (id == kIdTfOpenUrl ? BtnIcon::Safari : BtnIcon::None));
         return TRUE;
       }
       break;
@@ -3151,7 +3351,7 @@ struct SourcesDialogState : DialogBase {
   MuzikoClient::SourcesResult res, pending_res;
   std::string pending_err, pending_keep_id;
   bool pending_exit_edit = false, pending_is_save = false, pending_is_init = false, pending_copy_after = false;
-  RECT tab_seg_rc{}, list_rc{};
+  RECT tab_seg_rc{}, list_rc{}, edit_card_rc{};
   HWND ed_hint = nullptr, ed = nullptr;
   HWND btn_tab_sw = nullptr, btn_tab_ed = nullptr;
   HWND btn_cp = nullptr, btn_reset = nullptr, btn_save = nullptr;
@@ -3289,9 +3489,16 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       st->list_rc = {pad, body_top, pad + body_w, body_top + body_h};
       st->sb_on_scroll = [s = st.get()](HWND h, int ny) { if (!s->edit_mode) s->scroll_to(h, ny, true); };
       st->ed_hint = mk_static(hwnd, *st, tr(L"编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", L"Edit muziko.src JSON, or paste Tianshu / config URL"), pad, body_top, body_w, hint_h, st->font, false, true);
-      st->ed = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, pad, body_top + hint_h + hint_gap, body_w, body_h - hint_h - hint_gap, hwnd, nullptr, nullptr, nullptr);
+      int ed_top = body_top + hint_h + hint_gap, ed_h = body_h - hint_h - hint_gap, ep = S(10);
+      st->edit_card_rc = {pad, ed_top, pad + body_w, ed_top + ed_h};
+      st->ed = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN,
+                               st->edit_card_rc.left + ep, st->edit_card_rc.top + ep,
+                               (st->edit_card_rc.right - st->edit_card_rc.left) - ep * 2,
+                               (st->edit_card_rc.bottom - st->edit_card_rc.top) - ep * 2, hwnd, nullptr, nullptr, nullptr);
       SetWindowTheme(st->ed, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
       SendMessageW(st->ed, WM_SETFONT, reinterpret_cast<WPARAM>(mono_font ? mono_font : st->font), TRUE); SendMessageW(st->ed, EM_SETLIMITTEXT, 0, 0);
+      attach_multiline_placeholder(st->ed, tr(L"输入 JSON，或粘贴天书 / 配置链接", L"Enter JSON, or paste Tianshu / config URL"),
+                                   mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);
       int by = rc.bottom - pad - bh;
       st->btn_cp = mk_btn(hwnd, tr(L"天书", L"Tianshu"), pad, by, bw, bh, kIdSrcCopy, st->font);
       st->btn_reset = mk_btn(hwnd, tr(L"默认", L"Default"), pad + bw + gap, by, bw, bh, kIdSrcReset, st->font);
@@ -3305,6 +3512,10 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       HDC hdc = bp.dc();
       auto S = [&](int d) { return st->S(d); };
       draw_round_box(hdc, st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, seg_track_bg(st->tg, false), st->tg.border, 1);
+      if (st->edit_mode && st->edit_card_rc.right > st->edit_card_rc.left) {
+        bool focused = (GetFocus() == st->ed);
+        draw_round_box(hdc, st->edit_card_rc, S(12), st->tg.surface, focused ? st->tg.accent : st->tg.border, 1);
+      }
       if (!st->edit_mode) {
         draw_round_box(hdc, st->list_rc, S(16), st->tg.card, st->tg.border, 1);
         int saved = SaveDC(hdc);
