@@ -264,7 +264,7 @@ internal class NowPlayingDialog(
     private fun applyBottomInsets() {
         val padB = bottomInsetPx
         if (::lyricList.isInitialized) lyricList.setPadding(0, dp(28), 0, padB + dp(24))
-        if (::queueList.isInitialized) queueList.setPadding(dp(8), dp(8), dp(8), padB + dp(16))
+        if (::queueList.isInitialized) queueList.setPadding(dp(8), dp(10), dp(8), padB + dp(16))
         leftScroll?.setPadding(0, 0, 0, padB + dp(12))
         if (::nowPlayingPanel.isInitialized && !isWideLayout) {
             nowPlayingPanel.setPadding(0, 0, 0, padB + dp(8))
@@ -294,14 +294,14 @@ internal class NowPlayingDialog(
             .start()
     }
 
-    fun show() {
+    fun show(autoFocus: Boolean = true) {
         dismissing = false; hasCenteredQueue = false
         mountRoot(); switchPanel(activePanel, animate = false)
         host.visibility = View.VISIBLE; isShowing = true
         rootView.alpha = 0f; rootView.translationY = dp(16).toFloat(); rootView.scaleX = 0.985f; rootView.scaleY = 0.985f
         uiHandler.removeCallbacks(sleepTick)
         if (engine.sleepTimerMinutes > 0) uiHandler.post(sleepTick)
-        rootView.post { if (isShowing && !dismissing) { animateSheet(true); focusActivePanel() } }
+        rootView.post { if (isShowing && !dismissing) { animateSheet(true); if (autoFocus) focusActivePanel() } }
     }
 
     private fun clearQueueDrag() {
@@ -405,7 +405,7 @@ internal class NowPlayingDialog(
         }
         tabQueueBtn = segButton(tr("队列 (0)", "Queue (0)")) {
             if (isThreeColLayout) toggleQueueLocateOrTop() else switchPanel(1)
-        }
+        }.apply { fontFeatureSettings = "tnum" }
         segWrap.addView(tabNowBtn)
         segWrap.addView(tabLyricBtn)
         segWrap.addView(tabQueueBtn)
@@ -667,8 +667,9 @@ internal class NowPlayingDialog(
             }
         }.apply {
             divider = null; dividerHeight = dp(4); itemsCanFocus = true
-            setPadding(dp(8), dp(8), dp(8), bottomInsetPx + dp(16))
-            clipToPadding = false; isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
+            setPadding(dp(8), dp(10), dp(8), bottomInsetPx + dp(16))
+            clipToPadding = false; isVerticalScrollBarEnabled = true
+            isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(12))
             adapter = queueAdapter
             setOnItemClickListener { _, _, pos, _ ->
                 val realIdx = cachedVisibleQueueIndices.getOrNull(pos) ?: return@setOnItemClickListener
@@ -807,7 +808,8 @@ internal class NowPlayingDialog(
         ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(fbKind, th.text3, dp(18)) })
 
         h.t1.text = item.title; h.t1.setTextColor(if (active) th.accent else th.text); h.t1.typeface = if (active) MUZIKO_MEDIUM_TYPEFACE else Typeface.DEFAULT
-        h.t2.text = if (item.kind == "podcast") listOfNotNull(item.artist.ifEmpty { null }, item.duration.ifEmpty { null }, if (cachedPlayedKeys.contains(item.key)) tr("已听", "Played") else null).joinToString(" · ") else item.artist.ifEmpty { if (item.kind == "radio") tr("网络电台", "Radio") else tr("曲库", "Lib") }
+        val played = item.kind == "podcast" && cachedPlayedKeys.contains(item.key)
+        h.t2.text = if (played) "${item.subtitle} · ${tr("已听", "Played")}" else item.subtitle
         h.t2.setTextColor(th.text2)
 
         if (item.vipTag.isNotEmpty()) {
@@ -850,12 +852,13 @@ internal class NowPlayingDialog(
     private fun centerQueueOnCurrent(instant: Boolean = true) {
         val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
         if (visPos < 0) return
-        queueList.post {
+        val apply = {
             val usableH = (queueList.height - queueList.paddingTop - queueList.paddingBottom).coerceAtLeast(dp(120))
             val offset = (usableH / 2 - dp(30)).coerceAtLeast(0)
             if (instant) queueList.setSelectionFromTop(visPos, offset)
             else queueList.smoothScrollToPositionFromTop(visPos, offset, 260)
         }
+        if (instant && queueList.height > 0) apply() else queueList.post(apply)
     }
 
     private fun toggleQueueLocateOrTop() {
@@ -863,9 +866,9 @@ internal class NowPlayingDialog(
         val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
         val first = queueList.firstVisiblePosition; val last = queueList.lastVisiblePosition
         val row = if (visPos in first..last) queueList.getChildAt(visPos - first) else null
-        val curFullyVis = row != null && row.top >= queueList.paddingTop && row.bottom <= queueList.height - queueList.paddingBottom
+        val curFullyVis = row != null && row.top >= queueList.paddingTop - dp(2) && row.bottom <= queueList.height - queueList.paddingBottom + dp(2)
         if (visPos >= 0 && !curFullyVis) {
-            if (!rootView.isInTouchMode || ctx.isTelevision()) focusQueueRow(visPos) else centerQueueOnCurrent(instant = false)
+            centerQueueOnCurrent(instant = false)
         } else if (first > 0 || (queueList.childCount > 0 && queueList.getChildAt(0).top < queueList.paddingTop - dp(4))) {
             queueList.smoothScrollToPosition(0)
         }
@@ -937,12 +940,13 @@ internal class NowPlayingDialog(
         return topBar.collectFocusables().firstOrNull()?.requestFocus() == true
     }
 
-    private fun focusLeftColumn(preferBottom: Boolean = false): Boolean {
+    private fun focusLeftColumn(preferBottom: Boolean = false, fromRight: Boolean = false): Boolean {
         val r2 = if (::deckRow2.isInitialized && deckRow2.isShown) deckRow2.collectFocusables() else emptyList()
         val r1 = if (::deckRow1.isInitialized && deckRow1.isShown) deckRow1.collectFocusables() else emptyList()
         val cover = if (::coverBox.isInitialized && coverBox.isShown && coverBox.isFocusable) coverBox else null
-        val order = if (preferBottom) listOfNotNull(r2.firstOrNull(), r1.firstOrNull(), cover)
-            else listOfNotNull(r1.firstOrNull(), r2.firstOrNull(), cover)
+        val pick: (List<View>) -> View? = { if (fromRight) it.lastOrNull() else it.firstOrNull() }
+        val order = if (preferBottom) listOfNotNull(pick(r2), pick(r1), cover)
+            else listOfNotNull(pick(r1), pick(r2), cover)
         return order.any { it.requestFocus() }
     }
 
@@ -951,6 +955,9 @@ internal class NowPlayingDialog(
         val target = if (fromBottom) engine.lyrics.lastIndex else activeLyricIdx.coerceIn(0, engine.lyrics.lastIndex)
         if (target !in lyricList.firstVisiblePosition..lyricList.lastVisiblePosition) {
             lyricList.setSelection(target)
+        } else if (lyricList.selectedItemPosition !in 0..engine.lyrics.lastIndex) {
+            val offset = lyricList.getChildAt(target - lyricList.firstVisiblePosition)?.top ?: lyricList.paddingTop
+            lyricList.setSelectionFromTop(target, offset)
         }
         return lyricList.requestFocus()
     }
@@ -968,9 +975,13 @@ internal class NowPlayingDialog(
         if (wantChild != null && wantChild.isAttachedToWindow && wantChild.requestFocus()) return true
         if (!fullyVisible) {
             val rowH = row?.height?.takeIf { it > 0 } ?: dp(58)
-            val topOffset = if (target > last || (row != null && row.bottom > queueList.height - queueList.paddingBottom)) {
-                (queueList.height - queueList.paddingBottom - rowH).coerceAtLeast(queueList.paddingTop)
-            } else queueList.paddingTop
+            val usableH = (queueList.height - queueList.paddingTop - queueList.paddingBottom).coerceAtLeast(dp(120))
+            val topOffset = when {
+                last < first || (target > last + 1) || (target < first - 1) -> (usableH / 2 - dp(30)).coerceAtLeast(queueList.paddingTop)
+                target > last || (row != null && row.bottom > queueList.height - queueList.paddingBottom) ->
+                    (queueList.height - queueList.paddingBottom - rowH).coerceAtLeast(queueList.paddingTop)
+                else -> queueList.paddingTop
+            }
             queueList.setSelectionFromTop(target, topOffset)
         }
         focusQueueChildBeforeDraw(target, childIdx)
@@ -986,7 +997,8 @@ internal class NowPlayingDialog(
             if (!focusLyricList() && !focusLeftColumn()) focusTopBar()
             return
         }
-        if (!focusLeftColumn() && !focusLyricList() && !(isQueueVisible && focusQueueRow())) focusTopBar()
+        if (coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus()) return
+        if (!focusLyricList() && !(isQueueVisible && focusQueueRow()) && !focusLeftColumn()) focusTopBar()
     }
 
     fun focusFromDock(): Boolean {
@@ -1017,6 +1029,7 @@ internal class NowPlayingDialog(
         val changed = clamped != activePanel
         if (animate && !changed && clamped == 1 && !isThreeColLayout) { toggleQueueLocateOrTop(); return }
         val prevFocus = if (::rootView.isInitialized) rootView.findFocus() else null
+        val prevPanel = activePanel
         activePanel = clamped
         val reduceMotion = android.provider.Settings.Global.getFloat(
             ctx.contentResolver,
@@ -1025,8 +1038,12 @@ internal class NowPlayingDialog(
         ) <= 0f
         if (animate && !reduceMotion && changed && ::bodyFrame.isInitialized && !isThreeColLayout) {
             TransitionManager.beginDelayedTransition(bodyFrame, Fade().apply {
-                duration = 160L; addTarget(nowPlayingPanel); addTarget(queuePanel); addTarget(lyricContainer)
-                if (::coverBox.isInitialized) addTarget(coverBox)
+                duration = 160L
+                when {
+                    hasSplitLyrics -> { addTarget(lyricContainer); addTarget(queuePanel) }
+                    prevPanel == 1 || clamped == 1 -> { addTarget(nowPlayingPanel); addTarget(queuePanel) }
+                    else -> { addTarget(lyricContainer); if (::coverBox.isInitialized) addTarget(coverBox) }
+                }
             })
         }
         when {
@@ -1035,7 +1052,7 @@ internal class NowPlayingDialog(
             else -> { nowPlayingPanel.visibility = if (clamped != 1) View.VISIBLE else View.GONE; queuePanel.visibility = if (clamped == 1) View.VISIBLE else View.GONE }
         }
         if (isLyricsVisible) lastScrolledLyricIdx = engine.activeLyricIndex()
-        applyTheme()
+        if (animate) updateSegTabs() else applyTheme()
         refresh()
         onPanelChanged?.invoke()
         if (prevFocus != null && (!prevFocus.isShown || !prevFocus.isFocusable)) focusActivePanel()
@@ -1043,6 +1060,13 @@ internal class NowPlayingDialog(
         if (isQueueVisible && !hasCenteredQueue && cachedVisibleQueueIndices.isNotEmpty()) {
             hasCenteredQueue = true; centerQueueOnCurrent(instant = true)
         }
+    }
+
+    private fun updateSegTabs() {
+        val t = th
+        ctx.styleSegTab(tabNowBtn, !hasSplitLyrics && activePanel == 0, t, locked = isThreeColLayout)
+        ctx.styleSegTab(tabLyricBtn, (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t, locked = isThreeColLayout)
+        ctx.styleSegTab(tabQueueBtn, activePanel == 1, t, locked = isThreeColLayout)
     }
 
     private fun applyTheme() {
@@ -1056,9 +1080,7 @@ internal class NowPlayingDialog(
         brandTitleTv.setTextColor(t.text)
 
         segWrap.background = roundRect(t.line, dp(999))
-        ctx.styleSegTab(tabNowBtn, !hasSplitLyrics && activePanel == 0, t, locked = isThreeColLayout)
-        ctx.styleSegTab(tabLyricBtn, (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t, locked = isThreeColLayout)
-        ctx.styleSegTab(tabQueueBtn, activePanel == 1, t, locked = isThreeColLayout)
+        updateSegTabs()
 
         topMenuBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MENU, t.text2, dp(18)))
         topMenuBtn.background = focusRingBg(t.subtleCircleColor(), dp(20), t.accent)
@@ -1296,7 +1318,7 @@ internal class NowPlayingDialog(
     }
 
     private fun segButton(label: String, onClick: () -> Unit) =
-        ctx.segTabButton(label, onClick = onClick).apply { minHeight = dp(32) }
+        ctx.segTabButton(label, padHDp = if (!hasSplitLyrics || isThreeColLayout) 12 else 16, onClick = onClick).apply { minHeight = dp(32) }
 
     private fun openTopMenu(anchor: View) {
         val entries = ArrayList<DropEntry>()
@@ -1461,13 +1483,13 @@ internal class NowPlayingDialog(
                     return false
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    if (isWideLayout && !focusLeftColumn()) {
+                    if (isWideLayout && !focusLeftColumn(fromRight = true)) {
                         if (!(coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus())) focusTopBar()
                     }
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (isThreeColLayout) focusQueueRow()
+                    if (!(isThreeColLayout && focusQueueRow())) onMoveToDock()
                     return true
                 }
             }
@@ -1486,11 +1508,13 @@ internal class NowPlayingDialog(
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
                     if (isMore) { focusQueueRow(visPos, 0); return true }
                     if (isThreeColLayout && focusLyricList()) return true
-                    if (isWideLayout && (focusLeftColumn() || (coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus()))) return true
+                    if (isWideLayout && (focusLeftColumn(fromRight = true) || (coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus()))) return true
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (!isMore) focusQueueRow(visPos, 2)
+                    val more = if (!isMore) (queueList.getChildAt(visPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(2) else null
+                    if (more != null && more.isShown && more.isFocusable) focusQueueRow(visPos, 2)
+                    else onMoveToDock()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {

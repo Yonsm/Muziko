@@ -760,7 +760,8 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
     if (eng.currentTrack == null && eng.queue.isEmpty()) return
     nowPlayingDialog?.dismissImmediate()
     val prevFocus = currentFocus
-    nowPlayingDialog = NowPlayingDialog(
+    val fromDock = prevFocus != null && dockWrap.findFocus() === prevFocus
+    val dlg = NowPlayingDialog(
         host = nowPlayingHost,
         ctx = this,
         engine = eng,
@@ -792,16 +793,19 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
             if (vipSt != null) vipSt.loggedIn && vipSt.tokenState != "invalid" && (item.vipPlayable || item.vipTag.equals("VIP", ignoreCase = true)) else item.vipPlayable
         },
         initialPanel = initialPanel
-    ).also {
-        it.setOnDismissListener {
-            listCardWrap.visibility = View.VISIBLE; updateTabStyles(); updateMiniPlayer(); syncBackCallback()
+    )
+    nowPlayingDialog = dlg
+    dlg.setOnDismissListener {
+        val keepDock = dockWrap.findFocus() != null
+        listCardWrap.visibility = View.VISIBLE; updateTabStyles(); updateMiniPlayer(); syncBackCallback()
+        if (!keepDock) {
             restoreListFocusPending = true
             if (prevFocus != null && prevFocus.isAttachedToWindow && prevFocus.isFocusable) prevFocus.post { prevFocus.requestFocus() } else restoreFocusAfterRefresh()
         }
-        listCardWrap.visibility = View.INVISIBLE
-        it.show(); updateTabStyles(); updateMiniPlayer(); syncBackCallback()
-        if (downloadRunning) syncNowPlayingDownloadBar()
     }
+    listCardWrap.visibility = View.INVISIBLE
+    dlg.show(autoFocus = !fromDock); updateTabStyles(); updateMiniPlayer(); syncBackCallback()
+    if (downloadRunning) syncNowPlayingDownloadBar()
 }
 
 private fun PlayerActivity.confirmDeleteLocalTrack(track: TrackItem) {

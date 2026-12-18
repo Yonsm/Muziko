@@ -84,9 +84,40 @@ internal fun Context.segTabButton(label: String, textSp: Float = 13.5f, padHDp: 
     setOnClickListener { onClick() }
 }
 
+private const val TAG_SEG_BG = 0x7f0e0011
+
+private class SegTabBg(
+    val normal: GradientDrawable,
+    val focused: GradientDrawable,
+    val hovered: GradientDrawable,
+    val bg: Drawable,
+    val strokeColor: Int
+)
+
 internal fun Context.styleSegTab(btn: TextView, active: Boolean, t: MuzikoTheme, locked: Boolean = false, chipStyle: Boolean = false) {
     val fill = if (locked || !active) Color.TRANSPARENT else if (chipStyle) t.text else t.card
-    btn.background = focusableBg(fill, dp(999), t.accent)
+    val holder = (btn.getTag(TAG_SEG_BG) as? SegTabBg)?.takeIf { it.strokeColor == t.accent && btn.background === it.bg }
+    if (holder != null) {
+        holder.normal.setColor(fill)
+        holder.focused.setColor(focusFillColor(fill, t.accent))
+        holder.hovered.setColor(hoverTintColor(fill, false))
+        btn.invalidateDrawable(holder.bg)
+    } else {
+        val r = dp(999)
+        val normal = roundRect(fill, r)
+        val focused = GradientDrawable().apply {
+            setColor(focusFillColor(fill, t.accent)); cornerRadius = r.toFloat(); setStroke(dp(if (isTelevision()) 3 else 2), t.accent)
+        }
+        val hovered = roundRect(hoverTintColor(fill, false), r)
+        val base = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_hovered), hovered)
+            addState(intArrayOf(), normal)
+        }
+        val bg = wrapRipple(base, r)
+        btn.setTag(TAG_SEG_BG, SegTabBg(normal, focused, hovered, bg, t.accent))
+        btn.background = bg
+    }
     btn.setTextColor(if (locked) t.text else if (active) (if (chipStyle) t.card else t.text) else t.text2)
 }
 
