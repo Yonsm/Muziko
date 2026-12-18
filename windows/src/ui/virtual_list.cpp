@@ -72,7 +72,7 @@ int VirtualList::insertion_index_at_y(float dip_y) const {
 int VirtualList::col_count() const {
   if (queue_mode_) return 1;
   float w = bounds_.right - bounds_.left;
-  return w >= 1180.0f ? 3 : (w >= 700.0f ? 2 : 1);
+  return w >= 1164.0f ? 3 : (w >= 684.0f ? 2 : 1);
 }
 
 int VirtualList::row_count() const {
