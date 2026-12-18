@@ -185,6 +185,7 @@ public struct AppleVIPSheet: View {
                     VStack(spacing: 12) {
                         statusActionBar(pf: pf, vip: map[pf.id], tabs: tabs)
                             .padding(.horizontal, hPad)
+                            .zIndex(1)
                         authStage(pf: pf, hPad: hPad)
                     }
                     .padding(.bottom, 18)
@@ -278,10 +279,8 @@ public struct AppleVIPSheet: View {
     private func authStage(pf: SourceMeta, hPad: CGFloat) -> some View {
         switch mode {
         case .qr:
-            VStack(spacing: 10) {
-                MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, cardSize: min(224, max(140, tabHeight - 140)), pal: pal) { startQrLogin(for: pf) }
-            }
-            .padding(.horizontal, hPad).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, cardSize: min(224, max(140, tabHeight - 140)), pal: pal) { startQrLogin(for: pf) }
+                .padding(.horizontal, hPad).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         #if os(iOS)
         case .web:
             VStack(spacing: 0) {
@@ -319,7 +318,7 @@ public struct AppleVIPSheet: View {
                 if !pf.manualHint.isEmpty {
                     Text(pf.manualHint).font(.system(size: 12.5)).foregroundStyle(pal.text2).fixedSize(horizontal: false, vertical: true)
                 }
-                MuzikoTextEditorCard(text: $cookieInput, placeholder: tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"), pal: pal, minHeight: 120, disabled: isBusy, focused: $isCookieFocused)
+                MuzikoTextEditorCard(text: $cookieInput, placeholder: tr("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL"), pal: pal, minHeight: 64, disabled: isBusy, focused: $isCookieFocused)
                 let trimmedCookie = cookieInput.trimmingCharacters(in: .whitespacesAndNewlines)
                 HStack(alignment: .center, spacing: 8) {
                     if let url = URL(string: pf.loginUrl), !pf.loginUrl.isEmpty {
