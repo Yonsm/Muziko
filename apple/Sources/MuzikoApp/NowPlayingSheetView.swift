@@ -42,7 +42,7 @@ public struct NowPlayingSheetView: View {
     @State private var queueLocateToken: Int = 0
     @State private var queueTopToken: Int = 0
     @State private var queueToggleToken: Int = 0
-    @State private var currentQueueRowVisible: Bool = true
+    @State private var currentQueueRowVisible: Bool = false
     private let onPanelChange: ((Int) -> Void)?
 
     public init(
@@ -649,7 +649,8 @@ public struct NowPlayingSheetView: View {
                                 ForEach(Array(visibleIndices.enumerated()), id: \.element) { visIdx, idx in
                                     let item = player.queue[idx]
                                     queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportSize: geo.size)
-                                        .modifier(QueueActiveVisibilityModifier(active: idx == player.currentIndex) { currentQueueRowVisible = $0 })
+                                        .onAppear { if idx == player.currentIndex { currentQueueRowVisible = true } }
+                                        .onDisappear { if idx == player.currentIndex { currentQueueRowVisible = false } }
                                 }
                             }
                         }
@@ -684,8 +685,9 @@ public struct NowPlayingSheetView: View {
                     withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
                 }
             }
+            .onValueChange(of: player.currentIndex) { _ in currentQueueRowVisible = false }
             .onValueChange(of: queueToggleToken) { _ in
-                if player.currentIndex >= 0 && player.currentIndex < player.queue.count && visibleIndices.contains(player.currentIndex) && !currentQueueRowVisible {
+                if visibleIndices.contains(player.currentIndex) && !currentQueueRowVisible {
                     withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
                 } else if let first = visibleIndices.first {
                     withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(first, anchor: .top) }
@@ -1517,19 +1519,3 @@ struct TrackInfoSheet: View {
     }
 }
 
-private struct QueueActiveVisibilityModifier: ViewModifier {
-    let active: Bool
-    let onChange: (Bool) -> Void
-
-    func body(content: Content) -> some View {
-        if !active {
-            content
-        } else if #available(iOS 18.0, macOS 15.0, *) {
-            content.onScrollVisibilityChange(threshold: 0.25) { onChange($0) }
-        } else {
-            content
-                .onAppear { onChange(true) }
-                .onDisappear { onChange(false) }
-        }
-    }
-}
