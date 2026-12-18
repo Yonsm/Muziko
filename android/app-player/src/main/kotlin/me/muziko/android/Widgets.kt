@@ -86,7 +86,7 @@ internal fun Context.segTabButton(label: String, textSp: Float = 13.5f, padHDp: 
 
 internal fun Context.styleSegTab(btn: TextView, active: Boolean, t: MuzikoTheme, locked: Boolean = false, chipStyle: Boolean = false) {
     val fill = if (locked || !active) Color.TRANSPARENT else if (chipStyle) t.text else t.card
-    btn.background = focusableBg(fill, dp(999), t.accent)
+    btn.background = focusableBg(fill, dp(999), t.accent, ripple = false)
     btn.setTextColor(if (locked) t.text else if (active) (if (chipStyle) t.card else t.text) else t.text2)
 }
 
@@ -106,7 +106,7 @@ private fun hoverTintColor(baseColor: Int, light: Boolean): Int {
     return Color.argb(Color.alpha(baseColor), r, g, b)
 }
 
-internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, lightRipple: Boolean = false): Drawable {
+internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, lightRipple: Boolean = false, ripple: Boolean = true): Drawable {
     val focused = GradientDrawable().apply {
         setColor(focusFillColor(color, strokeColor))
         cornerRadius = radius.toFloat()
@@ -118,7 +118,7 @@ internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, ligh
         addState(intArrayOf(android.R.attr.state_hovered), hovered)
         addState(intArrayOf(), roundRect(color, radius))
     }
-    return wrapRipple(base, radius, lightRipple)
+    return if (ripple) wrapRipple(base, radius, lightRipple) else base
 }
 
 internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius: Int, focusStroke: Int): Drawable {

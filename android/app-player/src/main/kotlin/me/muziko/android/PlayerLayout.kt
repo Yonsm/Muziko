@@ -300,7 +300,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
                             loadLocalPage(reset = true)
                         }
                     }
-                    "podcast" -> podcastQueryText = raw
+                    "podcast" -> {
+                        podcastQueryText = raw
+                        if (!podcastSearchMode && !features.feedIsRemote("podcast", podcastSourceMode)) renderPodcastTab()
+                    }
                     "radio" -> {
                         radioQueryText = raw
                         if (!radioSearchMode) renderRadioTab()
@@ -376,7 +379,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
         private var pullReboundAnim: android.animation.ObjectAnimator? = null
         private val pullStartSlop = (android.view.ViewConfiguration.get(this@buildMainLayout).scaledTouchSlop * 0.6f).coerceAtLeast(dp(4).toFloat())
         private val pullThreshold = dp(64).toFloat()
-        private val maxPullShift = dp(44).toFloat()
+        private val pullIndicatorH = dp(44).toFloat()
         private val cardFill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val cardStroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
         private val cardRect = android.graphics.RectF()
@@ -399,17 +402,25 @@ internal fun PlayerActivity.buildMainLayout(): View {
 
         private fun isAtTop(): Boolean = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop - 2)
 
-        private fun updatePullOffset(dy: Float) {
-            val shift = ((dy - pullStartSlop).coerceAtLeast(0f) * 0.42f).coerceAtMost(maxPullShift)
-            translationY = shift
-            val nowReady = dy >= pullThreshold
-            val vis = if (shift > 1f) View.VISIBLE else View.GONE
-            val stateChanged = nowReady != pullReady || pullIndicatorTv.visibility != vis
-            if (nowReady && !pullReady) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-            pullReady = nowReady
+        private fun syncPullIndicator(shift: Float) {
+            val ratio = (shift / pullIndicatorH).coerceIn(0f, 1f)
+            pullIndicatorTv.alpha = ratio
+            pullIndicatorTv.translationY = ((shift - pullIndicatorH) * 0.5f).coerceAtLeast(0f)
+            val vis = if (ratio > 0.02f) View.VISIBLE else View.GONE
             if (pullIndicatorTv.visibility != vis) pullIndicatorTv.visibility = vis
-            pullIndicatorTv.alpha = (shift / maxPullShift).coerceIn(0f, 1f)
-            if (stateChanged && vis == View.VISIBLE) {
+        }
+
+        private fun updatePullOffset(dy: Float) {
+            val shift = (dy - pullStartSlop).coerceAtLeast(0f)
+            translationY = shift
+            val nowReady = shift >= pullThreshold
+            val wasVisible = pullIndicatorTv.visibility == View.VISIBLE
+            syncPullIndicator(shift)
+            val isVisible = pullIndicatorTv.visibility == View.VISIBLE
+            if (nowReady && !pullReady) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            val stateChanged = nowReady != pullReady || wasVisible != isVisible
+            pullReady = nowReady
+            if (stateChanged && isVisible) {
                 pullIndicatorTv.text = if (nowReady) tr("↑ 松开刷新", "↑ Release to refresh") else tr("↓ 下拉刷新", "↓ Pull to refresh")
                 pullIndicatorTv.setTextColor(if (nowReady) currentTheme.accent else currentTheme.text3)
             }
@@ -420,17 +431,12 @@ internal fun PlayerActivity.buildMainLayout(): View {
             pullReboundAnim?.cancel()
             if (!rebound || translationY == 0f) {
                 if (translationY != 0f) translationY = 0f
-                pullIndicatorTv.visibility = View.GONE
-                pullIndicatorTv.alpha = 0f
+                syncPullIndicator(0f)
             } else {
                 pullReboundAnim = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, 0f).apply {
-                    duration = 180L
+                    duration = (180L + (translationY / dp(6)).toLong()).coerceAtMost(300L)
                     interpolator = android.view.animation.DecelerateInterpolator()
-                    addUpdateListener {
-                        val ratio = (translationY / maxPullShift).coerceIn(0f, 1f)
-                        pullIndicatorTv.alpha = ratio
-                        if (ratio <= 0.02f) pullIndicatorTv.visibility = View.GONE
-                    }
+                    addUpdateListener { syncPullIndicator(translationY) }
                     start()
                 }
             }
@@ -773,7 +779,7 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     miniInfoBox = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        isFocusable = false
+        isFocusable = true
         contentDescription = tr("打开正在播放", "Open Now Playing")
         setPadding(dp(4), dp(4), dp(8), dp(4))
         setOnClickListener { openCurrentNowPlaying() }
@@ -781,16 +787,8 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     miniCover = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         clipToOutline = true
-        isFocusable = false
     }
-    val miniCoverWrap = FrameLayout(this).apply {
-        isFocusable = true
-        contentDescription = tr("打开正在播放", "Open Now Playing")
-        setPadding(dp(2), dp(2), dp(2), dp(2))
-        setOnClickListener { openCurrentNowPlaying() }
-        addView(miniCover, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
-    }
-    miniInfoBox.addView(miniCoverWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+    miniInfoBox.addView(miniCover, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
 
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     miniTitle = TextView(this).apply {
@@ -907,6 +905,7 @@ internal fun PlayerActivity.applyTheme() {
     miniLiveTv.setTextColor(th.accent)
     miniElapsedTv.setTextColor(th.text3)
     miniDurationTv.setTextColor(th.text3)
+    miniInfoBox.background = focusableBg(Color.TRANSPARENT, dp(12), th.accent)
     miniCover.background = roundRect(th.cardHover, dp(8))
     miniTitle.setTextColor(th.text)
     miniSub.setTextColor(th.text2)
@@ -1153,7 +1152,7 @@ private fun PlayerActivity.openHeaderMenu(anchor: View) {
         if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
         expSrcs.forEach { s ->
             val sl = features.sourceShortName(s)
-            entries.add(DropEntry(tr("推至$sl", "Push $sl"), icon = MuzikoIcons.Kind.EXT) {
+            entries.add(DropEntry(tr("推至$sl", "→$sl"), icon = MuzikoIcons.Kind.EXT) {
                 if (canPushLib) pushPlaylist(s, dir = curDir) else pushPlaylist(s, name = tr("音乐收藏", "Favorites"), rawItems = favItems)
             })
         }
@@ -1303,7 +1302,6 @@ internal fun PlayerActivity.updateMiniPlayer() {
             cornerRadius = dp(8).toFloat()
             setStroke(strokeW, if (isNpOpen) th.accent else th.line)
         }
-        (miniCover.parent as? FrameLayout)?.background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
         val lActive = lyricEnabled && lyricActive
         miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, if (lActive) th.accent else th.text2, dp(18)))
         miniLyricBtn.background = focusableBg(if (lActive) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)

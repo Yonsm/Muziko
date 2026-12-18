@@ -114,6 +114,7 @@ internal class NowPlayingDialog(
     }
 
     private lateinit var rootView: LinearLayout
+    private lateinit var topBar: LinearLayout
     private lateinit var brandBox: LinearLayout
     private lateinit var logoBadge: ImageView
     private lateinit var brandUpdateDot: View
@@ -236,7 +237,7 @@ internal class NowPlayingDialog(
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val realIdx = cachedVisibleQueueIndices[position]
             val row = (convertView as? LinearLayout) ?: createQueueRow()
-            bindQueueRow(row, realIdx, engine.queue[realIdx])
+            bindQueueRow(row, realIdx, position, engine.queue[realIdx])
             return row
         }
     }
@@ -263,7 +264,7 @@ internal class NowPlayingDialog(
     private fun applyBottomInsets() {
         val padB = bottomInsetPx
         if (::lyricList.isInitialized) lyricList.setPadding(0, dp(28), 0, padB + dp(24))
-        if (::queueList.isInitialized) queueList.setPadding(dp(8), dp(8), dp(8), padB + dp(16))
+        if (::queueList.isInitialized) queueList.setPadding(dp(8), dp(10), dp(8), padB + dp(16))
         leftScroll?.setPadding(0, 0, 0, padB + dp(12))
         if (::nowPlayingPanel.isInitialized && !isWideLayout) {
             nowPlayingPanel.setPadding(0, 0, 0, padB + dp(8))
@@ -293,14 +294,14 @@ internal class NowPlayingDialog(
             .start()
     }
 
-    fun show() {
+    fun show(autoFocus: Boolean = true) {
         dismissing = false; hasCenteredQueue = false
         mountRoot(); switchPanel(activePanel, animate = false)
         host.visibility = View.VISIBLE; isShowing = true
         rootView.alpha = 0f; rootView.translationY = dp(16).toFloat(); rootView.scaleX = 0.985f; rootView.scaleY = 0.985f
         uiHandler.removeCallbacks(sleepTick)
         if (engine.sleepTimerMinutes > 0) uiHandler.post(sleepTick)
-        rootView.post { if (isShowing && !dismissing) { animateSheet(true); focusActivePanel() } }
+        rootView.post { if (isShowing && !dismissing) { animateSheet(true); if (autoFocus) focusActivePanel() } }
     }
 
     private fun clearQueueDrag() {
@@ -345,12 +346,16 @@ internal class NowPlayingDialog(
     fun onConfigChanged(themeChanged: Boolean) {
         val key = (screenW shl 16) or screenH
         if (key == layoutKey && !isWideLayout) { if (themeChanged) refreshTheme() else refresh(); return }
+        val hadFocus = ::rootView.isInitialized && rootView.findFocus() != null
         layoutKey = key
         clearQueueDrag()
         lastMetaSig = ""; lastScrolledLyricIdx = -1; hasCenteredQueue = false; renderSigs.clear()
         rootView.animate().cancel()
         mountRoot()
         switchPanel(activePanel, animate = false)
+        if (hadFocus || !rootView.isInTouchMode || ctx.isTelevision()) {
+            rootView.post { if (isShowing && rootView.findFocus() == null) focusActivePanel() }
+        }
     }
 
     private fun buildRootView(): View {
@@ -361,7 +366,7 @@ internal class NowPlayingDialog(
         }
 
         // 顶栏（对齐 iOS MainShellView）：左品牌图标（>=580dp 显名 + 更新红点）、中分段胶囊、右常驻 MENU
-        val topBar = LinearLayout(ctx).apply {
+        topBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(if (isCompactH) 6 else 10))
@@ -393,14 +398,14 @@ internal class NowPlayingDialog(
 
         segWrap = ctx.segTrack()
         tabNowBtn = segButton(tr("封面", "Cover")) {
-            if (isThreeColLayout) tileFav.requestFocus() else switchPanel(0)
+            if (isThreeColLayout) focusLeftColumn() else switchPanel(0)
         }
         tabLyricBtn = segButton(tr("歌词", "Lyrics")) {
             if (isThreeColLayout) scrollToActiveLyric(force = true, instant = false) else switchPanel(2)
         }
         tabQueueBtn = segButton(tr("队列 (0)", "Queue (0)")) {
             if (isThreeColLayout) toggleQueueLocateOrTop() else switchPanel(1)
-        }
+        }.apply { fontFeatureSettings = "tnum" }
         segWrap.addView(tabNowBtn)
         segWrap.addView(tabLyricBtn)
         segWrap.addView(tabQueueBtn)
@@ -662,8 +667,9 @@ internal class NowPlayingDialog(
             }
         }.apply {
             divider = null; dividerHeight = dp(4); itemsCanFocus = true
-            setPadding(dp(8), dp(8), dp(8), bottomInsetPx + dp(16))
-            clipToPadding = false; isVerticalScrollBarEnabled = true; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
+            setPadding(dp(8), dp(10), dp(8), bottomInsetPx + dp(16))
+            clipToPadding = false; isVerticalScrollBarEnabled = true
+            isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(12))
             adapter = queueAdapter
             setOnItemClickListener { _, _, pos, _ ->
                 val realIdx = cachedVisibleQueueIndices.getOrNull(pos) ?: return@setOnItemClickListener
@@ -691,6 +697,7 @@ internal class NowPlayingDialog(
     private class QueueRowHolder(
         val cover: ImageView, val t1: TextView, val t2: TextView, val vipTv: TextView,
         val dragIv: ImageView, val moreBtn: ImageView,
+        var visPos: Int = -1,
         var rowBg: Int = Int.MIN_VALUE, var coverBg: Int = Int.MIN_VALUE, var vipBg: Int = Int.MIN_VALUE,
         var dragColor: Int = Int.MIN_VALUE, var moreColor: Int = Int.MIN_VALUE
     )
@@ -722,8 +729,9 @@ internal class NowPlayingDialog(
         return row
     }
 
-    private fun bindQueueRow(row: LinearLayout, position: Int, item: TrackItem) {
+    private fun bindQueueRow(row: LinearLayout, position: Int, visPos: Int, item: TrackItem) {
         val h = row.tag as QueueRowHolder
+        h.visPos = visPos
         val active = position == engine.currentIndex
         val wantRowBg = when { position == dragQueueIdx -> th.cardHover; active -> th.accentSoft; else -> Color.TRANSPARENT }
         if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(14)) }
@@ -800,7 +808,8 @@ internal class NowPlayingDialog(
         ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(fbKind, th.text3, dp(18)) })
 
         h.t1.text = item.title; h.t1.setTextColor(if (active) th.accent else th.text); h.t1.typeface = if (active) MUZIKO_MEDIUM_TYPEFACE else Typeface.DEFAULT
-        h.t2.text = if (item.kind == "podcast") listOfNotNull(item.artist.ifEmpty { null }, item.duration.ifEmpty { null }, if (cachedPlayedKeys.contains(item.key)) tr("已听", "Played") else null).joinToString(" · ") else item.artist.ifEmpty { if (item.kind == "radio") tr("网络电台", "Radio") else tr("曲库", "Lib") }
+        val played = item.kind == "podcast" && cachedPlayedKeys.contains(item.key)
+        h.t2.text = if (played) "${item.subtitle} · ${tr("已听", "Played")}" else item.subtitle
         h.t2.setTextColor(th.text2)
 
         if (item.vipTag.isNotEmpty()) {
@@ -843,12 +852,13 @@ internal class NowPlayingDialog(
     private fun centerQueueOnCurrent(instant: Boolean = true) {
         val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
         if (visPos < 0) return
-        queueList.post {
+        val apply = {
             val usableH = (queueList.height - queueList.paddingTop - queueList.paddingBottom).coerceAtLeast(dp(120))
             val offset = (usableH / 2 - dp(30)).coerceAtLeast(0)
             if (instant) queueList.setSelectionFromTop(visPos, offset)
             else queueList.smoothScrollToPositionFromTop(visPos, offset, 260)
         }
+        if (instant && queueList.height > 0) apply() else queueList.post(apply)
     }
 
     private fun toggleQueueLocateOrTop() {
@@ -856,9 +866,9 @@ internal class NowPlayingDialog(
         val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
         val first = queueList.firstVisiblePosition; val last = queueList.lastVisiblePosition
         val row = if (visPos in first..last) queueList.getChildAt(visPos - first) else null
-        val curFullyVis = row != null && row.top >= queueList.paddingTop && row.bottom <= queueList.height - queueList.paddingBottom
+        val curFullyVis = row != null && row.top >= queueList.paddingTop - dp(2) && row.bottom <= queueList.height - queueList.paddingBottom + dp(2)
         if (visPos >= 0 && !curFullyVis) {
-            if (!rootView.isInTouchMode || ctx.isTelevision()) focusQueueRow(visPos) else centerQueueOnCurrent(instant = false)
+            centerQueueOnCurrent(instant = false)
         } else if (first > 0 || (queueList.childCount > 0 && queueList.getChildAt(0).top < queueList.paddingTop - dp(4))) {
             queueList.smoothScrollToPosition(0)
         }
@@ -903,19 +913,110 @@ internal class NowPlayingDialog(
         }
     }
 
-    private fun focusQueueRow(visPos: Int = cachedVisibleQueueIndices.indexOf(engine.currentIndex).coerceAtLeast(0)) {
-        if (cachedVisibleQueueIndices.isEmpty()) { tabQueueBtn.requestFocus(); return }
+    private fun isDescendantOf(child: View, ancestor: View): Boolean {
+        var cur: View? = child
+        while (cur != null) {
+            if (cur === ancestor) return true
+            cur = cur.parent as? View
+        }
+        return false
+    }
+
+    private fun moveFocusInGroup(views: List<View>, cur: View, forward: Boolean): Boolean {
+        val idx = views.indexOf(cur)
+        if (idx < 0) return false
+        val next = idx + if (forward) 1 else -1
+        return if (next in views.indices) views[next].requestFocus() else false
+    }
+
+    private fun focusTopBar(preferQueue: Boolean = false): Boolean {
+        if (preferQueue && tabQueueBtn.isShown && tabQueueBtn.isFocusable && tabQueueBtn.requestFocus()) return true
+        val activeSeg = when {
+            !hasSplitLyrics && activePanel == 0 -> tabNowBtn
+            activePanel == 1 -> tabQueueBtn
+            else -> tabLyricBtn
+        }
+        if (activeSeg.isShown && activeSeg.isFocusable && activeSeg.requestFocus()) return true
+        return topBar.collectFocusables().firstOrNull()?.requestFocus() == true
+    }
+
+    private fun focusLeftColumn(preferBottom: Boolean = false, fromRight: Boolean = false): Boolean {
+        val r2 = if (::deckRow2.isInitialized && deckRow2.isShown) deckRow2.collectFocusables() else emptyList()
+        val r1 = if (::deckRow1.isInitialized && deckRow1.isShown) deckRow1.collectFocusables() else emptyList()
+        val cover = if (::coverBox.isInitialized && coverBox.isShown && coverBox.isFocusable) coverBox else null
+        val pick: (List<View>) -> View? = { if (fromRight) it.lastOrNull() else it.firstOrNull() }
+        val order = if (preferBottom) listOfNotNull(pick(r2), pick(r1), cover)
+            else listOfNotNull(pick(r1), pick(r2), cover)
+        return order.any { it.requestFocus() }
+    }
+
+    private fun focusLyricList(fromBottom: Boolean = false): Boolean {
+        if (!isLyricsVisible || !::lyricList.isInitialized || !lyricList.isShown || engine.lyrics.isEmpty()) return false
+        val target = if (fromBottom) engine.lyrics.lastIndex else activeLyricIdx.coerceIn(0, engine.lyrics.lastIndex)
+        if (target !in lyricList.firstVisiblePosition..lyricList.lastVisiblePosition) {
+            lyricList.setSelection(target)
+        } else if (lyricList.selectedItemPosition !in 0..engine.lyrics.lastIndex) {
+            val offset = lyricList.getChildAt(target - lyricList.firstVisiblePosition)?.top ?: lyricList.paddingTop
+            lyricList.setSelectionFromTop(target, offset)
+        }
+        return lyricList.requestFocus()
+    }
+
+    private fun focusQueueRow(
+        visPos: Int = cachedVisibleQueueIndices.indexOf(engine.currentIndex).coerceAtLeast(0),
+        childIdx: Int = 0
+    ): Boolean {
+        if (cachedVisibleQueueIndices.isEmpty()) return false
         val target = visPos.coerceIn(0, cachedVisibleQueueIndices.lastIndex)
         val first = queueList.firstVisiblePosition; val last = queueList.lastVisiblePosition
         val row = if (last >= first && target in first..last) queueList.getChildAt(target - first) as? ViewGroup else null
         val fullyVisible = row != null && queueList.height > 0 && row.top >= queueList.paddingTop && row.bottom <= queueList.height - queueList.paddingBottom
-        val child = if (fullyVisible) row?.getChildAt(0) else null
-        if (child != null && child.isAttachedToWindow) child.requestFocus()
-        else { if (!fullyVisible) queueList.setSelection(target); focusQueueChildBeforeDraw(target, 0) }
+        val wantChild = if (fullyVisible) (row?.getChildAt(childIdx)?.takeIf { it.isShown && it.isFocusable } ?: row?.getChildAt(0)) else null
+        if (wantChild != null && wantChild.isAttachedToWindow && wantChild.requestFocus()) return true
+        if (!fullyVisible) {
+            val rowH = row?.height?.takeIf { it > 0 } ?: dp(58)
+            val usableH = (queueList.height - queueList.paddingTop - queueList.paddingBottom).coerceAtLeast(dp(120))
+            val topOffset = when {
+                last < first || (target > last + 1) || (target < first - 1) -> (usableH / 2 - dp(30)).coerceAtLeast(queueList.paddingTop)
+                target > last || (row != null && row.bottom > queueList.height - queueList.paddingBottom) ->
+                    (queueList.height - queueList.paddingBottom - rowH).coerceAtLeast(queueList.paddingTop)
+                else -> queueList.paddingTop
+            }
+            queueList.setSelectionFromTop(target, topOffset)
+        }
+        focusQueueChildBeforeDraw(target, childIdx)
+        return true
     }
 
     private fun focusActivePanel() {
-        if (!isThreeColLayout && activePanel == 1) focusQueueRow() else tileFav.requestFocus()
+        if (!isThreeColLayout && activePanel == 1) {
+            if (!focusQueueRow()) focusTopBar(preferQueue = true)
+            return
+        }
+        if (!hasSplitLyrics && activePanel == 2) {
+            if (!focusLyricList() && !focusLeftColumn()) focusTopBar()
+            return
+        }
+        if (coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus()) return
+        if (!focusLyricList() && !(isQueueVisible && focusQueueRow()) && !focusLeftColumn()) focusTopBar()
+    }
+
+    fun focusFromDock(): Boolean {
+        if (!isShowing || !::rootView.isInitialized) return false
+        if (!isThreeColLayout && activePanel == 1) {
+            if (cachedVisibleQueueIndices.isNotEmpty()) {
+                val lastVis = queueList.lastVisiblePosition.coerceIn(0, cachedVisibleQueueIndices.lastIndex)
+                if (focusQueueRow(lastVis)) return true
+            }
+            return focusTopBar(preferQueue = true)
+        }
+        if (focusLeftColumn(preferBottom = true)) return true
+        if (focusLyricList(fromBottom = true)) return true
+        if (isQueueVisible && cachedVisibleQueueIndices.isNotEmpty()) {
+            val lastVis = queueList.lastVisiblePosition.coerceIn(0, cachedVisibleQueueIndices.lastIndex)
+            if (focusQueueRow(lastVis)) return true
+        }
+        return focusTopBar()
     }
 
     private fun switchPanel(idx: Int, animate: Boolean = true) {
@@ -927,7 +1028,8 @@ internal class NowPlayingDialog(
         }
         val changed = clamped != activePanel
         if (animate && !changed && clamped == 1 && !isThreeColLayout) { toggleQueueLocateOrTop(); return }
-        val focusInHidden = (!hasSplitLyrics && clamped != 1 && queuePanel.hasFocus()) || (!hasSplitLyrics && clamped == 1 && nowPlayingPanel.hasFocus())
+        val prevFocus = if (::rootView.isInitialized) rootView.findFocus() else null
+        val prevPanel = activePanel
         activePanel = clamped
         val reduceMotion = android.provider.Settings.Global.getFloat(
             ctx.contentResolver,
@@ -936,8 +1038,12 @@ internal class NowPlayingDialog(
         ) <= 0f
         if (animate && !reduceMotion && changed && ::bodyFrame.isInitialized && !isThreeColLayout) {
             TransitionManager.beginDelayedTransition(bodyFrame, Fade().apply {
-                duration = 160L; addTarget(nowPlayingPanel); addTarget(queuePanel); addTarget(lyricContainer)
-                if (::coverBox.isInitialized) addTarget(coverBox)
+                duration = 160L
+                when {
+                    hasSplitLyrics -> { addTarget(lyricContainer); addTarget(queuePanel) }
+                    prevPanel == 1 || clamped == 1 -> { addTarget(nowPlayingPanel); addTarget(queuePanel) }
+                    else -> { addTarget(lyricContainer); if (::coverBox.isInitialized) addTarget(coverBox) }
+                }
             })
         }
         when {
@@ -946,14 +1052,21 @@ internal class NowPlayingDialog(
             else -> { nowPlayingPanel.visibility = if (clamped != 1) View.VISIBLE else View.GONE; queuePanel.visibility = if (clamped == 1) View.VISIBLE else View.GONE }
         }
         if (isLyricsVisible) lastScrolledLyricIdx = engine.activeLyricIndex()
-        applyTheme()
+        if (animate) updateSegTabs() else applyTheme()
         refresh()
         onPanelChanged?.invoke()
-        if (focusInHidden) focusActivePanel()
+        if (prevFocus != null && (!prevFocus.isShown || !prevFocus.isFocusable)) focusActivePanel()
         if (isLyricsVisible) scrollToActiveLyric(force = true, instant = true)
         if (isQueueVisible && !hasCenteredQueue && cachedVisibleQueueIndices.isNotEmpty()) {
             hasCenteredQueue = true; centerQueueOnCurrent(instant = true)
         }
+    }
+
+    private fun updateSegTabs() {
+        val t = th
+        ctx.styleSegTab(tabNowBtn, !hasSplitLyrics && activePanel == 0, t, locked = isThreeColLayout)
+        ctx.styleSegTab(tabLyricBtn, (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t, locked = isThreeColLayout)
+        ctx.styleSegTab(tabQueueBtn, activePanel == 1, t, locked = isThreeColLayout)
     }
 
     private fun applyTheme() {
@@ -967,9 +1080,7 @@ internal class NowPlayingDialog(
         brandTitleTv.setTextColor(t.text)
 
         segWrap.background = roundRect(t.line, dp(999))
-        ctx.styleSegTab(tabNowBtn, !hasSplitLyrics && activePanel == 0, t, locked = isThreeColLayout)
-        ctx.styleSegTab(tabLyricBtn, (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t, locked = isThreeColLayout)
-        ctx.styleSegTab(tabQueueBtn, activePanel == 1, t, locked = isThreeColLayout)
+        updateSegTabs()
 
         topMenuBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MENU, t.text2, dp(18)))
         topMenuBtn.background = focusRingBg(t.subtleCircleColor(), dp(20), t.accent)
@@ -1032,6 +1143,7 @@ internal class NowPlayingDialog(
             // 对齐 iOS 4aa0c870：若 Dock 仅溢出 1 项则并入第一行，>=2 项独立成第二行，0 项隐藏第二行
             val row1 = if (overflow.size == 1) primary + overflow else primary
             val row2 = if (overflow.size >= 2) overflow else emptyList()
+            val focusedTile = if (::rootView.isInitialized) rootView.findFocus()?.takeIf { isDescendantOf(it, deckRow1) || isDescendantOf(it, deckRow2) } else null
             deckRow1.removeAllViews(); deckRow2.removeAllViews()
             row1.forEachIndexed { i, v ->
                 (v.parent as? ViewGroup)?.removeView(v)
@@ -1041,6 +1153,10 @@ internal class NowPlayingDialog(
             row2.forEachIndexed { i, v ->
                 (v.parent as? ViewGroup)?.removeView(v)
                 deckRow2.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(8) })
+            }
+            if (focusedTile != null) {
+                if (focusedTile.parent != null && focusedTile.isShown && focusedTile.isFocusable) focusedTile.requestFocus()
+                else if (!focusLeftColumn()) focusTopBar()
             }
         }
     }
@@ -1097,7 +1213,11 @@ internal class NowPlayingDialog(
             if (hadCoverScale) coverBox.animate().scaleX(s).scaleY(s).setDuration(360L).setInterpolator(coverEase).start()
             else { coverBox.scaleX = s; coverBox.scaleY = s }
         }
-        fun setDim(v: View, enabled: Boolean) { v.isEnabled = enabled; v.isFocusable = enabled; v.alpha = if (enabled) 1f else 0.38f }
+        var lostTileFocus = false
+        fun setDim(v: View, enabled: Boolean) {
+            if (!enabled && v.hasFocus()) lostTileFocus = true
+            v.isEnabled = enabled; v.isFocusable = enabled; v.alpha = if (enabled) 1f else 0.38f
+        }
         setDim(tileFav, hasTrack); setDim(tileInfo, hasTrack); setDim(tilePlaylist, canPl)
 
         val modeActive = engine.playMode != PlayMode.LIST
@@ -1124,6 +1244,7 @@ internal class NowPlayingDialog(
         val speedActive = !live && kotlin.math.abs(engine.playbackSpeed - 1.0f) > 0.05f
         val speedTxt = if (live) "1.0x" else "${engine.playbackSpeed}x"
         setDim(tileSpeed, !live)
+        if (lostTileFocus && !focusLeftColumn()) focusTopBar()
         ifChanged("speed", "$speedTxt|$speedActive|$live|$themeSig") {
             tileSpeedLabel.text = speedTxt
             styleTile(tileSpeed, tileSpeedIcon, MuzikoIcons.Kind.SPEED, tileSpeedLabel, speedActive)
@@ -1132,7 +1253,7 @@ internal class NowPlayingDialog(
         ifChanged("pl", themeSig) { styleTile(tilePlaylist, tilePlaylistIcon, MuzikoIcons.Kind.PLAYLIST_ADD, tilePlaylistLabel, false) }
 
         val qSize = engine.queue.size
-        if (qSize == 0 && queuePanel.hasFocus()) tabQueueBtn.requestFocus()
+        if (qSize == 0 && queuePanel.hasFocus()) focusTopBar(preferQueue = true)
         if (qSize > 0) {
             val store = UserStore.get(ctx)
             val podFeed = queuePodcastFeed()
@@ -1152,7 +1273,12 @@ internal class NowPlayingDialog(
         if (isQueueVisible) {
             val favVer = UserStore.get(ctx).playlistVersion
             ifChanged("queue", "${engine.queueVersion}|${engine.currentIndex}|${engine.isPlaying}|${engine.isBuffering}|$podcastUnheardOnly|$favVer|${th.accent}|${th.card}|${th.text}") {
+                val focusedInQueue = rootView.findFocus()?.takeIf { isDescendantOf(it, queueList) }
+                val savedFocus = focusedInQueue?.let { findQueueRowHolder(it) }
                 queueAdapter.notifyDataSetChanged()
+                if (savedFocus != null && cachedVisibleQueueIndices.isNotEmpty()) {
+                    focusQueueChildBeforeDraw(savedFocus.first.coerceIn(0, cachedVisibleQueueIndices.lastIndex), savedFocus.second)
+                }
                 if (!hasCenteredQueue && cachedVisibleQueueIndices.isNotEmpty()) {
                     hasCenteredQueue = true; centerQueueOnCurrent(instant = true)
                 }
@@ -1192,7 +1318,7 @@ internal class NowPlayingDialog(
     }
 
     private fun segButton(label: String, onClick: () -> Unit) =
-        ctx.segTabButton(label, onClick = onClick).apply { minHeight = dp(32) }
+        ctx.segTabButton(label, padHDp = if (!hasSplitLyrics || isThreeColLayout) 12 else 16, onClick = onClick).apply { minHeight = dp(32) }
 
     private fun openTopMenu(anchor: View) {
         val entries = ArrayList<DropEntry>()
@@ -1202,31 +1328,31 @@ internal class NowPlayingDialog(
             if (podFeed != null) {
                 val playedKeys = store.getPlayedKeys()
                 val hasMix = podcastUnheardOnly || (engine.queue.any { it.kind == "podcast" && playedKeys.contains(it.key) } && engine.queue.any { it.kind == "podcast" && !playedKeys.contains(it.key) })
-                if (hasMix) entries.add(DropEntry(if (podcastUnheardOnly) tr("显示全部", "Show All") else tr("只看未听", "Unheard Only"), icon = MuzikoIcons.Kind.PODCAST) {
+                if (hasMix) entries.add(DropEntry(if (podcastUnheardOnly) tr("显示全部", "Show") else tr("只看未听", "Unheard"), icon = MuzikoIcons.Kind.PODCAST) {
                     podcastUnheardOnly = !podcastUnheardOnly; refresh()
                 })
                 val subbed = store.isPodcastSubscribed(podFeed.url)
-                entries.add(DropEntry(if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE) {
+                entries.add(DropEntry(if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow"), icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE) {
                     store.togglePodcastSub(podFeed).onSuccess { added ->
                         onToast(if (added) tr("已订阅：${podFeed.name}", "Followed: ${podFeed.name}") else tr("已取消订阅：${podFeed.name}", "Unfollowed: ${podFeed.name}"))
                         refresh()
                     }
                 })
             } else if (onSaveQueuePlaylist != null && engine.queue.any { it.kind != "radio" && it.kind != "podcast" }) {
-                entries.add(DropEntry(tr("存为歌单", "Save Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { onSaveQueuePlaylist.invoke() })
+                entries.add(DropEntry(tr("存为歌单", "Save"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { onSaveQueuePlaylist.invoke() })
             }
             if (onBatchDownloadQueue != null && engine.queue.any { it.isDownloadable }) {
                 entries.add(DropEntry(tr("下载全部", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) { onBatchDownloadQueue.invoke() })
             }
             if (entries.isNotEmpty() && (engine.currentIndex in engine.queue.indices || engine.queue.size > 1)) entries.add(DropEntry("", isDivider = true))
             if (engine.currentIndex in engine.queue.indices) {
-                entries.add(DropEntry(tr("定位当前", "Locate Track"), icon = MuzikoIcons.Kind.PLAY) {
+                entries.add(DropEntry(tr("定位当前", "Locate"), icon = MuzikoIcons.Kind.PLAY) {
                     val visPos = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
                     if (visPos >= 0) { if (!rootView.isInTouchMode || ctx.isTelevision()) focusQueueRow(visPos) else centerQueueOnCurrent(instant = false) }
                 })
             }
             if (engine.queue.size > 1) {
-                entries.add(DropEntry(tr("打乱队列", "Shuffle Queue"), icon = MuzikoIcons.Kind.MODE_SHUFFLE) {
+                entries.add(DropEntry(tr("打乱队列", "Shuffle"), icon = MuzikoIcons.Kind.MODE_SHUFFLE) {
                     if (engine.shuffleQueue()) { onSortQueue?.invoke(""); queueList.setSelection(0); onToast(tr("已随机打乱待播队列", "Queue shuffled")) }
                 })
                 if (onSortQueue != null) {
@@ -1235,7 +1361,7 @@ internal class NowPlayingDialog(
                 }
             }
             if (entries.isNotEmpty()) entries.add(DropEntry("", isDivider = true))
-            entries.add(DropEntry(tr("清空队列", "Clear Queue"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
+            entries.add(DropEntry(tr("清空队列", "Clear"), destructive = true, icon = MuzikoIcons.Kind.TRASH) {
                 if (topMenuBtn.isFocused) tabQueueBtn.requestFocus()
                 engine.clearQueue(); onQueueCleared?.invoke(); onToast(tr("已清空播放队列", "Queue cleared"))
             })
@@ -1249,13 +1375,159 @@ internal class NowPlayingDialog(
     private fun cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int) = ctx.cardBorderBg(fillColor, strokeColor, radius)
     private fun dp(v: Int): Int = ctx.dp(v)
 
-    fun handleDispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isQueueVisible && !isThreeColLayout && cachedVisibleQueueIndices.isNotEmpty()) {
-            val cur = rootView.findFocus()
-            if (cur === brandBox || cur === tabNowBtn || cur === tabLyricBtn || cur === tabQueueBtn || cur === topMenuBtn) {
-                focusQueueRow(); return true
+    private fun findQueueRowHolder(view: View): Pair<Int, Int>? {
+        var p: View? = view
+        while (p != null && p !== queueList) {
+            val h = p.tag as? QueueRowHolder
+            if (h != null && h.visPos >= 0) return h.visPos to (if (view === h.moreBtn) 2 else 0)
+            p = p.parent as? View
+        }
+        return null
+    }
+
+    fun handleDispatchKeyEvent(event: KeyEvent, onMoveToDock: () -> Boolean): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN || !::rootView.isInitialized) return false
+        val code = event.keyCode
+        val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
+            code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (!isDpad) return false
+        if ((event.metaState and (KeyEvent.META_SHIFT_MASK or KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) != 0) {
+            return false
+        }
+        val cur = rootView.findFocus() ?: run { focusActivePanel(); return true }
+
+        if (isDescendantOf(cur, topBar)) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> return true
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    moveFocusInGroup(topBar.collectFocusables(), cur, code == KeyEvent.KEYCODE_DPAD_RIGHT)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (dlBar.isShown && dlCancelBtn.isShown && dlCancelBtn.isFocusable) { dlCancelBtn.requestFocus(); return true }
+                    if (cur === tabQueueBtn && isQueueVisible && focusQueueRow()) return true
+                    if (cur === tabLyricBtn && isLyricsVisible && focusLyricList()) return true
+                    if (!isThreeColLayout && activePanel == 1) { if (!focusQueueRow()) onMoveToDock(); return true }
+                    if (!hasSplitLyrics && activePanel == 2) { if (!focusLyricList() && !focusLeftColumn()) onMoveToDock(); return true }
+                    if (coverBox.isShown && coverBox.isFocusable) { coverBox.requestFocus(); return true }
+                    if (!focusLeftColumn() && !focusLyricList() && !(isQueueVisible && focusQueueRow())) onMoveToDock()
+                    return true
+                }
             }
         }
+
+        if (cur === dlCancelBtn) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> { focusTopBar(); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { focusActivePanel(); return true }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> return true
+            }
+        }
+
+        if (cur === coverBox) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> { focusTopBar(); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { if (!focusLeftColumn()) onMoveToDock(); return true }
+                KeyEvent.KEYCODE_DPAD_LEFT -> return true
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (isWideLayout && !(isLyricsVisible && focusLyricList()) && isQueueVisible) focusQueueRow()
+                    return true
+                }
+            }
+        }
+
+        if (isDescendantOf(cur, deckRow1) || isDescendantOf(cur, deckRow2)) {
+            val inRow2 = isDescendantOf(cur, deckRow2)
+            val rowViews = (if (inRow2) deckRow2 else deckRow1).collectFocusables()
+            val colIdx = rowViews.indexOf(cur).coerceAtLeast(0)
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (colIdx > 0) rowViews[colIdx - 1].requestFocus()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (colIdx + 1 < rowViews.size) { rowViews[colIdx + 1].requestFocus(); return true }
+                    if (isWideLayout && !(isLyricsVisible && focusLyricList()) && isQueueVisible) focusQueueRow()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (inRow2) {
+                        val r1 = deckRow1.collectFocusables()
+                        if (r1.isNotEmpty()) { r1[colIdx.coerceAtMost(r1.lastIndex)].requestFocus(); return true }
+                    }
+                    if (coverBox.isShown && coverBox.isFocusable) { coverBox.requestFocus(); return true }
+                    if (!hasSplitLyrics && activePanel == 2 && focusLyricList(fromBottom = true)) return true
+                    focusTopBar(); return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (!inRow2 && deckRow2.isShown) {
+                        val r2 = deckRow2.collectFocusables()
+                        if (r2.isNotEmpty()) { r2[colIdx.coerceAtMost(r2.lastIndex)].requestFocus(); return true }
+                    }
+                    onMoveToDock(); return true
+                }
+            }
+        }
+
+        if (cur === lyricList || isDescendantOf(cur, lyricList)) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (lyricList.selectedItemPosition <= 0) { focusTopBar(); return true }
+                    return false
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (lyricList.selectedItemPosition >= engine.lyrics.lastIndex) {
+                        if (!hasSplitLyrics && focusLeftColumn()) return true
+                        onMoveToDock(); return true
+                    }
+                    return false
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (isWideLayout && !focusLeftColumn(fromRight = true)) {
+                        if (!(coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus())) focusTopBar()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!(isThreeColLayout && focusQueueRow())) onMoveToDock()
+                    return true
+                }
+            }
+        }
+
+        if (cur === queueList || isDescendantOf(cur, queueList)) {
+            val info = findQueueRowHolder(cur)
+            if (info == null) {
+                if (code == KeyEvent.KEYCODE_DPAD_UP) focusTopBar(preferQueue = true)
+                else if (!focusQueueRow()) onMoveToDock()
+                return true
+            }
+            val (visPos, childIdx) = info
+            val isMore = childIdx == 2
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (isMore) { focusQueueRow(visPos, 0); return true }
+                    if (isThreeColLayout && focusLyricList()) return true
+                    if (isWideLayout && (focusLeftColumn(fromRight = true) || (coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus()))) return true
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    val more = if (!isMore) (queueList.getChildAt(visPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(2) else null
+                    if (more != null && more.isShown && more.isFocusable) focusQueueRow(visPos, 2)
+                    else onMoveToDock()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (visPos > 0) focusQueueRow(visPos - 1, childIdx) else focusTopBar(preferQueue = true)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (visPos + 1 < cachedVisibleQueueIndices.size) focusQueueRow(visPos + 1, childIdx) else onMoveToDock()
+                    return true
+                }
+            }
+        }
+
         return false
     }
 

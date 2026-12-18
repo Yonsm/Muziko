@@ -41,8 +41,8 @@ import java.util.concurrent.Executors
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
  */
 internal fun sortLabel(mode: String): String = when (mode) {
-    "title" -> tr("标题升序", "Title ↑"); "title_desc" -> tr("标题降序", "Title ↓")
-    "artist" -> tr("歌手升序", "Artist ↑"); "artist_desc" -> tr("歌手降序", "Artist ↓")
+    "title" -> tr("标题升序", "Title↑"); "title_desc" -> tr("标题降序", "Title↓")
+    "artist" -> tr("歌手升序", "Artist↑"); "artist_desc" -> tr("歌手降序", "Artist↓")
     else -> tr("默认排序", "Default")
 }
 
@@ -92,8 +92,6 @@ class PlayerActivity : Activity() {
     internal var vipDialog: MuzikoCardDialog? = null
     internal var vipCleanup: (() -> Unit)? = null
     internal var vipRefreshUi: (() -> Unit)? = null
-    internal var vipSubDialog: MuzikoCardDialog? = null
-    internal var vipSubCleanup: (() -> Unit)? = null
 
     internal var latestUpdateInfo: UpdateInfo? = null
     internal var updateChecking = false
@@ -170,6 +168,7 @@ class PlayerActivity : Activity() {
     internal var radioError: String? = null
     internal var radioReqRev = 0
     internal var activeRadioReq: RequestIdentity? = null
+    internal var selectedPodcastCat = ""
     internal var selectedRadioCat = ""
     internal var onlineQueryText = ""
     internal var podcastQueryText = ""
@@ -438,6 +437,7 @@ class PlayerActivity : Activity() {
             localQueryText = b.getString("local_query", localQueryText)
             podcastSourceMode = b.getString("podcast_source_mode", podcastSourceMode)
             activePodcastBoardId = b.getString("active_podcast_board", activePodcastBoardId)
+            selectedPodcastCat = b.getString("selected_podcast_cat", selectedPodcastCat)
             radioSourceMode = b.getString("radio_source_mode", radioSourceMode)
             activeRadioBoardId = b.getString("active_radio_board", activeRadioBoardId)
             selectedRadioCat = b.getString("selected_radio_cat", selectedRadioCat)
@@ -493,6 +493,7 @@ class PlayerActivity : Activity() {
         outState.putString("local_query", localQueryText)
         outState.putString("podcast_source_mode", podcastSourceMode)
         outState.putString("active_podcast_board", activePodcastBoardId)
+        outState.putString("selected_podcast_cat", selectedPodcastCat)
         outState.putString("radio_source_mode", radioSourceMode)
         outState.putString("active_radio_board", activeRadioBoardId)
         outState.putString("selected_radio_cat", selectedRadioCat)
@@ -597,8 +598,44 @@ class PlayerActivity : Activity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun focusDockFromNowPlaying(): Boolean {
+        if (miniBar.visibility == View.VISIBLE) {
+            if (miniPlayBtn.isShown && miniPlayBtn.isFocusable && miniPlayBtn.requestFocus()) return true
+            if (miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
+        }
+        return focusActiveTabButton()
+    }
+
+    private fun handleDockDpad(code: Int, focused: View, onMoveUp: () -> Boolean): Boolean {
+        val unified = dockMainRow.orientation == LinearLayout.HORIZONTAL
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            val group = if (unified) collectDockUnifiedItems()
+                else if (isDescendantOf(focused, bottomNav)) bottomNav.collectFocusables()
+                else miniBar.collectFocusables()
+            moveFocusInGroup(group, focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
+            return true
+        }
+        if (unified) {
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+            if (code == KeyEvent.KEYCODE_DPAD_UP) { onMoveUp(); return true }
+        } else {
+            val inNav = isDescendantOf(focused, bottomNav)
+            if (inNav) {
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+                if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (miniBar.visibility == View.VISIBLE && miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
+                    onMoveUp()
+                    return true
+                }
+            } else {
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+                if (code == KeyEvent.KEYCODE_DPAD_UP) { onMoveUp(); return true }
+            }
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (nowPlayingDialog?.isShowing == true) return if (nowPlayingDialog?.handleDispatchKeyEvent(event) == true) true else super.dispatchKeyEvent(event)
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val code = event.keyCode
         val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
@@ -610,6 +647,13 @@ class PlayerActivity : Activity() {
         if (!::rootLayout.isInitialized) return super.dispatchKeyEvent(event)
 
         val focused = rootLayout.findFocus()
+        if (nowPlayingDialog?.isShowing == true) {
+            if (focused != null && isDescendantOf(focused, dockWrap)) {
+                if (handleDockDpad(code, focused) { nowPlayingDialog?.focusFromDock() == true }) return true
+                return super.dispatchKeyEvent(event)
+            }
+            return if (nowPlayingDialog?.handleDispatchKeyEvent(event) { focusDockFromNowPlaying() } == true) true else super.dispatchKeyEvent(event)
+        }
         if (focused == null) {
             if (focusActiveTabButton() || focusFirstContentItemOrDock()) return true
             return super.dispatchKeyEvent(event)
@@ -750,31 +794,7 @@ class PlayerActivity : Activity() {
         }
 
         if (isDescendantOf(focused, dockWrap)) {
-            val unified = dockMainRow.orientation == LinearLayout.HORIZONTAL
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                val group = if (unified) collectDockUnifiedItems()
-                    else if (isDescendantOf(focused, bottomNav)) bottomNav.collectFocusables()
-                    else miniBar.collectFocusables()
-                moveFocusInGroup(group, focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
-                return true
-            }
-            if (unified) {
-                if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
-                if (code == KeyEvent.KEYCODE_DPAD_UP) { focusContentFromDock(); return true }
-            } else {
-                val inNav = isDescendantOf(focused, bottomNav)
-                if (inNav) {
-                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
-                    if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                        if (miniBar.visibility == View.VISIBLE && miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
-                        focusContentFromDock()
-                        return true
-                    }
-                } else {
-                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
-                    if (code == KeyEvent.KEYCODE_DPAD_UP) { focusContentFromDock(); return true }
-                }
-            }
+            if (handleDockDpad(code, focused) { focusContentFromDock(); true }) return true
         }
 
         return super.dispatchKeyEvent(event)
@@ -846,10 +866,8 @@ class PlayerActivity : Activity() {
         activeDropdown?.dismiss()
         updateDialog?.dismissImmediate()
         aboutDialog?.dismissImmediate()
-        vipSubCleanup?.invoke(); vipSubCleanup = null
         vipCleanup?.invoke(); vipCleanup = null
         vipRefreshUi = null
-        vipSubDialog?.dismissImmediate()
         vipDialog?.dismissImmediate()
         nowPlayingDialog?.dismissImmediate()
         super.onDestroy()
@@ -1012,7 +1030,7 @@ class PlayerActivity : Activity() {
         vips = fetchedVips
         boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); boardHasMore = false; onlineSearchMode = false; boardError = null
         cloudPlaylists.clear(); cloudPlLoading.clear(); cloudPlErrors.clear()
-        podcastFeeds = emptyList(); podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
+        podcastFeeds = emptyList(); selectedPodcastCat = ""; podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
         radios = emptyList(); selectedRadioCat = ""; radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = ""; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
         loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
         if (feat.onlineSources.size <= 1) {
@@ -1324,7 +1342,6 @@ class PlayerActivity : Activity() {
         if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false }
         dismissToastPopup()
         val anchor: View? = listOfNotNull(
-            vipSubDialog?.takeIf { it.isShowing }?.window?.decorView,
             vipDialog?.takeIf { it.isShowing }?.window?.decorView,
             updateDialog?.takeIf { it.isShowing }?.window?.decorView,
             aboutDialog?.takeIf { it.isShowing }?.window?.decorView,
