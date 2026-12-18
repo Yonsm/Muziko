@@ -349,24 +349,7 @@ struct MainShellView: View {
             Text(tr("将当前队列中的音乐曲目存为新歌单", "Save music tracks from the current queue as a new playlist"))
         }
         #if os(iOS)
-        .fullScreenCover(item: $addToPlaylistTrack) { track in
-            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
-                .environmentObject(state)
-        }
-        .fullScreenCover(item: $trackInfoTarget) { track in
-            TrackInfoSheet(
-                pal: pal,
-                track: track,
-                playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
-                isProxied: player.currentTrack?.key == track.key && player.isProxied,
-                quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
-                onCopy: { state.showToast(tr("已复制", "Copied")) },
-                onClose: { trackInfoTarget = nil }
-            )
-            .environmentObject(state)
-            .preferredColorScheme(state.resolvedPreferredColorScheme)
-            .tint(pal.accent)
-        }
+        .muzikoTrackModals(pal: pal, addToPlaylistTrack: $addToPlaylistTrack, trackInfoTarget: $trackInfoTarget)
         #endif
 
         #if os(iOS)

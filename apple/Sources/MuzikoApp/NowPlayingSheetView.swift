@@ -118,24 +118,7 @@ public struct NowPlayingSheetView: View {
         .onValueChange(of: externalTopToken) { _ in queueTopToken += 1 }
         .onValueChange(of: externalToggleToken) { _ in queueToggleToken += 1 }
         #if os(iOS)
-        .fullScreenCover(item: $addToPlaylistTrack) { track in
-            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
-                .environmentObject(state)
-        }
-        .fullScreenCover(item: $trackInfoTarget) { track in
-            TrackInfoSheet(
-                pal: pal,
-                track: track,
-                playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
-                isProxied: player.currentTrack?.key == track.key && player.isProxied,
-                quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
-                onCopy: { state.showToast(tr("已复制", "Copied")) },
-                onClose: { trackInfoTarget = nil }
-            )
-            .environmentObject(state)
-            .preferredColorScheme(state.resolvedPreferredColorScheme)
-            .tint(pal.accent)
-        }
+        .muzikoTrackModals(pal: pal, addToPlaylistTrack: $addToPlaylistTrack, trackInfoTarget: $trackInfoTarget)
         #endif
         .alert(tr("删除曲目", "Delete Track"), isPresented: Binding(get: { deletingTrack != nil }, set: { if !$0 { deletingTrack = nil } }), presenting: deletingTrack) { track in
             Button(tr("取消", "Cancel"), role: .cancel) {}
@@ -1198,6 +1181,44 @@ func trackContextMenuItems(
     }
     return items
 }
+
+#if os(iOS)
+extension View {
+    func muzikoTrackModals(pal: WebPalette, addToPlaylistTrack: Binding<TrackItem?>, trackInfoTarget: Binding<TrackItem?>) -> some View {
+        modifier(MuzikoTrackModalsModifier(pal: pal, addToPlaylistTrack: addToPlaylistTrack, trackInfoTarget: trackInfoTarget))
+    }
+}
+
+private struct MuzikoTrackModalsModifier: ViewModifier {
+    @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var player: PlaybackManager
+    let pal: WebPalette
+    @Binding var addToPlaylistTrack: TrackItem?
+    @Binding var trackInfoTarget: TrackItem?
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: $addToPlaylistTrack) { track in
+                AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
+                    .environmentObject(state)
+            }
+            .fullScreenCover(item: $trackInfoTarget) { track in
+                TrackInfoSheet(
+                    pal: pal,
+                    track: track,
+                    playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
+                    isProxied: player.currentTrack?.key == track.key && player.isProxied,
+                    quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
+                    onCopy: { state.showToast(tr("已复制", "Copied")) },
+                    onClose: { trackInfoTarget = nil }
+                )
+                .environmentObject(state)
+                .preferredColorScheme(state.resolvedPreferredColorScheme)
+                .tint(pal.accent)
+            }
+    }
+}
+#endif
 
 // MARK: - Add To Playlist Modal (Web #playlistModal add-mode counterpart)
 
