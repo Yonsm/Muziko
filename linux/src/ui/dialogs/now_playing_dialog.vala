@@ -793,7 +793,8 @@ namespace Muziko {
             if (layout_cols == 2 && norm == "cover") norm = "lyric";
             bool already_same = !from_open && active_pane == norm;
             if (already_same) {
-                if (norm == "queue" || layout_cols == 3) locate_current_in_queue ();
+                if (layout_cols == 3) locate_current_in_queue ();
+                else if (norm == "queue" && queue_scroller.vadjustment.value > 4.0) queue_scroller.vadjustment.value = 0.0;
                 return;
             }
             active_pane = norm;
