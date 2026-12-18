@@ -141,12 +141,11 @@ extension MainShellView {
     }
 
     @ViewBuilder
-    func floatingDock(winW: CGFloat, isUnified: Bool, onReselectTab: @escaping () -> Void) -> some View {
+    func floatingDock(winW: CGFloat, isUnified: Bool, playerW: CGFloat, onReselectTab: @escaping () -> Void) -> some View {
         let isLive = player.currentTrack?.isLive ?? false
         let fallbackPlay = player.currentTrack == nil ? dockFallbackAction : nil
         let isCompactDock = winW <= 430
         let isCompactWide = winW < Self.dockCompactWideBreak
-        let playerW = dockPlayerWidth(winW: winW, isUnified: isUnified)
         let dockShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         let npCols = nowPlayingColumnCount(winW: winW)
         let activePanel = showNowPlaying ? (npCols == 3 ? 3 : ((npCols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel)) : -1

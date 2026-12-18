@@ -1149,6 +1149,7 @@ struct MainShellView: View {
             let topPad: CGFloat = 6
             #endif
 
+            let playerW = dockPlayerWidth(winW: winW, isUnified: isUnifiedDock)
             ScrollViewReader { scrollProxy in
                 ZStack {
                     shellScrollContent(tab: selectedTab, winW: winW, m: m, sharedScroll: true)
@@ -1164,7 +1165,7 @@ struct MainShellView: View {
                             isCompact: m.isCompact,
                             topPad: topPad,
                             bottomPad: muzikoContentGap,
-                            dockPlayerWidth: dockPlayerWidth(winW: winW, isUnified: isUnifiedDock),
+                            dockPlayerWidth: playerW,
                             dockHasProgress: true
                         )
                         .zIndex(1)
@@ -1172,7 +1173,7 @@ struct MainShellView: View {
                 }
                 .animation(npTransitionAnimation, value: showNowPlaying)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    floatingDock(winW: winW, isUnified: isUnifiedDock) {
+                    floatingDock(winW: winW, isUnified: isUnifiedDock, playerW: playerW) {
                         withAnimation(.easeOut(duration: 0.25)) {
                             scrollProxy.scrollTo("__top__", anchor: .top)
                         }
