@@ -1221,6 +1221,7 @@ private class CoverBoxView(ctx: Context, private val paint: android.graphics.Pai
 private class TrackRowHolder(
     val coverBox: CoverBoxView,
     val cover: ImageView,
+    val stateIv: ImageView,
     val spinScrim: FrameLayout,
     val titleTv: TextView,
     val subTv: TextView,
@@ -1245,8 +1246,14 @@ internal fun PlayerActivity.createTrackRowView(): LinearLayout {
     val coverBox = CoverBoxView(this, collStackPaint)
     val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true }
     coverBox.addView(cover, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
+    val stateIv = ImageView(this).apply {
+        scaleType = ImageView.ScaleType.CENTER
+        background = roundRect(0x6B000000, dp(10))
+        visibility = View.GONE
+    }
+    coverBox.addView(stateIv, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
     val spinScrim = FrameLayout(this).apply {
-        setBackgroundColor(0x70000000)
+        background = roundRect(0x70000000, dp(10))
         visibility = View.GONE
         addView(ProgressBar(this@createTrackRowView, null, android.R.attr.progressBarStyleSmall).apply {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
@@ -1266,7 +1273,7 @@ internal fun PlayerActivity.createTrackRowView(): LinearLayout {
     row.addView(tagTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
     val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER; alpha = 0.75f; contentDescription = tr("更多操作", "More") }
     row.addView(qIv, LinearLayout.LayoutParams(dp(36), dp(36)))
-    row.tag = TrackRowHolder(coverBox, cover, spinScrim, titleTv, subTv, vipTv, tagTv, qIv)
+    row.tag = TrackRowHolder(coverBox, cover, stateIv, spinScrim, titleTv, subTv, vipTv, tagTv, qIv)
     return row
 }
 
@@ -1301,7 +1308,12 @@ internal fun PlayerActivity.bindTrackRow(row: LinearLayout, item: TrackItem, pos
         else -> MuzikoIcons.Kind.LIBRARY
     }
     ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(fallbackKind, th.text3, dp(18)) })
-    h.spinScrim.visibility = if (isFeed && feed!!.url.isNotEmpty() && loadingPodcastUrl == feed.url) View.VISIBLE else View.GONE
+    val isLoading = (isFeed && feed!!.url.isNotEmpty() && loadingPodcastUrl == feed.url) || (isPl && loadingPlaylistKey == item.key)
+    h.spinScrim.visibility = if (isLoading) View.VISIBLE else View.GONE
+    if (!isLoading && active) {
+        h.stateIv.visibility = View.VISIBLE
+        h.stateIv.setImageDrawable(MuzikoIcons.drawable(if (eng?.isPlaying == true || eng?.isBuffering == true) MuzikoIcons.Kind.PAUSE else MuzikoIcons.Kind.PLAY, 0xFFFFFFFF.toInt(), dp(16)))
+    } else h.stateIv.visibility = View.GONE
     h.coverBox.setOnClickListener(when {
         isFeed -> View.OnClickListener { enterPodcastChannel(feed!!, openQueue = false) }
         isPl -> View.OnClickListener { enterPlaylist(item, openQueue = false) }
