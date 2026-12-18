@@ -359,7 +359,7 @@ namespace Muziko {
                     rendered_coll_rows.insert (pl_key, row);
                     grid.attach (row, shown % col_count, shown / col_count, 1, 1); shown++;
                 }
-                if (shown == 0) { var lbl = new Gtk.Label (filter_query.length > 0 ? tr ("没有匹配的歌单", "No matching playlists") : tr ("暂无自建歌单", "No playlists yet")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl); }
+                if (shown == 0) { var lbl = new Gtk.Label (filter_query.length > 0 ? tr ("没有匹配的歌单", "No matching playlists") : tr ("暂无自建歌单", "No playlists yet")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 25; lbl.margin_bottom = 25; list_box.append (lbl); }
                 else list_box.append (grid);
                 return;
             }
@@ -374,7 +374,7 @@ namespace Muziko {
                         return;
                     }
                     if (!cloud_loading.contains (src)) { load_cloud_playlists (src); return; }
-                    var lbl = new Gtk.Label (tr ("正在加载云端歌单…", "Loading cloud playlists…")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
+                    var lbl = new Gtk.Label (tr ("正在加载云端歌单…", "Loading cloud playlists…")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 25; lbl.margin_bottom = 25; list_box.append (lbl);
                     return;
                 }
                 var filtered = new GenericArray<TrackItem> ();
@@ -403,9 +403,9 @@ namespace Muziko {
                     if (cerr != null && cerr.length > 0 && !cloud_loading.contains (src)) {
                         list_box.append (TrackRow.make_error_box (cerr, () => load_cloud_playlists (src, true)));
                     } else if (cloud_loading.contains (src)) {
-                        var lbl = new Gtk.Label (tr ("正在加载云端歌单…", "Loading cloud playlists…")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 48; lbl.margin_bottom = 48; list_box.append (lbl);
+                        var lbl = new Gtk.Label (tr ("正在加载云端歌单…", "Loading cloud playlists…")); lbl.add_css_class ("mz-muted"); lbl.margin_top = 25; lbl.margin_bottom = 25; list_box.append (lbl);
                     } else {
-                        var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { halign = Gtk.Align.CENTER, margin_top = 48, margin_bottom = 48 };
+                        var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { halign = Gtk.Align.CENTER, margin_top = 25, margin_bottom = 25 };
                         var lbl = new Gtk.Label (filter_query.length > 0 ? tr ("没有匹配的云端歌单", "No matching cloud playlists") : tr ("暂无云端歌单", "No cloud playlists"));
                         lbl.add_css_class ("mz-muted");
                         wrap.append (lbl);
@@ -437,8 +437,8 @@ namespace Muziko {
                 if (subs.length == 0 && pod_eps.length == 0) {
                     var lbl = new Gtk.Label (filter_query.length > 0 ? tr ("没有匹配的曲目", "No matching items") : tr ("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcast favorites yet. Follow shows or favorite episodes to see them here."));
                     lbl.add_css_class ("mz-muted");
-                    lbl.margin_top = 48;
-                    lbl.margin_bottom = 48;
+                    lbl.margin_top = 25;
+                    lbl.margin_bottom = 25;
                     list_box.append (lbl);
                     return;
                 }
@@ -507,8 +507,8 @@ namespace Muziko {
                         : (mode == "hist" ? tr ("暂无最近播放记录", "No recent playback history") : tr ("歌单为空，可在正在播放浮层或右键菜单加入曲目", "Playlist is empty. Add tracks from Now Playing or the context menu."))));
                 var lbl = new Gtk.Label (empty);
                 lbl.add_css_class ("mz-muted");
-                lbl.margin_top = 48;
-                lbl.margin_bottom = 48;
+                lbl.margin_top = 25;
+                lbl.margin_bottom = 25;
                 list_box.append (lbl);
                 return;
             }
