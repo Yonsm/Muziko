@@ -38,6 +38,8 @@
     var tab = q.get('tab') || localStorage.getItem('tab') || 'online';
     if (/^(online|library|podcast|radio|mine)$/.test(tab)) d.setAttribute('data-boot-tab', tab);
   } catch (e) {}
+  var ua = navigator.userAgent || '', mem = navigator.deviceMemory, cpu = navigator.hardwareConcurrency, liteQ = q.get('lite');
+  if (liteQ === '1' || (liteQ !== '0' && (/Tesla|QtCarBrowser|SMART-TV|Tizen|Web0S|Android.*TV/i.test(ua) || (mem && mem <= 4) || (!/iPhone|iPad|Mac/i.test(ua) && cpu && cpu <= 4) || (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches)))) d.classList.add('lite');
 })();
 </script>
 <style>
@@ -102,7 +104,6 @@
       <div class="brand-mark" aria-hidden="true"><svg class="ico ico-fill" width="24" height="24"><use href="#i-brand"/></svg></div>
       <span class="brand-title" id="brandTitle" data-en="Muziko">众乐乐</span>
     </div>
-    <span class="brand-sub" id="brandSub" data-en="One World · One Rhythm">独乐乐 · 不如众乐乐</span>
     <div class="sheet-seg" id="sheetSeg">
       <button type="button" class="sheet-seg-btn active" id="sheetTabCover" data-en="Cover">封面</button>
       <button type="button" class="sheet-seg-btn" id="sheetTabLyric" data-en="Lyrics">歌词</button>
@@ -247,7 +248,7 @@
           <div class="lrc-list" id="lyricBody"></div>
         </div>
         <div class="np-queue-col" id="sheetQueue">
-          <div class="queue-box"><div class="list" id="queueBody"></div></div>
+          <div class="queue-box"><div class="list list-surface" id="queueBody"></div></div>
         </div>
       </div>
     </div>

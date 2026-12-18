@@ -427,7 +427,7 @@
     const target = emptyInput || (kbdNav ? (preferred || box.querySelector('button:not(:disabled), input, textarea, select, [tabindex="0"]')) : null);
     if (target) target.focus({ preventScroll: true });
   }
-  const EDGE_SEL = '.lrc-wrap, .queue-box, .acc-list, .pl-pick-list, .dl-err-list, .about-scroll';
+  const EDGE_SEL = '.acc-list, .pl-pick-list, .dl-err-list, .about-scroll';
   const edgePending = new Set();
   let edgeRaf = 0;
   function syncScrollEdges(el) {
