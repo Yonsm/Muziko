@@ -137,6 +137,8 @@
     --dock-gap: 12px;
     --dock-bottom: 12px;
     --dock-h: calc(var(--bar-h) + var(--dock-gap) + var(--bar-h));
+    --dock-clear: calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 12px);
+    --glass-mix: 52%;
     --safe-b: 0px;
     --safe-t: 0px;
     --btn-h-sm: 32px;
@@ -147,6 +149,8 @@
     --r-lg: 17px;
     --r-pill: 999px;
   }
+  [data-theme="paper"] { --glass-mix: 58%; }
+  [data-theme="obsidian"], [data-theme="forest"] { --glass-mix: 48%; }
   @supports (padding-bottom: env(safe-area-inset-bottom)) {
     :root {
       --safe-b: env(safe-area-inset-bottom, 0px);
@@ -159,6 +163,7 @@
   html {
     overflow-x: clip;
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
   html, body {
     min-height: 100%;
@@ -174,8 +179,9 @@
     display: flex;
     flex-direction: column;
     min-height: 100vh;
+    min-height: 100dvh;
     background-image: var(--bg-grad);
-    padding-bottom: calc(var(--dock-h) + var(--dock-bottom) + var(--safe-b) + 12px);
+    padding-bottom: var(--dock-clear);
   }
   button, input, select { font: inherit; color: inherit; }
   button:focus, a:focus, select:focus, .brand:focus, .row:focus, .now-box:focus, .lrc-line:focus { outline: none; }
