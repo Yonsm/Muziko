@@ -14,6 +14,7 @@ namespace Muziko {
         private Gtk.Box seg_box;
         private Gtk.Box np_columns;
         private Gtk.Box np_left;
+        private Gtk.ScrolledWindow np_left_scroller;
         private Gtk.Box cover_slot;
         private Gtk.Overlay lrc_overlay;
         private Gtk.Box queue_pane;
@@ -24,7 +25,6 @@ namespace Muziko {
         public int layout_cols { get; private set; default = 2; }
         public string active_pane { get; private set; default = "cover"; }
         private bool is_embedded = false;
-        private int embedded_bottom = 0;
         private int cur_cw = 900;
         private int cur_ch = 620;
         private bool dock_loop_hidden = false;
@@ -101,6 +101,8 @@ namespace Muziko {
 
         private bool updating_seek = false;
         private bool updating_vol = false;
+        private uint close_timer_id = 0;
+        private bool sheet_open = false;
 
         public signal void add_to_playlist_requested (TrackItem track);
         public signal void download_tracks_requested (GenericArray<TrackItem> tracks);
@@ -141,7 +143,15 @@ namespace Muziko {
             np_columns.vexpand = true;
             np_columns.hexpand = true;
 
-            np_columns.append (build_left_column ());
+            np_left_scroller = new Gtk.ScrolledWindow ();
+            np_left_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
+            np_left_scroller.vscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
+            np_left_scroller.propagate_natural_width = false;
+            np_left_scroller.propagate_natural_height = false;
+            np_left_scroller.hexpand = true;
+            np_left_scroller.vexpand = true;
+            np_left_scroller.child = build_left_column ();
+            np_columns.append (np_left_scroller);
             np_columns.append (build_lyrics_column ());
             np_columns.append (build_queue_pane ());
             sheet.append (np_columns);
@@ -166,6 +176,7 @@ namespace Muziko {
         }
 
         public override void dispose () {
+            if (close_timer_id > 0) { Source.remove (close_timer_id); close_timer_id = 0; }
             toast_host.detach ();
             foreach (ulong id in sig_ids) {
                 if (id > 0) controller.disconnect (id);
@@ -174,8 +185,8 @@ namespace Muziko {
             base.dispose ();
         }
 
-        public bool is_open () { return visible; }
-        public bool is_queue_visible () { return visible && (layout_cols == 3 || active_pane == "queue"); }
+        public bool is_open () { return sheet_open; }
+        public bool is_queue_visible () { return sheet_open && (layout_cols == 3 || active_pane == "queue"); }
         public Gtk.Widget segment_widget () { return seg_box; }
 
         public void set_dock_overflow (bool loop_h, bool speed_h, bool sleep_h, bool vol_slider_h) {
@@ -186,9 +197,8 @@ namespace Muziko {
             repack_embedded_deck ();
         }
 
-        public void set_embedded (bool on, int bottom_pad = 108) {
+        public void set_embedded (bool on) {
             is_embedded = on;
-            embedded_bottom = on ? bottom_pad : 0;
             if (on) { add_css_class ("mz-embedded"); sheet.add_css_class ("mz-sheet-embedded"); }
             else { remove_css_class ("mz-embedded"); sheet.remove_css_class ("mz-sheet-embedded"); }
             top_bar.visible = !on;
@@ -197,11 +207,13 @@ namespace Muziko {
                 if (p is Gtk.Box) ((Gtk.Box) p).remove (seg_box);
                 top_bar.center_widget = seg_box;
             }
-            sheet.margin_bottom = embedded_bottom;
             sync_embedded_controls ();
         }
 
         public void open_sheet (string target_pane = "cover") {
+            if (close_timer_id > 0) { Source.remove (close_timer_id); close_timer_id = 0; }
+            sheet_open = true;
+            can_target = true;
             visible = true;
             toast_host.set_active (true);
             sync_track ();
@@ -211,9 +223,21 @@ namespace Muziko {
             sync_sleep ();
             switch_pane (target_pane, true);
             open_state_changed (true);
+            Idle.add (() => { if (sheet_open) add_css_class ("open"); return Source.REMOVE; });
         }
 
-        public void close_sheet () { toast_host.set_active (false); visible = false; open_state_changed (false); }
+        public void close_sheet () {
+            if (!sheet_open) return;
+            sheet_open = false;
+            can_target = false;
+            toast_host.set_active (false);
+            remove_css_class ("open");
+            open_state_changed (false);
+            var s = Gtk.Settings.get_default ();
+            if (s != null && !s.gtk_enable_animations) { visible = false; return; }
+            if (close_timer_id > 0) Source.remove (close_timer_id);
+            close_timer_id = Timeout.add (180, () => { close_timer_id = 0; if (!sheet_open) visible = false; return Source.REMOVE; });
+        }
 
         public void set_layout_width (int w, int h) {
             if (w <= 0) return;
@@ -222,7 +246,7 @@ namespace Muziko {
             layout_cols = next_cols;
             int cw = int.max (300, w);
             int ch = h > 0 ? int.max (360, h) : 620;
-            int eff_ch = is_embedded ? int.max (300, ch - embedded_bottom - 52) : ch;
+            int eff_ch = is_embedded ? int.max (240, ch - (w < 720 ? 228 : 156)) : ch;
             cur_cw = cw;
             cur_ch = eff_ch;
             toast_host.overlay.margin_start = 0;
@@ -276,38 +300,38 @@ namespace Muziko {
         }
 
         private void apply_responsive_np () {
-            if (np_columns == null || np_left == null || lrc_overlay == null || queue_pane == null) return;
+            if (np_columns == null || np_left_scroller == null || lrc_overlay == null || queue_pane == null) return;
             if (layout_cols == 3) {
                 np_columns.homogeneous = true;
                 np_columns.spacing = 24;
                 np_columns.margin_start = 14;
                 np_columns.margin_end = 14;
-                np_left.visible = true;
+                np_left_scroller.visible = true;
                 lrc_overlay.visible = true;
                 queue_pane.visible = true;
                 int col_w = int.max (220, (cur_cw - 28 - 48) / 3);
-                int cov_sz = int.min (260, int.max (120, int.min (col_w - 24, cur_ch - 220)));
+                int cov_sz = int.min (260, int.max (88, int.min (col_w - 24, cur_ch - 220)));
                 big_cover.set_box_size (cov_sz);
             } else if (layout_cols == 2) {
                 np_columns.homogeneous = true;
                 np_columns.spacing = 28;
                 np_columns.margin_start = 14;
                 np_columns.margin_end = 14;
-                np_left.visible = true;
+                np_left_scroller.visible = true;
                 lrc_overlay.visible = (active_pane != "queue");
                 queue_pane.visible = (active_pane == "queue");
                 int col_w = int.max (240, (cur_cw - 28 - 28) / 2);
-                int cov_sz = int.min (260, int.max (120, int.min (col_w - 36, cur_ch - 220)));
+                int cov_sz = int.min (260, int.max (88, int.min (col_w - 36, cur_ch - 220)));
                 big_cover.set_box_size (cov_sz);
             } else {
                 np_columns.homogeneous = false;
                 np_columns.spacing = 0;
                 np_columns.margin_start = 18;
                 np_columns.margin_end = 18;
-                np_left.visible = (active_pane == "cover");
+                np_left_scroller.visible = (active_pane == "cover");
                 lrc_overlay.visible = (active_pane == "lyric");
                 queue_pane.visible = (active_pane == "queue");
-                int cov_sz = int.min (240, int.max (120, int.min (cur_cw - 72, cur_ch - 210)));
+                int cov_sz = int.min (240, int.max (88, int.min (cur_cw - 72, cur_ch - 210)));
                 big_cover.set_box_size (cov_sz);
             }
             set_queue_more_visible (is_queue_visible () && controller.user_store.queue.length > 0);
@@ -647,30 +671,16 @@ namespace Muziko {
             return left;
         }
 
-        private static Gtk.Overlay wrap_scroll_edges (Gtk.ScrolledWindow sc) {
+        private static Gtk.Overlay wrap_scroll_fade (Gtk.ScrolledWindow sc, bool fade_bottom = false) {
             var ov = new Gtk.Overlay () { hexpand = true, vexpand = true, child = sc };
-            var top_line = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { valign = Gtk.Align.START, can_target = false };
-            var bot_line = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { valign = Gtk.Align.END, can_target = false };
-            top_line.add_css_class ("mz-scroll-edge");
-            bot_line.add_css_class ("mz-scroll-edge");
-            ov.add_overlay (top_line);
-            ov.add_overlay (bot_line);
-
-            var adj = sc.vadjustment;
-            uint8 last_mask = 0;
-            var sync = () => {
-                bool overflow = adj.upper - adj.page_size > 2.0;
-                uint8 mask = (overflow && adj.value > 2.0 ? (uint8) 1 : (uint8) 0)
-                           | (overflow && adj.value + adj.page_size < adj.upper - 2.0 ? (uint8) 2 : (uint8) 0);
-                if (mask == last_mask) return;
-                last_mask = mask;
-                if ((mask & 1) != 0) top_line.add_css_class ("visible"); else top_line.remove_css_class ("visible");
-                if ((mask & 2) != 0) bot_line.add_css_class ("visible"); else bot_line.remove_css_class ("visible");
-            };
-            adj.value_changed.connect (() => sync ());
-            adj.notify["upper"].connect (() => sync ());
-            adj.notify["page-size"].connect (() => sync ());
-            Idle.add (() => { sync (); return Source.REMOVE; });
+            var top_fade = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { valign = Gtk.Align.START, can_target = false };
+            top_fade.add_css_class ("mz-scroll-fade-t");
+            ov.add_overlay (top_fade);
+            if (fade_bottom) {
+                var bot_fade = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { valign = Gtk.Align.END, can_target = false };
+                bot_fade.add_css_class ("mz-scroll-fade-b");
+                ov.add_overlay (bot_fade);
+            }
             return ov;
         }
 
@@ -695,7 +705,7 @@ namespace Muziko {
             });
             lrc_scroller.add_controller (scroll_ctrl);
 
-            lrc_overlay = wrap_scroll_edges (lrc_scroller);
+            lrc_overlay = wrap_scroll_fade (lrc_scroller, true);
             return lrc_overlay;
         }
 
@@ -706,6 +716,7 @@ namespace Muziko {
             queue_pane.vexpand = true;
 
             queue_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
+            queue_box.margin_top = 8;
             queue_box.margin_end = 10;
             queue_scroller = new Gtk.ScrolledWindow ();
             queue_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
@@ -715,7 +726,7 @@ namespace Muziko {
             queue_scroller.vexpand = true;
             queue_scroller.child = queue_box;
 
-            queue_pane.append (wrap_scroll_edges (queue_scroller));
+            queue_pane.append (wrap_scroll_fade (queue_scroller));
             return queue_pane;
         }
 
@@ -786,7 +797,14 @@ namespace Muziko {
                 return;
             }
             active_pane = norm;
+            np_left_scroller.remove_css_class ("mz-pane-in");
+            lrc_overlay.remove_css_class ("mz-pane-in");
+            queue_pane.remove_css_class ("mz-pane-in");
             apply_responsive_np ();
+            if (!from_open && layout_cols < 3) {
+                Gtk.Widget pane = active_pane == "queue" ? (Gtk.Widget) queue_pane : (active_pane == "lyric" ? (Gtk.Widget) lrc_overlay : (Gtk.Widget) np_left_scroller);
+                pane.add_css_class ("mz-pane-in");
+            }
             sync_segment_bar ();
             if (layout_cols == 3 || active_pane == "queue") {
                 sync_queue ();

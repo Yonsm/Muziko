@@ -15,7 +15,6 @@ namespace Muziko {
         private Gtk.Overlay header_overlay;
         private Gtk.Box header_seg_slot;
         private Gtk.Label lbl_brand_title;
-        private Gtk.Label lbl_slogan;
         private Gtk.Box? update_dot_brand = null; private uint silent_update_timer_id = 0;
         private UpdateInfo? available_update = null; private AboutDialog? active_about_dialog = null;
 
@@ -32,7 +31,6 @@ namespace Muziko {
         private PodcastPage podcast_page;
         private RadioPage radio_page;
         private MinePage mine_page;
-        private GenericArray<Gtk.ScrolledWindow> page_scrollers = new GenericArray<Gtk.ScrolledWindow> ();
 
         private string active_tab = "";
         private int logged_vip_count = 0;
@@ -81,7 +79,8 @@ namespace Muziko {
             main_vbox.append (header_overlay);
 
             page_stack = new Gtk.Stack ();
-            page_stack.transition_type = Gtk.StackTransitionType.NONE;
+            page_stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
+            page_stack.transition_duration = 140;
             page_stack.vexpand = true;
             page_stack.hexpand = true;
 
@@ -152,9 +151,9 @@ namespace Muziko {
                 open_now_playing_dialog (target);
             });
             dock.play_current_requested.connect (trigger_play_or_fallback);
-            page_overlay.add_overlay (dock);
 
             main_vbox.append (page_overlay);
+            main_vbox.append (dock);
 
             overlay.child = main_vbox;
             overlay.add_overlay (boot_progress);
@@ -241,10 +240,6 @@ namespace Muziko {
             lbl_brand_title = new Gtk.Label (tr ("众乐乐", "Muziko"));
             lbl_brand_title.add_css_class ("mz-brand-title");
 
-            lbl_slogan = new Gtk.Label (tr ("独乐乐 · 不如众乐乐", "One World · One Rhythm"));
-            lbl_slogan.add_css_class ("mz-brand-sub");
-            lbl_slogan.ellipsize = Pango.EllipsizeMode.END;
-
             update_dot_brand = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.END, valign = Gtk.Align.START, can_target = false, visible = false };
             update_dot_brand.add_css_class ("mz-update-dot");
             var mark_ov = new Gtk.Overlay () { valign = Gtk.Align.CENTER, child = mark_wrap };
@@ -254,8 +249,6 @@ namespace Muziko {
             brand_btn.child = brand_box;
             brand_btn.clicked.connect (open_about_dialog);
             header.append (brand_btn);
-
-            header.append (lbl_slogan);
 
             var spacer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
             spacer.hexpand = true;
@@ -278,7 +271,7 @@ namespace Muziko {
 
         private Gtk.ScrolledWindow wrap_scroll (Gtk.Widget page) {
             page.margin_top = 6;
-            page.margin_bottom = 12;
+            page.margin_bottom = 8;
             page.margin_start = 16;
             page.margin_end = 16;
             var sw = new Gtk.ScrolledWindow ();
@@ -286,7 +279,6 @@ namespace Muziko {
             sw.vexpand = true;
             sw.hexpand = true;
             sw.child = page;
-            page_scrollers.add (sw);
             sw.vadjustment.value_changed.connect (() => {
                 var adj = sw.vadjustment;
                 if (adj.upper <= adj.page_size + 40.0 || adj.value + adj.page_size < adj.upper - 360.0) return;
@@ -515,18 +507,12 @@ namespace Muziko {
             now_playing_sheet.set_dock_overflow (dock.loop_hidden, dock.speed_hidden, dock.sleep_hidden, dock.vol_slider_hidden);
 
             int hpad = w <= 430 ? 12 : 16;
-            int bpad = w < 720 ? 184 : 112;
             header_overlay.margin_start = hpad;
             header_overlay.margin_end = hpad;
             Gtk.Widget[] pages = { discover_page, library_page, podcast_page, radio_page, mine_page };
             foreach (var p in pages) {
                 p.margin_start = hpad;
                 p.margin_end = hpad;
-                p.margin_bottom = bpad;
-            }
-            for (int i = 0; i < page_scrollers.length; i++) {
-                var vsb = page_scrollers[i].get_vscrollbar ();
-                if (vsb != null) vsb.margin_bottom = bpad;
             }
 
             int cols = w >= 1200 ? 3 : (w >= 720 ? 2 : 1);
@@ -542,7 +528,6 @@ namespace Muziko {
         private void sync_np_embed () {
             bool open = now_playing_sheet.is_open ();
             lbl_brand_title.visible = !open || last_layout_width >= 580;
-            lbl_slogan.visible = !open && last_layout_width >= 800;
             dock.set_overlay_mode (open, now_playing_sheet.active_pane, now_playing_sheet.layout_cols);
             dl_bar.margin_top = open ? 54 : 10;
             var seg = now_playing_sheet.segment_widget ();
@@ -554,13 +539,13 @@ namespace Muziko {
                     header_seg_slot.append (seg);
                 }
                 header_seg_slot.visible = true;
-                now_playing_sheet.set_embedded (true, last_layout_width < 720 ? 184 : 108);
+                now_playing_sheet.set_embedded (true);
                 int w = get_width (); if (w <= 0) w = default_width;
                 int h = get_height (); if (h <= 0) h = default_height;
                 now_playing_sheet.set_layout_width (w, h);
             } else {
                 header_seg_slot.visible = false;
-                now_playing_sheet.set_embedded (false, 0);
+                now_playing_sheet.set_embedded (false);
             }
         }
 
