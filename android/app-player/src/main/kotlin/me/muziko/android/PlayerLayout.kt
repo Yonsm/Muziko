@@ -477,7 +477,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
     emptyHintBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(dp(20), dp(44), dp(20), dp(44))
+        setPadding(dp(20), dp(24), dp(20), dp(24))
         visibility = View.GONE
         addView(emptyHintIcon, LinearLayout.LayoutParams(dp(34), dp(34)).apply { bottomMargin = dp(10) })
         addView(emptyHintTv)
