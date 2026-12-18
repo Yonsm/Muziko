@@ -166,10 +166,11 @@ internal fun PlayerActivity.syncSweepBar(on: Boolean) {
         if (sweepShownAt > 0L) { sweepBarActive = true; updateScanBarVisibility(); return }
         sweepPending = Runnable { sweepPending = null; sweepShownAt = SystemClock.uptimeMillis(); sweepBarActive = true; updateScanBarVisibility() }.also { main.postDelayed(it, 2000L) }
     } else if (sweepShownAt == 0L) {
-        sweepBarActive = false; updateScanBarVisibility()
+        sweepBarActive = false; updateScanBarVisibility(); finishPullRefresh?.invoke()
     } else {
         val wait = (1000L - (SystemClock.uptimeMillis() - sweepShownAt)).coerceAtLeast(0L)
         sweepShownAt = 0L
+        finishPullRefresh?.invoke()
         if (wait <= 0L) { sweepBarActive = false; updateScanBarVisibility() }
         else sweepPending = Runnable { sweepPending = null; sweepBarActive = false; updateScanBarVisibility() }.also { main.postDelayed(it, wait) }
     }

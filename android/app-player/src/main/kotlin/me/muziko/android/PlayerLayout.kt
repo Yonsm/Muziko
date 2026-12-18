@@ -28,12 +28,42 @@ internal fun PlayerActivity.activeListCols(): Int = listCols
 internal fun PlayerActivity.currentListAdapter(): android.widget.ListAdapter? =
     (trackListView.adapter as? android.widget.HeaderViewListAdapter)?.wrappedAdapter ?: trackListView.adapter
 
+internal data class CellFocusInfo(val cell: View, val cellIdx: Int, val rowPos: Int, val colIdx: Int, val subIdx: Int)
+
+internal fun trackCellSubView(cell: View, subIdx: Int): View? {
+    val h = cell.tag as? TrackRowHolder ?: return cell.takeIf { it.isShown && it.isFocusable }
+    val target: View = when (subIdx) { 0 -> h.coverBtn; 2 -> h.qIv; else -> h.mainArea }
+    return target.takeIf { it.isShown && it.isFocusable } ?: h.mainArea.takeIf { it.isShown && it.isFocusable }
+}
+
+internal fun PlayerActivity.findCellFocusInfo(view: View?): CellFocusInfo? {
+    var p: View? = view
+    while (p != null && p !== trackListView) {
+        val idx = p.getTag(R_GRID_IDX_TAG) as? Int
+        if (idx != null) {
+            val cols = activeListCols().coerceAtLeast(1)
+            val rowPos = (p.getTag(R_GRID_ROW_TAG) as? Int) ?: (idx / cols)
+            val colIdx = (p.getTag(R_GRID_COL_TAG) as? Int) ?: (idx % cols)
+            val h = p.tag as? TrackRowHolder
+            val subIdx = when {
+                h == null -> 1
+                view === h.coverBtn -> 0
+                view === h.qIv -> 2
+                else -> 1
+            }
+            return CellFocusInfo(p, idx, rowPos, colIdx, subIdx)
+        }
+        p = p.parent as? View
+    }
+    return null
+}
+
 private fun PlayerActivity.attachCellInteraction(cell: LinearLayout) {
-    cell.isFocusable = true
-    cell.setOnClickListener { v -> (v.getTag(R_GRID_IDX_TAG) as? Int)?.let(::onDataItemClick) }
-    cell.setOnLongClickListener { v ->
-        val idx = v.getTag(R_GRID_IDX_TAG) as? Int ?: return@setOnLongClickListener false
-        showTrackContextMenu(v, idx)
+    val mainArea = (cell.tag as? TrackRowHolder)?.mainArea ?: cell
+    mainArea.setOnClickListener { (cell.getTag(R_GRID_IDX_TAG) as? Int)?.let(::onDataItemClick) }
+    mainArea.setOnLongClickListener {
+        val idx = cell.getTag(R_GRID_IDX_TAG) as? Int ?: return@setOnLongClickListener false
+        showTrackContextMenu(cell, idx)
         true
     }
 }
@@ -53,7 +83,7 @@ internal fun PlayerActivity.wrapGridRow(
         cell.setTag(R_GRID_IDX_TAG, idxOffset + rowPos)
         cell.setTag(R_GRID_ROW_TAG, rowOffset + rowPos)
         cell.setTag(R_GRID_COL_TAG, 0)
-        cell.isFocusable = true
+        cell.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         bindCell(cell, rowPos)
         return cell
     }
@@ -73,14 +103,14 @@ internal fun PlayerActivity.wrapGridRow(
             cell.setTag(R_GRID_IDX_TAG, idxOffset + idx)
             cell.setTag(R_GRID_ROW_TAG, rowOffset + rowPos)
             cell.setTag(R_GRID_COL_TAG, c)
-            cell.isFocusable = true
+            cell.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             cell.visibility = View.VISIBLE
             bindCell(cell, idx)
         } else {
             cell.setTag(R_GRID_IDX_TAG, null)
             cell.setTag(R_GRID_ROW_TAG, null)
             cell.setTag(R_GRID_COL_TAG, null)
-            cell.isFocusable = false
+            cell.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             cell.visibility = View.INVISIBLE
         }
     }
@@ -364,11 +394,24 @@ internal fun PlayerActivity.buildMainLayout(): View {
         visibility = View.GONE
         addView(loadMoreFooterBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), Gravity.CENTER))
     }
-    val pullIndicatorTv = TextView(this).apply {
-        textSize = 12f
-        typeface = MUZIKO_MEDIUM_TYPEFACE
-        gravity = Gravity.CENTER
-        visibility = View.GONE
+    val pullSpinner = object : View(this) {
+        var progress = 0f
+        var accent = false
+        private val arcPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat().coerceAtLeast(2f)
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        private val arcRect = android.graphics.RectF()
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val pad = arcPaint.strokeWidth
+            arcRect.set(pad, pad, width - pad, height - pad)
+            arcPaint.color = if (accent) currentTheme.accent else currentTheme.text3
+            canvas.drawArc(arcRect, -90f, 300f * progress.coerceIn(0f, 1f), false, arcPaint)
+        }
+    }.apply { visibility = View.GONE }
+    val pullIndicatorBox = FrameLayout(this).apply {
+        addView(pullSpinner, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
     }
     trackListView = object : ListView(this) {
         private var pullStartX = 0f
@@ -376,10 +419,15 @@ internal fun PlayerActivity.buildMainLayout(): View {
         private var pullReady = false
         private var pullDragging = false
         private var pullRejected = false
+        private var pullRefreshing = false
+        private var pullRefreshAt = 0L
         private var pullReboundAnim: android.animation.ObjectAnimator? = null
+        private var pullSpinAnim: android.animation.ObjectAnimator? = null
+        private var pullEndTask: Runnable? = null
         private val pullStartSlop = (android.view.ViewConfiguration.get(this@buildMainLayout).scaledTouchSlop * 0.6f).coerceAtLeast(dp(4).toFloat())
-        private val pullThreshold = dp(64).toFloat()
-        private val pullIndicatorH = dp(44).toFloat()
+        private val pullThreshold = dp(52).toFloat()
+        private val pullHoldH = dp(44).toFloat()
+        private val pullEaseOut = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
         private val cardFill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val cardStroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
         private val cardRect = android.graphics.RectF()
@@ -402,106 +450,178 @@ internal fun PlayerActivity.buildMainLayout(): View {
 
         private fun isAtTop(): Boolean = firstVisiblePosition == 0 && (childCount == 0 || getChildAt(0).top >= paddingTop - 2)
 
+        private fun rubberBand(d: Float): Float {
+            if (d <= 0f) return 0f
+            val dim = height.coerceAtLeast(dp(360)).toFloat()
+            val x = d * 0.55f
+            return (x * dim) / (x + dim)
+        }
+
         private fun syncPullIndicator(shift: Float) {
-            val ratio = (shift / pullIndicatorH).coerceIn(0f, 1f)
-            pullIndicatorTv.alpha = ratio
-            pullIndicatorTv.translationY = ((shift - pullIndicatorH) * 0.5f).coerceAtLeast(0f)
-            val vis = if (ratio > 0.02f) View.VISIBLE else View.GONE
-            if (pullIndicatorTv.visibility != vis) pullIndicatorTv.visibility = vis
+            val ratio = (shift / pullThreshold).coerceIn(0f, 1f)
+            val vis = if (pullRefreshing || shift > 1f) View.VISIBLE else View.GONE
+            if (pullSpinner.visibility != vis) pullSpinner.visibility = vis
+            pullIndicatorBox.translationY = ((shift - pullHoldH) * 0.5f).coerceAtLeast(0f)
+            if (vis == View.VISIBLE) {
+                pullSpinner.alpha = if (pullRefreshing) 1f else (shift / (pullHoldH * 0.7f)).coerceIn(0f, 1f)
+                pullSpinner.progress = if (pullRefreshing) 0.9f else ratio
+                pullSpinner.accent = pullRefreshing || pullReady
+                if (!pullRefreshing) pullSpinner.rotation = shift * 2.2f
+                pullSpinner.invalidate()
+            }
+        }
+
+        private fun animatePullTo(target: Float, onDone: (() -> Unit)? = null) {
+            pullReboundAnim?.cancel()
+            val dist = kotlin.math.abs(translationY - target)
+            if (dist < 0.5f) {
+                if (translationY != target) translationY = target
+                syncPullIndicator(target)
+                onDone?.invoke()
+                return
+            }
+            pullReboundAnim = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, target).apply {
+                duration = (240L + (dist / dp(5)).toLong()).coerceAtMost(360L)
+                interpolator = pullEaseOut
+                addUpdateListener { syncPullIndicator(translationY) }
+                if (onDone != null) addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) { onDone() }
+                })
+                start()
+            }
         }
 
         private fun updatePullOffset(dy: Float) {
-            val shift = (dy - pullStartSlop).coerceAtLeast(0f)
+            val shift = rubberBand(dy)
             translationY = shift
             val nowReady = shift >= pullThreshold
-            val wasVisible = pullIndicatorTv.visibility == View.VISIBLE
-            syncPullIndicator(shift)
-            val isVisible = pullIndicatorTv.visibility == View.VISIBLE
             if (nowReady && !pullReady) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-            val stateChanged = nowReady != pullReady || wasVisible != isVisible
             pullReady = nowReady
-            if (stateChanged && isVisible) {
-                pullIndicatorTv.text = if (nowReady) tr("↑ 松开刷新", "↑ Release to refresh") else tr("↓ 下拉刷新", "↓ Pull to refresh")
-                pullIndicatorTv.setTextColor(if (nowReady) currentTheme.accent else currentTheme.text3)
+            syncPullIndicator(shift)
+        }
+
+        private fun endRefreshingNow() {
+            if (!pullRefreshing) return
+            pullEndTask?.let(main::removeCallbacks); pullEndTask = null
+            val wait = (420L - (android.os.SystemClock.uptimeMillis() - pullRefreshAt)).coerceAtLeast(0L)
+            if (wait > 0L) {
+                pullEndTask = Runnable { endRefreshingNow() }.also { main.postDelayed(it, wait) }
+                return
             }
+            pullRefreshing = false
+            pullSpinAnim?.cancel(); pullSpinAnim = null
+            animatePullTo(0f)
+        }
+
+        init {
+            finishPullRefresh = { endRefreshingNow() }
+        }
+
+        private fun startRefreshing() {
+            pullStartY = -1f; pullReady = false; pullDragging = false
+            pullRefreshing = true
+            pullRefreshAt = android.os.SystemClock.uptimeMillis()
+            pullEndTask?.let(main::removeCallbacks); pullEndTask = null
+            pullSpinAnim?.cancel()
+            pullSpinAnim = android.animation.ObjectAnimator.ofFloat(pullSpinner, View.ROTATION, pullSpinner.rotation, pullSpinner.rotation + 360f).apply {
+                duration = 800L; repeatCount = android.animation.ValueAnimator.INFINITE
+                interpolator = android.view.animation.LinearInterpolator()
+                start()
+            }
+            animatePullTo(pullHoldH)
+            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            refreshCurrentTab()
+            val timeout = if (sweepPending != null || sweepBarActive) 3500L else 480L
+            pullEndTask = Runnable { endRefreshingNow() }.also { main.postDelayed(it, timeout) }
         }
 
         private fun resetPull(rebound: Boolean, reject: Boolean = false) {
             pullStartY = -1f; pullReady = false; pullDragging = false; pullRejected = reject
-            pullReboundAnim?.cancel()
+            if (pullRefreshing) return
             if (!rebound || translationY == 0f) {
+                pullReboundAnim?.cancel()
                 if (translationY != 0f) translationY = 0f
                 syncPullIndicator(0f)
             } else {
-                pullReboundAnim = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, 0f).apply {
-                    duration = (180L + (translationY / dp(6)).toLong()).coerceAtMost(300L)
-                    interpolator = android.view.animation.DecelerateInterpolator()
-                    addUpdateListener { syncPullIndicator(translationY) }
-                    start()
-                }
+                animatePullTo(0f)
             }
         }
 
         override fun layoutChildren() {
             val f = findFocus()
             val headerFocus = f?.takeIf { isDescendantOf(it, listHeaderBox) }
-            val cellRow = if (headerFocus == null && f?.getTag(R_GRID_IDX_TAG) != null) f.getTag(R_GRID_ROW_TAG) as? Int else null
-            val cellCol = if (cellRow != null) f?.getTag(R_GRID_COL_TAG) as? Int ?: 0 else 0
+            val cellInfo = if (headerFocus == null) findCellFocusInfo(f) else null
             super.layoutChildren()
             if (headerFocus != null && headerFocus.isAttachedToWindow && headerFocus.isShown &&
                 headerFocus.isFocusable && !headerFocus.hasFocus() && (listHeaderBox.hasFocus() || isFocused)
             ) {
                 headerFocus.requestFocus()
-            } else if (cellRow != null) {
+            } else if (cellInfo != null) {
                 val now = findFocus()
                 if (now == null || now === this || isDescendantOf(now, listHeaderBox)) {
-                    findVisibleCellView(cellRow, cellCol)?.requestFocus()
+                    findVisibleCellView(cellInfo.rowPos, cellInfo.colIdx, subIdx = cellInfo.subIdx)?.requestFocus()
                 }
             }
         }
 
         override fun onDetachedFromWindow() {
             pullReboundAnim?.cancel()
+            pullSpinAnim?.cancel()
+            pullEndTask?.let(main::removeCallbacks); pullEndTask = null
             super.onDetachedFromWindow()
         }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    val top = isAtTop()
-                    resetPull(rebound = false, reject = !top)
+                    if (!pullRefreshing) resetPull(rebound = false, reject = false)
                     pullStartX = ev.rawX
-                    pullStartY = if (top) ev.rawY else -1f
+                    pullStartY = if (!pullRefreshing && isAtTop()) ev.rawY else -1f
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (pullDragging) { resetPull(rebound = true, reject = true); return true }
                     pullRejected = true; pullStartY = -1f
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (pullDragging) { updatePullOffset(ev.rawY - pullStartY); return true }
-                    if (!pullRejected && pullStartY >= 0f) {
+                    if (pullRefreshing) return super.dispatchTouchEvent(ev)
+                    if (pullDragging) {
                         val dy = ev.rawY - pullStartY
-                        val dx = kotlin.math.abs(ev.rawX - pullStartX)
-                        if ((dx > pullStartSlop && dx >= dy) || dy < -pullStartSlop) {
-                            pullRejected = true
-                        } else if (dy > pullStartSlop && dy > dx * 1.2f && isAtTop()) {
-                            pullDragging = true
-                            val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
-                            super.dispatchTouchEvent(cancelEv)
-                            cancelEv.recycle()
-                            updatePullOffset(dy)
-                            return true
+                        if (dy <= 0f) {
+                            resetPull(rebound = false)
+                            val downEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_DOWN }
+                            super.dispatchTouchEvent(downEv)
+                            downEv.recycle()
+                            return super.dispatchTouchEvent(ev)
+                        }
+                        updatePullOffset(dy)
+                        return true
+                    }
+                    if (!pullRejected) {
+                        if (pullStartY < 0f) {
+                            if (isAtTop()) { pullStartX = ev.rawX; pullStartY = ev.rawY }
+                        } else {
+                            val dy = ev.rawY - pullStartY
+                            val dx = kotlin.math.abs(ev.rawX - pullStartX)
+                            if (dx > pullStartSlop && dx >= dy) {
+                                pullRejected = true
+                            } else if (dy < -pullStartSlop) {
+                                pullStartY = -1f
+                            } else if (dy > pullStartSlop && dy > dx * 1.2f && isAtTop()) {
+                                pullDragging = true
+                                pullStartY = ev.rawY
+                                val cancelEv = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                                super.dispatchTouchEvent(cancelEv)
+                                cancelEv.recycle()
+                                updatePullOffset(0f)
+                                return true
+                            }
                         }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val consumed = pullDragging
                     val fire = consumed && ev.actionMasked == MotionEvent.ACTION_UP && pullReady
-                    resetPull(rebound = consumed)
-                    if (fire) {
-                        performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                        refreshCurrentTab()
-                    }
+                    if (fire) startRefreshing() else resetPull(rebound = consumed)
                     if (consumed) return true
                 }
             }
@@ -566,7 +686,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
         addView(emptyHintTv)
         addView(emptyActionBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
     }
-    listCardWrap.addView(pullIndicatorTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
+    listCardWrap.addView(pullIndicatorBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP))
     listCardWrap.addView(trackListView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     listSkeletonBox = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -781,14 +901,15 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
         gravity = Gravity.CENTER_VERTICAL
         isFocusable = true
         contentDescription = tr("打开正在播放", "Open Now Playing")
-        setPadding(dp(4), dp(4), dp(8), dp(4))
+        setPadding(dp(4), dp(4), dp(10), dp(4))
         setOnClickListener { openCurrentNowPlaying() }
     }
     miniCover = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         clipToOutline = true
+        isDuplicateParentStateEnabled = true
     }
-    miniInfoBox.addView(miniCover, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(10) })
+    miniInfoBox.addView(miniCover, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(9) })
 
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     miniTitle = TextView(this).apply {
@@ -804,10 +925,14 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
-    col.addView(miniTitle)
-    col.addView(miniSub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-    miniInfoBox.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    bar.addView(miniInfoBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    col.addView(miniTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    col.addView(miniSub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+    miniInfoBox.addView(col, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    val infoSlot = FrameLayout(this).apply {
+        setOnClickListener { openCurrentNowPlaying() }
+        addView(miniInfoBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
+    }
+    bar.addView(infoSlot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
     fun dockIcon(cd: String? = null, opt: Boolean = false, onClick: (ImageView) -> Unit) = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER; isFocusable = true
@@ -1025,12 +1150,12 @@ internal fun PlayerActivity.syncDockLayout() {
         plp.width = miniPlayPx; plp.height = miniPlayPx; miniPlayBtn.layoutParams = plp
         miniPlayBtn.background = focusableBg(th.accent, miniPlayPx / 2, th.text)
     }
-    val coverPx = dp(if (unified) 34 else 36)
+    val coverPx = dp(if (unified) 32 else 34)
     val clp = miniCover.layoutParams
     if (clp.width != coverPx) { clp.width = coverPx; clp.height = coverPx; miniCover.layoutParams = clp }
     val tabBarH = dp(68)
     miniTopRow.setPadding(dp(if (unified) 6 else 14), dp(if (unified) 0 else 4), dp(if (unified) 6 else 14), dp(1))
-    miniBar.getChildAt(1)?.setPadding(dp(if (unified) 4 else 12), dp(2), dp(if (unified) 2 else 10), dp(if (unified) 0 else 4))
+    miniBar.getChildAt(1)?.setPadding(dp(if (unified) 2 else 10), dp(2), dp(if (unified) 2 else 10), dp(if (unified) 0 else 4))
     dockMainRow.clipToOutline = unified
     miniBar.clipToOutline = !unified
     val tabGapPx = dp(4)
@@ -1296,12 +1421,19 @@ internal fun PlayerActivity.updateMiniPlayer() {
     val lyricActive = activePanel == 2 || activePanel == 3
     val queueActive = activePanel == 1 || activePanel == 3
     fun syncMiniPanelState(lyricEnabled: Boolean) {
-        val strokeW = ((if (isNpOpen) 1.5f else 1f) * resources.displayMetrics.density).toInt().coerceAtLeast(1)
-        miniCover.foreground = GradientDrawable().apply {
-            setColor(Color.TRANSPARENT)
-            cornerRadius = dp(8).toFloat()
-            setStroke(strokeW, if (isNpOpen) th.accent else th.line)
+        val d = resources.displayMetrics.density
+        val subtleBorder = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT); cornerRadius = dp(8).toFloat(); setStroke(d.toInt().coerceAtLeast(1), th.line)
         }
+        miniCover.foreground = if (isNpOpen) {
+            android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), subtleBorder)
+                addState(intArrayOf(), GradientDrawable().apply {
+                    setColor(Color.TRANSPARENT); cornerRadius = dp(8).toFloat()
+                    setStroke((1.5f * d).toInt().coerceAtLeast(1), th.accent)
+                })
+            }
+        } else subtleBorder
         val lActive = lyricEnabled && lyricActive
         miniLyricBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.LYRICS, if (lActive) th.accent else th.text2, dp(18)))
         miniLyricBtn.background = focusableBg(if (lActive) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
@@ -1426,16 +1558,19 @@ private class CoverBoxView(ctx: Context, private val paint: android.graphics.Pai
 
 private class TrackRowHolder(
     val coverBox: CoverBoxView,
+    val coverBtn: FrameLayout,
     val cover: ImageView,
     val stateIv: ImageView,
     val spinScrim: FrameLayout,
+    val mainArea: LinearLayout,
     val titleTv: TextView,
     val subTv: TextView,
     val vipTv: TextView,
     val tagTv: TextView,
     val qIv: ImageView
 ) {
-    var rowBgKey: Long = 0L
+    var rowBgKey: Int = Int.MIN_VALUE
+    var focusAccentKey: Int = Int.MIN_VALUE
     var coverBgKey: Int = 0
     var vipBgKey: Int = 0
     var tagBgKey: Int = 0
@@ -1446,18 +1581,23 @@ internal fun PlayerActivity.createTrackRowView(): LinearLayout {
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        setPadding(dp(10), dp(3), dp(8), dp(3))
+        isFocusable = false
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        setPadding(dp(8), dp(3), dp(6), dp(3))
     }
     val coverBox = CoverBoxView(this, collStackPaint)
+    val coverBtn = FrameLayout(this).apply {
+        isFocusable = true; isClickable = true; clipToOutline = true
+        contentDescription = tr("播放", "Play")
+    }
     val cover = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true }
-    coverBox.addView(cover, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
+    coverBtn.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     val stateIv = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER
         background = roundRect(0x6B000000, dp(10))
         visibility = View.GONE
     }
-    coverBox.addView(stateIv, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
+    coverBtn.addView(stateIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     val spinScrim = FrameLayout(this).apply {
         background = roundRect(0x70000000, dp(10))
         visibility = View.GONE
@@ -1465,21 +1605,27 @@ internal fun PlayerActivity.createTrackRowView(): LinearLayout {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
         }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
     }
-    coverBox.addView(spinScrim, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
-    row.addView(coverBox, LinearLayout.LayoutParams(dp(44), dp(58)).apply { rightMargin = dp(11) })
+    coverBtn.addView(spinScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    coverBox.addView(coverBtn, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL))
+    row.addView(coverBox, LinearLayout.LayoutParams(dp(44), dp(58)).apply { rightMargin = dp(6) })
 
     val titleTv = TextView(this).apply { textSize = 14.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     val subTv = TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(titleTv); addView(subTv) }
-    row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
     val vipTv = TextView(this).apply { textSize = 10f; setTypeface(null, Typeface.BOLD); setPadding(dp(6), dp(2), dp(6), dp(2)); visibility = View.GONE }
-    row.addView(vipTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
     val tagTv = TextView(this).apply { textSize = 10.5f; setTypeface(null, Typeface.BOLD); setPadding(dp(7), dp(2), dp(7), dp(2)); visibility = View.GONE }
-    row.addView(tagTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
-    val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER; alpha = 0.75f; contentDescription = tr("更多操作", "More") }
+    val mainArea = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isFocusable = true
+        setPadding(dp(5), dp(5), dp(4), dp(5))
+        addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(vipTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
+        addView(tagTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4); rightMargin = dp(2) })
+    }
+    row.addView(mainArea, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(2) })
+
+    val qIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER; isFocusable = true; alpha = 0.75f; contentDescription = tr("更多操作", "More") }
     row.addView(qIv, LinearLayout.LayoutParams(dp(36), dp(36)))
-    row.tag = TrackRowHolder(coverBox, cover, stateIv, spinScrim, titleTv, subTv, vipTv, tagTv, qIv)
+    row.tag = TrackRowHolder(coverBox, coverBtn, cover, stateIv, spinScrim, mainArea, titleTv, subTv, vipTv, tagTv, qIv)
     return row
 }
 
@@ -1496,8 +1642,12 @@ internal fun PlayerActivity.bindTrackRow(row: LinearLayout, item: TrackItem, pos
         else -> eng?.currentTrack?.key == item.key
     }
     val rowBg = if (active) th.accentSoft else th.card
-    val rowBgKey = (rowBg.toLong() shl 32) or (th.accent.toLong() and 0xFFFFFFFFL)
-    if (h.rowBgKey != rowBgKey) { h.rowBgKey = rowBgKey; row.background = focusableBg(rowBg, dp(14), th.accent) }
+    if (h.rowBgKey != rowBg) { h.rowBgKey = rowBg; row.background = roundRect(rowBg, dp(14)) }
+    if (h.focusAccentKey != th.accent) {
+        h.focusAccentKey = th.accent
+        h.coverBtn.foreground = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
+        h.mainArea.background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
+    }
     if (h.coverBgKey != th.cardHover) {
         h.coverBgKey = th.cardHover
         h.cover.background = roundRect(th.cardHover, dp(10))
@@ -1520,12 +1670,14 @@ internal fun PlayerActivity.bindTrackRow(row: LinearLayout, item: TrackItem, pos
         h.stateIv.visibility = View.VISIBLE
         h.stateIv.setImageDrawable(MuzikoIcons.drawable(if (eng?.isPlaying == true || eng?.isBuffering == true) MuzikoIcons.Kind.PAUSE else MuzikoIcons.Kind.PLAY, 0xFFFFFFFF.toInt(), dp(16)))
     } else h.stateIv.visibility = View.GONE
-    h.coverBox.setOnClickListener(when {
-        isFeed -> View.OnClickListener { enterPodcastChannel(feed!!, openQueue = false) }
-        isPl -> View.OnClickListener { enterPlaylist(item, openQueue = false) }
-        else -> null
-    })
-    h.coverBox.isClickable = isColl
+    h.coverBtn.setOnClickListener {
+        when {
+            isFeed -> enterPodcastChannel(feed!!, openQueue = false)
+            isPl -> enterPlaylist(item, openQueue = false)
+            active && eng != null -> eng.togglePlayPause()
+            else -> onDataItemClick(position)
+        }
+    }
     h.titleTv.text = item.title
     h.titleTv.setTextColor(if (active) th.accent else th.text)
     h.titleTv.typeface = if (active) MUZIKO_MEDIUM_TYPEFACE else Typeface.DEFAULT
@@ -1534,7 +1686,7 @@ internal fun PlayerActivity.bindTrackRow(row: LinearLayout, item: TrackItem, pos
     if (h.qColorKey != qKey) {
         h.qColorKey = qKey
         h.qIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MORE, th.text3, dp(16)))
-        h.qIv.background = focusableBg(Color.TRANSPARENT, dp(15), th.accent)
+        h.qIv.background = focusableBg(Color.TRANSPARENT, dp(18), th.accent)
     }
     if (isColl) {
         h.subTv.text = if (isPl && loadingPlaylistKey == item.key) tr("正在加载歌单…", "Loading playlist…")
