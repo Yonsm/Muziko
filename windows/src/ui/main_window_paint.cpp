@@ -131,7 +131,7 @@ bool MainWindow::ensure_paint_resources() {
       {&search_bar_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, true},
       {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 19.0f, true, true, false},
       {&np_sub_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, true, true, false},
-      {&np_tag_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.0f, true, true, false},
+      {&np_tag_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 11.0f, true, true, false},
       {&menu_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
   };
   for (auto& sp : specs) {

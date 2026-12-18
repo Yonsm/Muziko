@@ -260,7 +260,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     dc->FillRoundedRectangle(D2D1::RoundedRect(sh_near, 22.0f, 22.0f), brush);
 
     D2D1_COLOR_F glass_bg = theme.surface;
-    glass_bg.a = theme.is_dark ? 0.84f : 0.86f;
+    glass_bg.a = 0.97f;
     brush->SetColor(glass_bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(card_rc, 22.0f, 22.0f), brush);
 
