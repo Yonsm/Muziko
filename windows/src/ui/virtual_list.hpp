@@ -58,6 +58,7 @@ class VirtualList {
   bool step_inertia();  // 返回 true 表示仍在惯性滑动中
   void scroll_to_index(int idx);
   void scroll_to_index_centered(int idx);
+  bool is_index_visible(int idx) const;
   float scroll_y() const { return scroll_y_; }
   void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; smooth_top_ = false; }
   void smooth_scroll_to_top();
