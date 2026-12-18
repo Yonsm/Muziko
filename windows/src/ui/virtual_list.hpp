@@ -42,6 +42,9 @@ class VirtualList {
 
   void set_bounds(D2D1_RECT_F bounds);
   D2D1_RECT_F bounds() const { return bounds_; }
+  void set_scrollbar_right(float x) { sb_right_x_ = x; }
+  void set_top_inset(float inset);
+  float top_inset() const { return top_inset_; }
   void set_bottom_inset(float inset);
   void set_queue_mode(bool queue_mode);
   bool queue_mode() const { return queue_mode_; }
@@ -55,6 +58,7 @@ class VirtualList {
   bool step_inertia();  // 返回 true 表示仍在惯性滑动中
   void scroll_to_index(int idx);
   void scroll_to_index_centered(int idx);
+  bool is_index_visible(int idx) const;
   float scroll_y() const { return scroll_y_; }
   void scroll_to_top() { scroll_y_ = 0.0f; velocity_y_ = 0.0f; smooth_top_ = false; }
   void smooth_scroll_to_top();
@@ -112,6 +116,8 @@ class VirtualList {
   int col_count() const;
   int row_count() const;
   int hit_cell(float x, float y, float& cell_r, float* cell_l_out = nullptr) const;
+  float scrollbar_right() const { return sb_right_x_ > 0.0f ? sb_right_x_ : (bounds_.right - 2.5f); }
+  bool is_scrollbar_visible() const;
   bool scrollbar_metrics(float& sb_top, float& sb_track_h, float& thumb_y, float& thumb_h, float& mscroll) const;
   float max_scroll() const;
   void clamp_scroll();
@@ -122,6 +128,7 @@ class VirtualList {
   bool has_downloadable_ = false;
   std::vector<CachedRowText> text_cache_;
   D2D1_RECT_F bounds_{};
+  float top_inset_ = 0.0f;
   float bottom_inset_ = 0.0f;
   float scroll_y_ = 0.0f;
   float velocity_y_ = 0.0f;
@@ -132,6 +139,8 @@ class VirtualList {
   bool sb_hover_ = false;
   bool sb_dragging_ = false;
   float sb_drag_offset_ = 0.0f;
+  float sb_right_x_ = 0.0f;
+  uint64_t sb_active_ms_ = 0;
   bool queue_mode_ = false;
   int drag_from_idx_ = -1;
   int drag_target_idx_ = -1;

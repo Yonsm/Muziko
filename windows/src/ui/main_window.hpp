@@ -137,6 +137,7 @@ class MainWindow {
   void apply_titlebar_theme();
   void rebuild_queue_list(bool reset_scroll = false);
   void locate_current_in_queue();
+  void toggle_queue_locate_or_top();
   std::optional<PodcastFeed> queue_podcast_feed() const;
   bool queue_has_podcast_filter() const;
   int queue_real_index(int displayed_idx) const;
@@ -254,6 +255,7 @@ class MainWindow {
   Microsoft::WRL::ComPtr<IDWriteTextFormat> btn_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_active_fmt_;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_empty_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> search_hist_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> search_bar_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> np_title_fmt_;

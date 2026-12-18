@@ -229,8 +229,8 @@ bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) 
   }
   return make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 12.0f, true, false, fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 11.5f, true, false, tab_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.5f, false, true, left_fmt_) &&
-         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 11.5f, false, true, sub_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_MEDIUM, 14.5f, false, true, left_fmt_) &&
+         make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 12.0f, false, true, sub_fmt_) &&
          make_text_format(dwrite, DWRITE_FONT_WEIGHT_NORMAL, 11.0f, false, true, time_fmt_);
 }
 
@@ -249,11 +249,15 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   auto* sub_fmt = sub_fmt_.Get();
   auto* time_fmt = time_fmt_.Get();
 
-  // 悬浮玻璃圆角卡片：宽屏单卡合一，窄屏拆分播放卡 + 导航卡（与 macOS ShellDockView 一致）
+  // 悬浮玻璃圆角卡片：宽屏单卡合一，窄屏拆分播放卡 + 导航卡（与 Web/Apple 悬浮玻璃 Dock 一致）
   auto draw_glass_card = [&](D2D1_RECT_F card_rc) {
-    D2D1_RECT_F shadow_rc{card_rc.left, card_rc.top + 4.0f, card_rc.right, card_rc.bottom + 4.0f};
-    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme.is_dark ? 0.28f : 0.10f));
-    dc->FillRoundedRectangle(D2D1::RoundedRect(shadow_rc, 22.0f, 22.0f), brush);
+    D2D1_RECT_F sh_far{card_rc.left - 2.0f, card_rc.top + 6.0f, card_rc.right + 2.0f, card_rc.bottom + 9.0f};
+    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme.is_dark ? 0.30f : 0.09f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(sh_far, 24.0f, 24.0f), brush);
+
+    D2D1_RECT_F sh_near{card_rc.left, card_rc.top + 2.0f, card_rc.right, card_rc.bottom + 4.0f};
+    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme.is_dark ? 0.22f : 0.07f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(sh_near, 22.0f, 22.0f), brush);
 
     D2D1_COLOR_F glass_bg = theme.surface;
     glass_bg.a = 0.97f;
@@ -361,7 +365,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     if (info_right > text_left + 20.0f) {
       float cy = (L.ctrl_top + L.ctrl_bot) * 0.5f;
       std::wstring title = cur ? utf8_to_wide(cur->title) : tr(L"未在播放", L"Not Playing");
-      brush->SetColor(now_active ? theme.accent : theme.text_primary);
+      brush->SetColor(theme.text_primary);
       dc->DrawText(title.c_str(), static_cast<UINT32>(title.size()), left_fmt,
                    D2D1::RectF(text_left, cy - 17.5f, info_right - 4.0f, cy + 0.5f), brush);
 
@@ -409,8 +413,8 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
 
   auto draw_pill = [&](D2D1_RECT_F r, const std::wstring& txt, bool highlight = false, bool hov = false, bool disabled = false) {
     float rad = (r.bottom - r.top) * 0.5f;
-    if (highlight || (hov && !disabled)) {
-      brush->SetColor(highlight ? theme.accent_soft : theme.surface_hover);
+    if (hov && !disabled) {
+      brush->SetColor(theme.surface_hover);
       dc->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), brush);
     }
     D2D1_COLOR_F col = highlight ? theme.accent : (hov && !disabled ? theme.text_primary : theme.text_secondary);
@@ -420,8 +424,8 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   };
   auto draw_btn_icon = [&](D2D1_RECT_F r, IconKind k, bool highlight = false, float sz = 18.0f, bool hov = false, bool disabled = false) {
     float rad = std::min(r.right - r.left, r.bottom - r.top) * 0.5f;
-    if (highlight || (hov && !disabled)) {
-      brush->SetColor(highlight ? theme.accent_soft : theme.surface_hover);
+    if (hov && !disabled) {
+      brush->SetColor(theme.surface_hover);
       dc->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), brush);
     }
     D2D1_COLOR_F col = highlight ? theme.accent : (hov && !disabled ? theme.text_primary : theme.text_secondary);

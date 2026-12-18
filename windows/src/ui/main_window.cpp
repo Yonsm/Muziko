@@ -462,6 +462,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         }
       } else if (wp == kTimerInertia) {
         bool keep = list_.step_inertia();
+        if (overlay_ == OverlayMode::None) sync_search_edit_layout();
         if (chip_scroll_anim_) {
           float diff = chip_scroll_target_x_ - chip_scroll_x_;
           if (std::fabs(diff) < 0.6f) {
@@ -1032,26 +1033,29 @@ void MainWindow::layout() {
   float dock_h = DockBar::height_for_width(w - hpad * 2.0f);
   float dock_bot = h - 12.0f;
   float dock_top = std::max(kTopBarH, dock_bot - dock_h);
+  float dock_clear = (h - dock_top) + 14.0f;
   dock_.set_bounds(D2D1::RectF(hpad, dock_top, w - hpad, dock_bot));
+  list_.set_scrollbar_right(w - 3.0f);
   if (np_queue_visible()) {
     if (!list_.queue_mode()) {
       list_.set_queue_mode(true);
       rebuild_queue_list(false);
     }
+    list_.set_top_inset(16.0f);
     if (w >= 720.0f) {
-      D2D1_RECT_F qrc = np_queue_card_rect(w, dock_top);
+      D2D1_RECT_F qrc = np_queue_card_rect(w, h);
       list_.set_bounds(qrc);
-      list_.set_bottom_inset(8.0f);
     } else {
-      list_.set_bounds(D2D1::RectF(14.0f, kTopBarH + 4.0f, w - 14.0f, dock_top - 10.0f));
-      list_.set_bottom_inset(8.0f);
+      list_.set_bounds(D2D1::RectF(14.0f, kTopBarH, w - 14.0f, h));
     }
+    list_.set_bottom_inset(dock_clear);
   } else {
     if (overlay_ != OverlayMode::None && list_.queue_mode()) {
       list_.set_queue_mode(false);
     }
-    list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, dock_top - 10.0f));
-    list_.set_bottom_inset(8.0f);
+    list_.set_top_inset(show_browse ? (kTopBarH + search_h + chip_bar_h) : 0.0f);
+    list_.set_bounds(D2D1::RectF(18.0f, show_browse ? 0.0f : (kTopBarH + 4.0f), w - 18.0f, h));
+    list_.set_bottom_inset(dock_clear);
   }
   sync_search_edit_layout();
 }

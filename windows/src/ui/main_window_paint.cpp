@@ -93,16 +93,16 @@ std::wstring fmt_count_label(const char* zh, const char* en, size_t n) {
 
 }  // namespace
 
-D2D1_RECT_F MainWindow::np_queue_card_rect(float w, float dock_top) const {
+D2D1_RECT_F MainWindow::np_queue_card_rect(float w, float view_bot) const {
   if (w >= 1000.0f) {
     float col_w = (w - 28.0f - 28.0f) / 3.0f;
-    return {14.0f + col_w * 2.0f + 28.0f, kTopBarH + 8.0f, w - 14.0f, dock_top - 10.0f};
+    return {14.0f + col_w * 2.0f + 28.0f, kTopBarH, w - 14.0f, view_bot};
   }
   if (w >= 720.0f) {
     float left_w = std::clamp((w - 28.0f) * 0.44f, 300.0f, 380.0f);
-    return {14.0f + left_w + 14.0f, kTopBarH + 8.0f, w - 14.0f, dock_top - 10.0f};
+    return {14.0f + left_w + 14.0f, kTopBarH, w - 14.0f, view_bot};
   }
-  return {18.0f, kTopBarH + 6.0f, w - 18.0f, dock_top - 10.0f};
+  return {18.0f, kTopBarH, w - 18.0f, view_bot};
 }
 
 bool MainWindow::ensure_paint_resources() {
@@ -124,13 +124,14 @@ bool MainWindow::ensure_paint_resources() {
   struct FmtSpec { Microsoft::WRL::ComPtr<IDWriteTextFormat>* dst; DWRITE_FONT_WEIGHT w; float sz; bool ctr; bool ell; bool vctr; };
   FmtSpec specs[] = {
       {&btn_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, true, false, false},
-      {&lrc_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 18.0f, true, true, false},
-      {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 20.0f, true, true, false},
+      {&lrc_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 19.0f, true, true, false},
+      {&lrc_active_fmt_, DWRITE_FONT_WEIGHT_SEMI_BOLD, 21.0f, true, true, false},
+      {&lrc_empty_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 16.0f, true, true, false},
       {&search_hist_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
       {&search_bar_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 14.0f, false, true, true},
-      {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 18.5f, true, true, false},
+      {&np_title_fmt_, DWRITE_FONT_WEIGHT_BOLD, 19.0f, true, true, false},
       {&np_sub_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, true, true, false},
-      {&np_tag_fmt_, DWRITE_FONT_WEIGHT_MEDIUM, 11.0f, true, true, false},
+      {&np_tag_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 11.0f, true, true, false},
       {&menu_fmt_, DWRITE_FONT_WEIGHT_NORMAL, 13.0f, false, true, true},
   };
   for (auto& sp : specs) {
@@ -549,6 +550,9 @@ void MainWindow::on_paint() {
   };
 
 
+  const float hdr_sy = (overlay_ == OverlayMode::None) ? list_.scroll_y() : 0.0f;
+  if (hdr_sy > 0.0f) dc->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, -hdr_sy));
+
   // 顶栏始终保留左侧品牌（窄屏播放页隐藏文字）与右侧菜单；播放页居中显示 3/2/1 列分段控件
   {
     const bool show_title = (overlay_ == OverlayMode::None || w >= 580.0f);
@@ -619,6 +623,10 @@ void MainWindow::on_paint() {
     }
     ov_menu_rc_ = D2D1::RectF(w - 54.0f, 9.0f, w - 18.0f, 45.0f);
     draw_top_circle_btn(ov_menu_rc_, IconKind::Menu, 18.0f, ov_top_hover_ == 4);
+    if (hdr_sy > 0.0f) {
+      brand_rc_.top -= hdr_sy; brand_rc_.bottom -= hdr_sy;
+      ov_menu_rc_.top -= hdr_sy; ov_menu_rc_.bottom -= hdr_sy;
+    }
   }
 
   // 音源切换栏 + 页内常驻搜索栏（与 macOS ShellSourceBar + ShellSearchFieldView 对齐）
@@ -646,7 +654,7 @@ void MainWindow::on_paint() {
     float sx = s_rc.left;
     card_rr(dc, brush, s_rc, 12.0f, theme_.card, search_focused_ ? theme_.accent : theme_.border, search_focused_ ? 1.5f : 1.0f);
     std::string cur_q = get_search_edit_text();
-    if (popup_overlaps_search() && search_bar_fmt_) {
+    if ((popup_overlaps_search() || hdr_sy > 0.5f) && search_bar_fmt_) {
       float right_res = cur_q.empty() ? 38.0f : 72.0f;
       std::wstring disp = cur_q.empty() ? std::wstring(search_placeholder_for_tab(active_tab_)) : utf8_to_wide(cur_q);
       D2D1_COLOR_F col = cur_q.empty() ? theme_.text_secondary : theme_.text_primary;
@@ -726,6 +734,7 @@ void MainWindow::on_paint() {
     }
   }
   dc->PopAxisAlignedClip();
+  if (hdr_sy > 0.0f) dc->SetTransform(D2D1::Matrix3x2F::Identity());
 
   // 主体内容：顶栏与 Dock 始终锚定不动，单图层统一承载浮层微抬与平级淡入
   bool ov_pushed = false;
@@ -828,8 +837,8 @@ void MainWindow::on_paint() {
     float ah = rc.bottom - rc.top;
     bool tight_h = (ah < 290.0f);
     float meta_h = tight_h ? 74.0f : 84.0f;
-    float btn_h = tight_h ? 38.0f : 44.0f;
-    float row_step = tight_h ? 43.0f : 50.0f;
+    float btn_h = tight_h ? 40.0f : 48.0f;
+    float row_step = tight_h ? 46.0f : 56.0f;
     float vol_h = tight_h ? 28.0f : 34.0f;
     float deck_h = meta_h + (btn_h + 2.0f) + (row2.empty() ? 0.0f : (row_step + 2.0f)) + (ov.vol_slider_hidden ? vol_h : 0.0f);
 
@@ -893,19 +902,22 @@ void MainWindow::on_paint() {
           const auto& [tag, cached_tw] = cached_tags_[i];
           float tw = std::min(cached_tw, col_r - tx);
           if (tw < 28.0f) break;
-          draw_pill(dc, brush, np_tag_fmt_.Get(), {tx, cur_y, tx + tw, cur_y + 21.0f}, 7.0f, tag, theme_.card, theme_.text_secondary, &theme_.border, 0.75f);
+          draw_pill(dc, brush, np_tag_fmt_.Get(), {tx, cur_y, tx + tw, cur_y + 20.0f}, 6.0f, tag, theme_.border, theme_.text_secondary);
           tx += tw + 6.0f;
         }
         cur_y += tight_h ? 25.0f : 30.0f;
       }
 
+      float deck_w = std::min(320.0f, col_r - col_l);
+      float deck_l = col_l + std::max(0.0f, ((col_r - col_l) - deck_w) * 0.5f);
+      float deck_r = deck_l + deck_w;
       auto draw_deck_row = [&](const std::vector<DeckBtnSpec>& btns) {
         if (btns.empty()) return;
-        float gap = 6.0f;
-        float bw = (col_r - col_l - gap * static_cast<float>(btns.size() - 1)) / static_cast<float>(btns.size());
+        float gap = 8.0f;
+        float bw = (deck_r - deck_l - gap * static_cast<float>(btns.size() - 1)) / static_cast<float>(btns.size());
         for (size_t i = 0; i < btns.size(); ++i) {
           int action_idx = static_cast<int>(np_actions_.size());
-          float x0 = col_l + static_cast<float>(i) * (bw + gap);
+          float x0 = deck_l + static_cast<float>(i) * (bw + gap);
           D2D1_RECT_F brc{x0, cur_y, x0 + bw, cur_y + btn_h};
           np_actions_.push_back({btns[i].kind, brc, btns[i].disabled});
           bool hov = (np_hover_btn_ == 100 + action_idx) && !btns[i].disabled;
@@ -916,8 +928,8 @@ void MainWindow::on_paint() {
               : (btns[i].danger && hov ? theme_.danger : (hov ? theme_.text_primary : theme_.text_secondary));
           if (btns[i].disabled) fg.a *= 0.38f;
           brush->SetColor(fg);
-          dock_.icons().draw(dc, brush, {brc.left, brc.top + (tight_h ? 3.0f : 5.0f), brc.right, brc.top + (tight_h ? 19.0f : 23.0f)}, btns[i].icon, tight_h ? 13.5f : 14.5f);
-          draw_txt(dc, brush, np_tag_fmt_.Get(), {brc.left + 2.0f, brc.top + (tight_h ? 20.0f : 24.0f), brc.right - 2.0f, brc.bottom - (tight_h ? 3.0f : 4.0f)}, btns[i].label, fg);
+          dock_.icons().draw(dc, brush, {brc.left, brc.top + (tight_h ? 4.0f : 6.0f), brc.right, brc.top + (tight_h ? 20.0f : 24.0f)}, btns[i].icon, tight_h ? 13.5f : 15.0f);
+          draw_txt(dc, brush, np_tag_fmt_.Get(), {brc.left + 2.0f, brc.top + (tight_h ? 21.0f : 25.0f), brc.right - 2.0f, brc.bottom - (tight_h ? 3.0f : 5.0f)}, btns[i].label, fg);
         }
         cur_y += row_step;
       };
@@ -962,14 +974,15 @@ void MainWindow::on_paint() {
           }
         }
         float cx = (area.left + area.right) * 0.5f, cy = (area.top + area.bottom) * 0.5f;
-        D2D1_RECT_F box_rc{cx - 28.0f, cy - 56.0f, cx + 28.0f, cy};
+        float top_box = cy - 60.0f;
+        D2D1_RECT_F box_rc{cx - 28.0f, top_box, cx + 28.0f, top_box + 56.0f};
         card_rr(dc, brush, box_rc, 18.0f, theme_.card, theme_.border, 1.0f);
-        brush->SetColor(theme_.text_secondary);
+        D2D1_COLOR_F muted_c = theme_.text_secondary; muted_c.a *= 0.65f;
+        brush->SetColor(muted_c);
         dock_.icons().draw(dc, brush, box_rc, ik, 22.0f, 1.75f);
-        lrc_fmt_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        draw_txt(dc, brush, lrc_fmt_.Get(), {area.left + 16.0f, cy + 12.0f, area.right - 16.0f, cy + 38.0f}, etitle, theme_.text_secondary);
-        D2D1_COLOR_F sub_c = theme_.text_secondary; sub_c.a *= 0.8f;
-        draw_txt(dc, brush, np_sub_fmt_.Get(), {area.left + 20.0f, cy + 40.0f, area.right - 20.0f, cy + 64.0f}, esub, sub_c);
+        float max_tw = std::min(280.0f, std::max(120.0f, area.right - area.left - 32.0f));
+        draw_txt(dc, brush, lrc_empty_fmt_.Get(), {cx - max_tw * 0.5f, top_box + 66.0f, cx + max_tw * 0.5f, top_box + 90.0f}, etitle, theme_.text_secondary);
+        draw_txt(dc, brush, np_sub_fmt_.Get(), {cx - max_tw * 0.5f, top_box + 94.0f, cx + max_tw * 0.5f, top_box + 120.0f}, esub, muted_c);
       } else {
         auto align = centered ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_LEADING;
         lrc_fmt_->SetTextAlignment(align);
@@ -978,15 +991,15 @@ void MainWindow::on_paint() {
         int end = std::min(static_cast<int>(lrc.size()) - 1, start + visible_rows);
         float y = area.top + 16.0f;
         int cur_lrc = player_.active_lyric_idx(), last_drawn = start - 1;
-        for (int i = start; i <= end && y + 34.0f <= area.bottom; ++i) {
+        for (int i = start; i <= end && y + 36.0f <= area.bottom; ++i) {
           bool hl = (i == cur_lrc), hov = (i == lyric_hover_idx_);
-          if (hov && !hl) fill_rr(dc, brush, {area.left + 12.0f, y - 2.0f, area.right - 12.0f, y + 36.0f}, 10.0f, theme_.surface_hover);
+          if (hov && !hl) fill_rr(dc, brush, {area.left + 12.0f, y - 3.0f, area.right - 12.0f, y + 39.0f}, 10.0f, theme_.surface_hover);
           D2D1_COLOR_F col = hl ? theme_.lyric_active : (hov ? theme_.text_primary : theme_.text_secondary);
           if (!hl && !hov) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.7f : 0.4f;
-          draw_txt(dc, brush, hl ? lrc_active_fmt_.Get() : lrc_fmt_.Get(), {area.left + 16.0f, y, area.right - 16.0f, y + 34.0f},
+          draw_txt(dc, brush, hl ? lrc_active_fmt_.Get() : lrc_fmt_.Get(), {area.left + 16.0f, y, area.right - 16.0f, y + 36.0f},
                    utf8_to_wide(lrc[static_cast<size_t>(i)].text), col);
           last_drawn = i;
-          y += 38.0f;
+          y += 42.0f;
         }
         if (start > 0 || last_drawn < static_cast<int>(lrc.size()) - 1) {
           if (!lrc_fade_.brush || !lrc_fade_.valid || !color_eq(lrc_fade_.c0, theme_.bg)) {
@@ -1000,7 +1013,7 @@ void MainWindow::on_paint() {
             }
           }
           if (lrc_fade_.brush) {
-            constexpr float kFadeH = 14.0f;
+            constexpr float kFadeH = 16.0f;
             if (start > 0) {
               lrc_fade_.brush->SetStartPoint({0.0f, area.top});
               lrc_fade_.brush->SetEndPoint({0.0f, area.top + kFadeH});
@@ -1035,7 +1048,8 @@ void MainWindow::on_paint() {
       float gap = side < 96.0f ? 8.0f : 16.0f;
       float total_h = side + gap + deck_h;
       float start_y = rc.top + std::max(0.0f, (ah - total_h) * 0.5f), cov_x = col_l + (col_w - side) * 0.5f;
-      draw_rounded_cover({cov_x, start_y, cov_x + side, start_y + side});
+      np_stage_rc_ = {cov_x, start_y, cov_x + side, start_y + side};
+      draw_rounded_cover(np_stage_rc_);
       draw_meta_and_controls(col_l, col_r, start_y + side + gap);
       if (overlay_ == OverlayMode::Lyrics) {
         draw_lyrics_block({rc.left + left_w + 18.0f, rc.top, rc.right - 8.0f, rc.bottom}, false);
@@ -1047,7 +1061,7 @@ void MainWindow::on_paint() {
       float col_l = rc.left + 12.0f, col_r = rc.right - 12.0f;
       float cw = col_r - col_l;
       float side = std::clamp(std::min(cw - 16.0f, ah - deck_h - 14.0f), 56.0f, 300.0f);
-      float gap = side < 96.0f ? 8.0f : 14.0f;
+      float gap = side < 96.0f ? 8.0f : 18.0f;
       float total_h = side + gap + deck_h;
       float start_y = rc.top + std::max(0.0f, (ah - total_h) * 0.5f), cov_x = col_l + (cw - side) * 0.5f;
       D2D1_RECT_F cov_rc{cov_x, start_y, cov_x + side, start_y + side};
@@ -1069,6 +1083,13 @@ void MainWindow::on_paint() {
                       ((active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::LocalPlaylists && mine_sub_ != MineSubTab::CloudPlaylists) ||
                        (active_tab_ == MainTab::Discover && !search_query_.empty() && active_online_source_.empty() && summary_.online_sources.size() > 1));
     list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering());
+    if (is_queue) {
+      D2D1_RECT_F qb = list_.bounds();
+      D2D1_COLOR_F bg_clear = theme_.bg;
+      bg_clear.a = 0.0f;
+      draw_linear_fade(dc, lrc_fade_, {qb.left - 1.0f, qb.top, qb.right + 1.0f, qb.top + 16.0f},
+                       {0.0f, qb.top}, {0.0f, qb.top + 16.0f}, theme_.bg, bg_clear);
+    }
     if (overlay_ == OverlayMode::None) {
       bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 2000);
       bool show_sweep = (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_) || (now_ms < scan_bar_hide_ms_);
@@ -1198,7 +1219,10 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
     invalidate(false); return;
   }
   if (list_.is_scrollbar_dragging()) {
-    if (list_.update_scrollbar_drag(dip_y)) invalidate(false);
+    if (list_.update_scrollbar_drag(dip_y)) {
+      if (overlay_ == OverlayMode::None) sync_search_edit_layout();
+      invalidate(false);
+    }
     return;
   }
   if (queue_drag_pending_ && np_queue_visible()) {
@@ -1242,7 +1266,7 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   int lrc_hov = -1;
   if (np_cover_visible() && !player_.lyrics().empty() && in_rect(lyric_area_rc_, dip_x, dip_y) && dip_y >= lyric_area_rc_.top + 16.0f) {
     const auto& lrc = player_.lyrics();
-    int idx = compute_lyric_start(lyric_area_rc_, lrc) + static_cast<int>((dip_y - (lyric_area_rc_.top + 16.0f)) / 38.0f);
+    int idx = compute_lyric_start(lyric_area_rc_, lrc) + static_cast<int>((dip_y - (lyric_area_rc_.top + 16.0f)) / 42.0f);
     if (idx >= 0 && idx < static_cast<int>(lrc.size())) lrc_hov = idx;
   }
   upd(lyric_hover_idx_, lrc_hov);
@@ -1251,32 +1275,37 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
       ? (in_rect(q_filter_all_rc_, dip_x, dip_y) ? 1 : (in_rect(q_filter_unplayed_rc_, dip_x, dip_y) ? 2 : 0)) : 0;
   upd(q_filter_hover_, qf_hov);
 
+  const float hdr_sy = (overlay_ == OverlayMode::None) ? list_.scroll_y() : 0.0f;
+  const float hy = dip_y + hdr_sy;
+  const bool in_hdr_vis = (dip_y >= 0.0f && dip_y < dock_.bounds().top);
   int sb_hov = -1;
   float search_left = 18.0f;
   if (overlay_ == OverlayMode::None) {
     const auto& sb = get_source_bar();
     search_left = sb.right_edge;
-    for (int i = 0; i < static_cast<int>(sb.items.size()); ++i) {
-      if (in_rect(sb.items[static_cast<size_t>(i)].rc, dip_x, dip_y)) { sb_hov = i; break; }
+    if (in_hdr_vis) {
+      for (int i = 0; i < static_cast<int>(sb.items.size()); ++i) {
+        if (in_rect(sb.items[static_cast<size_t>(i)].rc, dip_x, hy)) { sb_hov = i; break; }
+      }
     }
   }
   upd(source_bar_hover_idx_, sb_hov);
 
   int cb_hov = 0;
-  if (overlay_ == OverlayMode::None && !get_chips().empty() && dip_y >= kChipBarTop - 2.0f && dip_y <= kChipBarBot + 2.0f &&
+  if (overlay_ == OverlayMode::None && in_hdr_vis && !get_chips().empty() && hy >= kChipBarTop - 2.0f && hy <= kChipBarBot + 2.0f &&
       dip_x >= 18.0f && dip_x <= d2d_.dip_width() - 18.0f) {
     cb_hov = 1;
     if (chip_max_scroll_ > 2.0f) {
       float fcy = (kChipBarTop + kChipBarBot) * 0.5f;
-      if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, dip_y)) cb_hov = 2;
-      else if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({d2d_.dip_width() - 46.0f, fcy - 14.0f, d2d_.dip_width() - 18.0f, fcy + 14.0f}, dip_x, dip_y)) cb_hov = 3;
+      if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, hy)) cb_hov = 2;
+      else if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({d2d_.dip_width() - 46.0f, fcy - 14.0f, d2d_.dip_width() - 18.0f, fcy + 14.0f}, dip_x, hy)) cb_hov = 3;
     }
   }
   upd(chip_bar_hover_, cb_hov);
 
-  bool has_search_txt = (overlay_ == OverlayMode::None && !get_search_edit_text().empty());
-  upd(search_clear_hover_, has_search_txt && in_rect(inline_search_clear_rect(d2d_.dip_width(), search_left), dip_x, dip_y));
-  upd(search_submit_hover_, has_search_txt && in_rect(inline_search_submit_rect(d2d_.dip_width(), search_left), dip_x, dip_y));
+  bool has_search_txt = (overlay_ == OverlayMode::None && in_hdr_vis && !get_search_edit_text().empty());
+  upd(search_clear_hover_, has_search_txt && in_rect(inline_search_clear_rect(d2d_.dip_width(), search_left), dip_x, hy));
+  upd(search_submit_hover_, has_search_txt && in_rect(inline_search_submit_rect(d2d_.dip_width(), search_left), dip_x, hy));
   upd(dock_hover_action_, dock_.hit_test(dip_x, dip_y).action);
 
   SearchHistHit hh;
@@ -1288,9 +1317,14 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   upd(search_hist_hover_del_, hh.del);
   upd(search_hist_hover_clear_, hh.clear);
 
-  bool allow_list = (overlay_ == OverlayMode::None) || (np_queue_visible() && in_rect(list_.bounds(), dip_x, dip_y));
-  if (hh.over || dip_y >= dock_.bounds().top || !allow_list) { if (list_.on_mouse_leave()) ui_changed = true; }
-  else if (list_.on_mouse_move(dip_x, dip_y)) ui_changed = true;
+  bool on_right_edge = (dip_x >= d2d_.dip_width() - 16.0f) && (overlay_ == OverlayMode::None || np_queue_visible());
+  bool allow_list = (overlay_ == OverlayMode::None) || (np_queue_visible() && in_rect(list_.bounds(), dip_x, dip_y)) || on_right_edge;
+  if (hh.over || (!on_right_edge && dip_y >= dock_.bounds().top) || !allow_list) {
+    if (list_.on_mouse_leave()) ui_changed = true;
+  } else if (list_.on_mouse_move(dip_x, dip_y)) {
+    ui_changed = true;
+    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  }
   if (ui_changed) invalidate(false);
 }
 
@@ -1299,7 +1333,7 @@ int MainWindow::compute_lyric_start(const D2D1_RECT_F& area, const std::vector<L
   auto cur_tr = player_.current_track();
   std::string cur_key = cur_tr ? cur_tr->canonical_key() : "";
   if (cur_key != last_lyric_track_key_) { last_lyric_track_key_ = cur_key; lyric_scroll_offset_ = 0; lyric_manual_until_ms_ = 0; }
-  int visible_rows = std::max(4, static_cast<int>((area.bottom - area.top - 32.0f) / 38.0f));
+  int visible_rows = std::max(4, static_cast<int>((area.bottom - area.top - 32.0f) / 42.0f));
   int max_start = std::max(0, static_cast<int>(lrc.size()) - visible_rows);
   if (max_start_out) *max_start_out = max_start;
   if (visible_rows_out) *visible_rows_out = visible_rows;
@@ -1332,13 +1366,16 @@ void MainWindow::on_mouse_wheel(short delta) {
     D2D1_RECT_F pr = search_history_popup_rect();
     if (last_mouse_y_ >= pr.top && last_mouse_y_ <= pr.bottom) return;
   }
-  if (overlay_ == OverlayMode::None && last_mouse_y_ >= kChipBarTop - 4.0f && last_mouse_y_ <= kChipBarBot + 4.0f && chip_max_scroll_ > 0.0f) {
+  const float wheel_hy = last_mouse_y_ + list_.scroll_y();
+  if (overlay_ == OverlayMode::None && last_mouse_y_ >= 0.0f && last_mouse_y_ < dock_.bounds().top &&
+      wheel_hy >= kChipBarTop - 4.0f && wheel_hy <= kChipBarBot + 4.0f && chip_max_scroll_ > 0.0f) {
     chip_scroll_x_ = std::clamp(chip_scroll_x_ - static_cast<float>(delta) * 0.5f, 0.0f, chip_max_scroll_);
     chip_scroll_target_x_ = chip_scroll_x_;
     chip_scroll_anim_ = false;
     invalidate(false); return;
   }
   list_.on_wheel(static_cast<float>(delta));
+  if (overlay_ == OverlayMode::None) sync_search_edit_layout();
   SetTimer(hwnd_, kTimerInertia, 16, nullptr);
 }
 
@@ -1413,6 +1450,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
     if (in_rect(ov_seg_queue_rc_, dip_x, dip_y)) {
       if (overlay_ != OverlayMode::Queue) open_overlay_queue(true);
+      else toggle_queue_locate_or_top();
       return;
     }
   }
@@ -1459,15 +1497,20 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
   }
 
+  const float hdr_sy = (overlay_ == OverlayMode::None) ? list_.scroll_y() : 0.0f;
+  const float hy = dip_y + hdr_sy;
+  const bool in_hdr_vis = (dip_y >= 0.0f && dip_y < dock_.bounds().top);
+
   // 音源切换栏点击
-  if (overlay_ == OverlayMode::None) {
+  if (overlay_ == OverlayMode::None && in_hdr_vis) {
     const auto& sb = get_source_bar();
     for (const auto& item : sb.items) {
-      if (in_rect(item.rc, dip_x, dip_y)) {
+      if (in_rect(item.rc, dip_x, hy)) {
         search_history_open_ = false;
         if (GetFocus() == search_edit_) SetFocus(hwnd_);
         if (item.has_dropdown && (!item.multi || item.active || dip_x >= item.rc.right - 24.0f)) {
-          if (item.on_dropdown) item.on_dropdown(item.rc);
+          D2D1_RECT_F s_item{item.rc.left, item.rc.top - hdr_sy, item.rc.right, item.rc.bottom - hdr_sy};
+          if (item.on_dropdown) item.on_dropdown(s_item);
         } else if (item.on_activate) {
           item.on_activate();
         }
@@ -1477,14 +1520,14 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
 
   // 页内搜索栏点击
-  if (overlay_ == OverlayMode::None) {
+  if (overlay_ == OverlayMode::None && in_hdr_vis) {
     D2D1_RECT_F s_rc = search_bar_rect();
-    if (in_rect(s_rc, dip_x, dip_y)) {
+    if (in_rect(s_rc, dip_x, hy)) {
       std::string q = get_search_edit_text();
       float sx = s_rc.left;
-      if (!q.empty() && in_rect(inline_search_clear_rect(w, sx), dip_x, dip_y)) {
+      if (!q.empty() && in_rect(inline_search_clear_rect(w, sx), dip_x, hy)) {
         clear_inline_search();
-      } else if (!q.empty() && in_rect(inline_search_submit_rect(w, sx), dip_x, dip_y)) {
+      } else if (!q.empty() && in_rect(inline_search_submit_rect(w, sx), dip_x, hy)) {
         search_history_open_ = false;
         SetFocus(hwnd_);
         submit_inline_search(q);
@@ -1499,17 +1542,17 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
 
   // 芯片栏点击
-  if (overlay_ == OverlayMode::None && dip_y >= kChipBarTop && dip_y <= kChipBarBot && dip_x >= 18.0f && dip_x <= w - 18.0f) {
+  if (overlay_ == OverlayMode::None && in_hdr_vis && hy >= kChipBarTop && hy <= kChipBarBot && dip_x >= 18.0f && dip_x <= w - 18.0f) {
     if (chip_max_scroll_ > 2.0f && chip_bar_hover_ > 0) {
       float fcy = (kChipBarTop + kChipBarBot) * 0.5f;
       float base_x = chip_scroll_anim_ ? chip_scroll_target_x_ : chip_scroll_x_;
-      if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, dip_y)) {
+      if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, hy)) {
         chip_scroll_target_x_ = std::clamp(base_x - 220.0f, 0.0f, chip_max_scroll_);
         chip_scroll_anim_ = true;
         SetTimer(hwnd_, kTimerInertia, 16, nullptr);
         return;
       }
-      if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({w - 46.0f, fcy - 14.0f, w - 18.0f, fcy + 14.0f}, dip_x, dip_y)) {
+      if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({w - 46.0f, fcy - 14.0f, w - 18.0f, fcy + 14.0f}, dip_x, hy)) {
         chip_scroll_target_x_ = std::clamp(base_x + 220.0f, 0.0f, chip_max_scroll_);
         chip_scroll_anim_ = true;
         SetTimer(hwnd_, kTimerInertia, 16, nullptr);
@@ -1603,33 +1646,43 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     auto try_seek_lyric = [&](const D2D1_RECT_F& area) -> bool {
       const auto& lrc = player_.lyrics();
       if (lrc.empty() || dip_y < area.top + 16.0f || dip_y > area.bottom) return false;
-      int idx = compute_lyric_start(area, lrc) + static_cast<int>((dip_y - (area.top + 16.0f)) / 38.0f);
+      int idx = compute_lyric_start(area, lrc) + static_cast<int>((dip_y - (area.top + 16.0f)) / 42.0f);
       if (idx < 0 || idx >= static_cast<int>(lrc.size())) return false;
       lyric_manual_until_ms_ = 0; player_.seek(lrc[static_cast<size_t>(idx)].time_sec);
       return true;
     };
     if (w >= 720.0f) {
-      if (in_rect(lyric_area_rc_, dip_x, dip_y)) try_seek_lyric(lyric_area_rc_);
+      if (!np_is_three_col() && in_rect(np_stage_rc_, dip_x, dip_y)) {
+        if (overlay_ == OverlayMode::Queue) open_overlay_lyrics(false);
+        else open_overlay_queue(true);
+      } else if (in_rect(lyric_area_rc_, dip_x, dip_y)) {
+        try_seek_lyric(lyric_area_rc_);
+      }
     } else if (lyrics_in_cover_ && in_rect(lyric_area_rc_, dip_x, dip_y)) {
-      try_seek_lyric(lyric_area_rc_);
-    } else if (!lyrics_in_cover_ && in_rect(np_stage_rc_, dip_x, dip_y)) {
-      if (cur_tr && cur_tr->kind != "radio" && cur_tr->kind != "podcast" && !player_.lyrics().empty()) {
-        lyrics_in_cover_ = true;
+      if (!try_seek_lyric(lyric_area_rc_)) {
+        lyrics_in_cover_ = false;
         start_body_anim(130.0f);
         invalidate(false);
       }
+    } else if (!lyrics_in_cover_ && in_rect(np_stage_rc_, dip_x, dip_y)) {
+      lyrics_in_cover_ = true;
+      start_body_anim(130.0f);
+      invalidate(false);
     }
+    return;
+  }
+
+  // 窗口最右边缘滚动条点击/拖拽（全高贯通至底边，位于 Dock 右侧缝隙外，不与 Dock 冲突）
+  if ((overlay_ == OverlayMode::None || np_queue_visible()) && list_.begin_scrollbar_drag(dip_x, dip_y)) {
+    if (overlay_ == OverlayMode::None) sync_search_edit_layout();
+    SetCapture(hwnd_);
+    invalidate(false);
     return;
   }
 
   // 列表点击（忽略 Dock 区域及以下，防止穿透误点）
   if (dip_y >= dock_.bounds().top) return;
   if (np_queue_visible() && !in_rect(list_.bounds(), dip_x, dip_y)) return;
-  if (list_.begin_scrollbar_drag(dip_x, dip_y)) {
-    SetCapture(hwnd_);
-    invalidate(false);
-    return;
-  }
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.action == ListHitAction::EmptyAction) {
     if (list_.has_error()) {

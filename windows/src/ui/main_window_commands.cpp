@@ -22,20 +22,6 @@ void MainWindow::open_header_menu(POINT pt) {
   };
 
   if (overlay_ != OverlayMode::None) {
-    if (overlay_ == OverlayMode::Lyrics) {
-      if (const TrackItem* cur_tr = player_.current_track()) {
-        TrackItem tc = *cur_tr;
-        add(tr(L"曲目详情", L"Track Info"), [this, tc]() { show_track_info(tc); }, IconKind::Info);
-        has_top = true;
-        if (summary_.can_write_library()) {
-          if (cur_tr->is_downloadable()) {
-            add(tr(L"下载歌曲", L"Download Track"), [this, tc]() { if (!batch_dl_running_) start_batch_download({tc}); }, IconKind::Download, batch_dl_running_);
-          } else if (cur_tr->kind == "library" && !cur_tr->local_file().empty()) {
-            add(tr(L"删除曲目", L"Delete Track"), [this, tc]() { confirm_delete_local_track(tc); }, IconKind::Trash, false, true);
-          }
-        }
-      }
-    }
     if (np_queue_visible() && !user_store_.queue.empty()) {
       if (has_top) menu_sep(items);
       auto pod_feed = queue_podcast_feed();
@@ -299,9 +285,10 @@ void MainWindow::sync_search_edit_theme() {
 
 void MainWindow::sync_search_edit_layout() {
   if (!search_edit_) return;
-  if (overlay_ != OverlayMode::None || popup_overlaps_search()) {
-    if (overlay_ != OverlayMode::None && GetFocus() == search_edit_) SetFocus(hwnd_);
-    if (overlay_ != OverlayMode::None) search_history_open_ = false;
+  const bool scrolled = (overlay_ == OverlayMode::None && list_.scroll_y() > 0.5f);
+  if (overlay_ != OverlayMode::None || popup_overlaps_search() || scrolled) {
+    if ((overlay_ != OverlayMode::None || scrolled) && GetFocus() == search_edit_) SetFocus(hwnd_);
+    if (overlay_ != OverlayMode::None || scrolled) search_history_open_ = false;
     if (last_search_edit_visible_) { ShowWindow(search_edit_, SW_HIDE); last_search_edit_visible_ = false; }
     return;
   }
@@ -353,6 +340,7 @@ std::string MainWindow::get_search_edit_text() const {
 void MainWindow::focus_search_bar() {
   if (overlay_ != OverlayMode::None) close_overlay(true);
   if (!search_edit_) return;
+  if (list_.scroll_y() > 0.5f) list_.scroll_to_top();
   sync_search_edit_layout();
   SetFocus(search_edit_);
   SendMessageW(search_edit_, EM_SETSEL, 0, -1);
@@ -820,6 +808,26 @@ void MainWindow::locate_current_in_queue() {
     if (queue_row_map_[static_cast<size_t>(i)] == user_store_.queue_index) {
       list_.scroll_to_index_centered(i); invalidate(false); return;
     }
+  }
+}
+
+void MainWindow::toggle_queue_locate_or_top() {
+  if (!np_queue_visible()) return;
+  if (user_store_.queue_index >= 0) {
+    for (int i = 0; i < static_cast<int>(queue_row_map_.size()); ++i) {
+      if (queue_row_map_[static_cast<size_t>(i)] == user_store_.queue_index) {
+        if (!list_.is_index_visible(i)) {
+          list_.scroll_to_index_centered(i);
+          invalidate(false);
+          return;
+        }
+        break;
+      }
+    }
+  }
+  if (list_.scroll_y() > 4.0f) {
+    list_.smooth_scroll_to_top();
+    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
   }
 }
 
