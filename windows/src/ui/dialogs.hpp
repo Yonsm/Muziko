@@ -88,15 +88,6 @@ void show_vip_dialog(HWND owner, const ServiceSummary& summary,
 bool confirm_action(HWND owner, const std::wstring& title, const std::wstring& message,
                     const std::wstring& ok_label = L"", const std::wstring& alt_label = L"", bool* alt_out = nullptr);
 
-enum class QRLoginOutcome {
-  Cancelled = 0,
-  Succeeded,
-  UseManual,
-};
-
-/// 主题化扫码登录对话框（显示服务端生成的二维码 PNG 并每 2 秒轮询登录状态）。
-QRLoginOutcome show_qr_login(HWND owner, const SourceMeta& meta,
-                             std::vector<VIPStatus>& vips_out);
 
 /// 主题化数据迁移对话框（扫码 / 天书双模式，支持 user / vip / sources，多笔连续接收）。
 bool show_transfer_dialog(HWND owner, const std::string& kind,
