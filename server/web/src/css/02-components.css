@@ -274,7 +274,7 @@
     box-shadow: none;
   }
 
-  /* 玻璃/瓷感曲目大容器 */
+  /* 轻量曲目卡片容器（自然高度 + 细描边，阴影留给悬浮 Dock） */
   .list-surface {
     position: relative;
     overflow: hidden;
@@ -282,13 +282,8 @@
     border: 1px solid var(--line);
     border-radius: 24px;
     padding: 10px;
-    box-shadow: var(--shadow-sm);
     contain: layout style;
   }
-  .panel > .list-surface { flex: 1; display: flex; flex-direction: column; }
-  .panel > .list-surface > .list { flex: 1; align-content: start; }
-  .panel > .list-surface > .list:has(> .empty) { display: flex; }
-  .panel > .list-surface > .list > .empty { margin: auto; grid-column: 1 / -1; }
   @keyframes loadBar { 0% { transform: translateX(-100%); } 100% { transform: translateX(360%); } }
   .list { display: flex; flex-direction: column; gap: 2px; overflow-anchor: none; }
   .list > .row { transition: opacity 0.16s ease; }
@@ -308,7 +303,7 @@
   .dl-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: dlSpin 0.75s linear infinite; flex-shrink: 0; }
   @keyframes dlSpin { to { transform: rotate(360deg); } }
   body.has-toast header .load-hint, body.has-toast .dl-bar { opacity: 0; pointer-events: none; }
-  .empty.is-err { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 24px; }
+  .empty.is-err { flex-direction: column; gap: 10px; }
   .err-ico { width: 38px; height: 38px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
 
   @media (min-width: 720px) {
@@ -497,6 +492,7 @@
 
   .empty {
     grid-column: 1 / -1;
+    min-height: 160px; display: flex; align-items: center; justify-content: center;
     text-align: center;
     color: var(--text-3);
     padding: 20px 24px;
