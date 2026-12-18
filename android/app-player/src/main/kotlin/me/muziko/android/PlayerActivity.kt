@@ -597,8 +597,44 @@ class PlayerActivity : Activity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun focusDockFromNowPlaying(): Boolean {
+        if (miniBar.visibility == View.VISIBLE) {
+            if (miniPlayBtn.isShown && miniPlayBtn.isFocusable && miniPlayBtn.requestFocus()) return true
+            if (miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
+        }
+        return focusActiveTabButton()
+    }
+
+    private fun handleDockDpad(code: Int, focused: View, onMoveUp: () -> Boolean): Boolean {
+        val unified = dockMainRow.orientation == LinearLayout.HORIZONTAL
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            val group = if (unified) collectDockUnifiedItems()
+                else if (isDescendantOf(focused, bottomNav)) bottomNav.collectFocusables()
+                else miniBar.collectFocusables()
+            moveFocusInGroup(group, focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
+            return true
+        }
+        if (unified) {
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+            if (code == KeyEvent.KEYCODE_DPAD_UP) { onMoveUp(); return true }
+        } else {
+            val inNav = isDescendantOf(focused, bottomNav)
+            if (inNav) {
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+                if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (miniBar.visibility == View.VISIBLE && miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
+                    onMoveUp()
+                    return true
+                }
+            } else {
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+                if (code == KeyEvent.KEYCODE_DPAD_UP) { onMoveUp(); return true }
+            }
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (nowPlayingDialog?.isShowing == true) return if (nowPlayingDialog?.handleDispatchKeyEvent(event) == true) true else super.dispatchKeyEvent(event)
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val code = event.keyCode
         val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
@@ -610,6 +646,13 @@ class PlayerActivity : Activity() {
         if (!::rootLayout.isInitialized) return super.dispatchKeyEvent(event)
 
         val focused = rootLayout.findFocus()
+        if (nowPlayingDialog?.isShowing == true) {
+            if (focused != null && isDescendantOf(focused, dockWrap)) {
+                if (handleDockDpad(code, focused) { nowPlayingDialog?.focusFromDock() == true }) return true
+                return super.dispatchKeyEvent(event)
+            }
+            return if (nowPlayingDialog?.handleDispatchKeyEvent(event) { focusDockFromNowPlaying() } == true) true else super.dispatchKeyEvent(event)
+        }
         if (focused == null) {
             if (focusActiveTabButton() || focusFirstContentItemOrDock()) return true
             return super.dispatchKeyEvent(event)
@@ -750,31 +793,7 @@ class PlayerActivity : Activity() {
         }
 
         if (isDescendantOf(focused, dockWrap)) {
-            val unified = dockMainRow.orientation == LinearLayout.HORIZONTAL
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                val group = if (unified) collectDockUnifiedItems()
-                    else if (isDescendantOf(focused, bottomNav)) bottomNav.collectFocusables()
-                    else miniBar.collectFocusables()
-                moveFocusInGroup(group, focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
-                return true
-            }
-            if (unified) {
-                if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
-                if (code == KeyEvent.KEYCODE_DPAD_UP) { focusContentFromDock(); return true }
-            } else {
-                val inNav = isDescendantOf(focused, bottomNav)
-                if (inNav) {
-                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
-                    if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                        if (miniBar.visibility == View.VISIBLE && miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
-                        focusContentFromDock()
-                        return true
-                    }
-                } else {
-                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
-                    if (code == KeyEvent.KEYCODE_DPAD_UP) { focusContentFromDock(); return true }
-                }
-            }
+            if (handleDockDpad(code, focused) { focusContentFromDock(); true }) return true
         }
 
         return super.dispatchKeyEvent(event)
