@@ -42,6 +42,7 @@ class VirtualList {
 
   void set_bounds(D2D1_RECT_F bounds);
   D2D1_RECT_F bounds() const { return bounds_; }
+  void set_scrollbar_right(float x) { sb_right_x_ = x; }
   void set_top_inset(float inset);
   float top_inset() const { return top_inset_; }
   void set_bottom_inset(float inset);
@@ -114,6 +115,8 @@ class VirtualList {
   int col_count() const;
   int row_count() const;
   int hit_cell(float x, float y, float& cell_r, float* cell_l_out = nullptr) const;
+  float scrollbar_right() const { return sb_right_x_ > 0.0f ? sb_right_x_ : (bounds_.right - 2.5f); }
+  bool is_scrollbar_visible() const;
   bool scrollbar_metrics(float& sb_top, float& sb_track_h, float& thumb_y, float& thumb_h, float& mscroll) const;
   float max_scroll() const;
   void clamp_scroll();
@@ -135,6 +138,8 @@ class VirtualList {
   bool sb_hover_ = false;
   bool sb_dragging_ = false;
   float sb_drag_offset_ = 0.0f;
+  float sb_right_x_ = 0.0f;
+  uint64_t sb_active_ms_ = 0;
   bool queue_mode_ = false;
   int drag_from_idx_ = -1;
   int drag_target_idx_ = -1;

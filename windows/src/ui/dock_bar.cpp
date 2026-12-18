@@ -249,14 +249,18 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   auto* sub_fmt = sub_fmt_.Get();
   auto* time_fmt = time_fmt_.Get();
 
-  // 悬浮玻璃圆角卡片：宽屏单卡合一，窄屏拆分播放卡 + 导航卡（与 macOS ShellDockView 一致）
+  // 悬浮玻璃圆角卡片：宽屏单卡合一，窄屏拆分播放卡 + 导航卡（与 Web/Apple 悬浮玻璃 Dock 一致）
   auto draw_glass_card = [&](D2D1_RECT_F card_rc) {
-    D2D1_RECT_F shadow_rc{card_rc.left, card_rc.top + 4.0f, card_rc.right, card_rc.bottom + 4.0f};
-    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme.is_dark ? 0.28f : 0.10f));
-    dc->FillRoundedRectangle(D2D1::RoundedRect(shadow_rc, 22.0f, 22.0f), brush);
+    D2D1_RECT_F sh_far{card_rc.left - 2.0f, card_rc.top + 6.0f, card_rc.right + 2.0f, card_rc.bottom + 9.0f};
+    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme.is_dark ? 0.30f : 0.09f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(sh_far, 24.0f, 24.0f), brush);
+
+    D2D1_RECT_F sh_near{card_rc.left, card_rc.top + 2.0f, card_rc.right, card_rc.bottom + 4.0f};
+    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, theme.is_dark ? 0.22f : 0.07f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(sh_near, 22.0f, 22.0f), brush);
 
     D2D1_COLOR_F glass_bg = theme.surface;
-    glass_bg.a = 0.97f;
+    glass_bg.a = theme.is_dark ? 0.84f : 0.86f;
     brush->SetColor(glass_bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(card_rc, 22.0f, 22.0f), brush);
 

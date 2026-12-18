@@ -93,16 +93,16 @@ std::wstring fmt_count_label(const char* zh, const char* en, size_t n) {
 
 }  // namespace
 
-D2D1_RECT_F MainWindow::np_queue_card_rect(float w, float dock_top) const {
+D2D1_RECT_F MainWindow::np_queue_card_rect(float w, float view_bot) const {
   if (w >= 1000.0f) {
     float col_w = (w - 28.0f - 28.0f) / 3.0f;
-    return {14.0f + col_w * 2.0f + 28.0f, kTopBarH + 8.0f, w - 14.0f, dock_top - 10.0f};
+    return {14.0f + col_w * 2.0f + 28.0f, kTopBarH, w - 14.0f, view_bot};
   }
   if (w >= 720.0f) {
     float left_w = std::clamp((w - 28.0f) * 0.44f, 300.0f, 380.0f);
-    return {14.0f + left_w + 14.0f, kTopBarH + 8.0f, w - 14.0f, dock_top - 10.0f};
+    return {14.0f + left_w + 14.0f, kTopBarH, w - 14.0f, view_bot};
   }
-  return {18.0f, kTopBarH + 6.0f, w - 18.0f, dock_top - 10.0f};
+  return {18.0f, kTopBarH, w - 18.0f, view_bot};
 }
 
 bool MainWindow::ensure_paint_resources() {
@@ -1008,7 +1008,7 @@ void MainWindow::on_paint() {
             }
           }
           if (lrc_fade_.brush) {
-            constexpr float kFadeH = 14.0f;
+            constexpr float kFadeH = 16.0f;
             if (start > 0) {
               lrc_fade_.brush->SetStartPoint({0.0f, area.top});
               lrc_fade_.brush->SetEndPoint({0.0f, area.top + kFadeH});
@@ -1077,6 +1077,13 @@ void MainWindow::on_paint() {
                       ((active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::LocalPlaylists && mine_sub_ != MineSubTab::CloudPlaylists) ||
                        (active_tab_ == MainTab::Discover && !search_query_.empty() && active_online_source_.empty() && summary_.online_sources.size() > 1));
     list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering());
+    if (is_queue) {
+      D2D1_RECT_F qb = list_.bounds();
+      D2D1_COLOR_F bg_clear = theme_.bg;
+      bg_clear.a = 0.0f;
+      draw_linear_fade(dc, lrc_fade_, {qb.left - 1.0f, qb.top, qb.right + 1.0f, qb.top + 16.0f},
+                       {0.0f, qb.top}, {0.0f, qb.top + 16.0f}, theme_.bg, bg_clear);
+    }
     if (overlay_ == OverlayMode::None) {
       bool show_boot_bar = boot_connecting_ && (now_ms - boot_started_ms_ >= 2000);
       bool show_sweep = (scan_bar_delay_ms_ > 0 && now_ms >= scan_bar_delay_ms_) || (now_ms < scan_bar_hide_ms_);
@@ -1304,9 +1311,14 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   upd(search_hist_hover_del_, hh.del);
   upd(search_hist_hover_clear_, hh.clear);
 
-  bool allow_list = (overlay_ == OverlayMode::None) || (np_queue_visible() && in_rect(list_.bounds(), dip_x, dip_y));
-  if (hh.over || dip_y >= dock_.bounds().top || !allow_list) { if (list_.on_mouse_leave()) ui_changed = true; }
-  else if (list_.on_mouse_move(dip_x, dip_y)) ui_changed = true;
+  bool on_right_edge = (dip_x >= d2d_.dip_width() - 16.0f) && (overlay_ == OverlayMode::None || np_queue_visible());
+  bool allow_list = (overlay_ == OverlayMode::None) || (np_queue_visible() && in_rect(list_.bounds(), dip_x, dip_y)) || on_right_edge;
+  if (hh.over || (!on_right_edge && dip_y >= dock_.bounds().top) || !allow_list) {
+    if (list_.on_mouse_leave()) ui_changed = true;
+  } else if (list_.on_mouse_move(dip_x, dip_y)) {
+    ui_changed = true;
+    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  }
   if (ui_changed) invalidate(false);
 }
 
@@ -1647,15 +1659,17 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     return;
   }
 
-  // 列表点击（忽略 Dock 区域及以下，防止穿透误点）
-  if (dip_y >= dock_.bounds().top) return;
-  if (np_queue_visible() && !in_rect(list_.bounds(), dip_x, dip_y)) return;
-  if (list_.begin_scrollbar_drag(dip_x, dip_y)) {
+  // 窗口最右边缘滚动条点击/拖拽（全高贯通至底边，位于 Dock 右侧缝隙外，不与 Dock 冲突）
+  if ((overlay_ == OverlayMode::None || np_queue_visible()) && list_.begin_scrollbar_drag(dip_x, dip_y)) {
     if (overlay_ == OverlayMode::None) sync_search_edit_layout();
     SetCapture(hwnd_);
     invalidate(false);
     return;
   }
+
+  // 列表点击（忽略 Dock 区域及以下，防止穿透误点）
+  if (dip_y >= dock_.bounds().top) return;
+  if (np_queue_visible() && !in_rect(list_.bounds(), dip_x, dip_y)) return;
   auto lhit = list_.hit_test(dip_x, dip_y);
   if (lhit.action == ListHitAction::EmptyAction) {
     if (list_.has_error()) {
