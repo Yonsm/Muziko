@@ -299,6 +299,12 @@
   .lrc-wrap { scrollbar-width: none; }
   .lrc-wrap::-webkit-scrollbar { display: none; }
   .lrc-list { display: flex; flex-direction: column; gap: 14px; padding: 34% 0 calc(42% + var(--dock-clear)); }
+  @media (max-height: 460px) {
+    .np-cover { width: min(140px, 36vw, max(84px, calc(100dvh - var(--dock-h) - 180px))); border-radius: 14px; }
+    .np-embedded-deck { margin-top: 6px; gap: 6px; }
+    .np-tool-btn.is-compact { height: 40px; }
+    .lrc-list { padding: 18% 0 calc(22% + var(--dock-clear)); }
+  }
   .lrc-list.is-empty { flex: 1; justify-content: center; align-items: center; padding: 24px 12px var(--dock-clear); }
   .lrc-empty-state {
     display: flex;
@@ -541,7 +547,15 @@
     #aboutApiView .api-path { margin-top: 0; padding-left: 0; min-width: 0; text-align: right; }
   }
   .about-meta-card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
-  @media (min-width: 560px) { #aboutKeyList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; } #aboutKeyList .about-kv:nth-child(2) { border-top: 0; padding-top: 0; } }
+  @media (min-width: 560px) {
+    #aboutKeyList { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+    #aboutKeyList::before { content: ""; position: absolute; top: 12px; bottom: 12px; left: 50%; width: 1px; background: var(--divider); pointer-events: none; }
+    #aboutKeyList .about-kv { padding: 7px 0 6px; }
+    #aboutKeyList .about-kv:nth-child(odd) { padding-right: 12px; }
+    #aboutKeyList .about-kv:nth-child(even) { padding-left: 12px; }
+    #aboutKeyList .about-kv:nth-child(-n+2) { border-top: 0; padding-top: 0; }
+    #aboutKeyList .about-kv:nth-last-child(2):nth-child(odd), #aboutKeyList .about-kv:last-child { padding-bottom: 0; }
+  }
   .about-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); border-top: 1px solid var(--divider); padding-top: 7px; }
   .about-kv:first-child { border-top: 0; padding-top: 0; }
   .about-kv > span:first-child { white-space: nowrap; flex-shrink: 0; }

@@ -280,7 +280,7 @@
   }
   @media (min-width: 720px) and (max-width: 1119.98px) {
     .dock { padding: 9px 12px; }
-    .tab-btn { width: 52px; }
+    .tab-btn { width: 58px; }
     .dock-sep { margin: 0 10px; }
   }
   @media (max-width: 430px) {
