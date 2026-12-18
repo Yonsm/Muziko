@@ -208,7 +208,8 @@
   }
   .chips-wrap .chips { margin-bottom: 0; }
   .chips-wrap.fade-l > .chips { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
-  .chips-wrap.fade-r > .chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .chips-wrap.fade-r > .chips,
+  .chips-wrap.is-skel > .chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .chips-wrap.fade-l.fade-r > .chips { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
   .chips-arrow {
     position: absolute;
@@ -267,6 +268,9 @@
   }
   .chip:hover { color: var(--text); background: var(--card-hover); }
   .chip:active { transform: scale(0.97); }
+  .chips-wrap.is-skel .chips { overflow: hidden; }
+  .chips-wrap.is-skel .chips-arrow { display: none; }
+  .chip.skel { padding: 0; opacity: 0.65; pointer-events: none; box-shadow: none; }
   .chip.active {
     background: var(--chip-active-bg);
     color: var(--chip-active-fg);
@@ -492,10 +496,10 @@
 
   .empty {
     grid-column: 1 / -1;
-    min-height: 160px; display: flex; align-items: center; justify-content: center;
+    min-height: 70px; display: flex; align-items: center; justify-content: center;
     text-align: center;
     color: var(--text-3);
-    padding: 20px 24px;
+    padding: 16px 24px;
     font-size: 15.5px;
   }
 

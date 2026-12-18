@@ -407,8 +407,7 @@
   .modal-box :is(.about-scroll, .acc-list, .pl-pick-list, .dl-err-list) { margin-inline: -22px; padding-inline: 22px; }
   .about-box .about-scroll { margin-inline: -16px; padding-inline: 16px; }
   .acc-row { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); flex-shrink: 0; }
-  .acc-slot { height: 66px; flex-shrink: 0; border-radius: 14px; border: 1px dashed var(--line); background: color-mix(in srgb, var(--text) 2%, transparent); }
-  @media (max-height: 540px) { .acc-slot { display: none; } }
+
   .st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
   .st-valid    { --st: #15803d; --st-bg: rgba(22, 163, 74, 0.15); }
   .st-invalid  { --st: #dc2626; --st-bg: rgba(220, 38, 38, 0.14); }
@@ -434,7 +433,6 @@
 
   .acc-manual-hint { font-size: 12.5px; color: var(--text-2); line-height: 1.55; margin: 4px 0 2px; }
   .acc-manual-hint a { color: var(--accent); text-decoration: none; }
-  .vip-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
   .qual-seg {
     display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 3px; border-radius: var(--r-pill);
     background: var(--card); border: 1px solid var(--line);
@@ -604,15 +602,14 @@
   @media (max-width: 420px) { .update-btns .btn { padding: 0 11px; font-size: 12.5px; } }
 
   @media (max-width: 719.98px) {
-    .hide-sm { display: none !important; }
     .row-actions { --act-gap: 4px; }
   }
-  @media (min-width: 720px) and (max-width: 1023.98px) {
+  @media (min-width: 720px) and (max-width: 1119.98px) {
     .bar .source-seg .src-btn { padding: 0 10px; }
   }
   /* 兼容 Android 6.0 等旧版 Chromium（不支持 Flex gap）：统一用 margin 替代主要 Flex 容器间距 */
   .brand, .header-right, .theme-dots, .bar, .chips, .source-seg,
-  .row, .vip-actions {
+  .row {
     gap: 0 !important;
   }
   .brand > * + * { margin-left: 12px; }
@@ -623,7 +620,6 @@
   .chips > * + * { margin-left: 10px; }
   .source-seg > * + * { margin-left: 4px; }
   .row > * + * { margin-left: 12px; }
-  .vip-actions > * + * { margin-left: 8px; }
   @media (hover: none), (max-width: 719px) {
     .queue-box .row > * + *, .queue-drag-ghost > * + * { margin-left: 6px; }
   }

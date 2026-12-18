@@ -246,6 +246,15 @@
     if (typeof syncDockTools === 'function') syncDockTools();
   }
 
+  function syncTrackHeaders(item) {
+    const sub = trackSubtitle(item);
+    $('nowTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
+    $('nowSub').textContent = sub;
+    $('bigTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
+    $('bigSub').textContent = sub;
+    renderBigMetaTags(item);
+  }
+
   function renderBigMetaTags(item) {
     const box = $('bigMetaTags');
     if (!box) return;
@@ -561,12 +570,7 @@
     state.waitOnlineResume = false;
     state.historyRecorded = false;
     state.current = idx;
-    const sub = trackSubtitle(item);
-    $('nowTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-    $('nowSub').textContent = sub;
-    $('bigTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-    $('bigSub').textContent = sub;
-    renderBigMetaTags(item);
+    syncTrackHeaders(item);
     syncTransportStates();
 
     isSwitchingTrack = true;
@@ -686,12 +690,7 @@
       markQueueDirty(); delete state.queue._title;
       state.queue.push(item);
       state.current = 0;
-      const sub = trackSubtitle(item);
-      $('nowTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-      $('nowSub').textContent = sub;
-      $('bigTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-      $('bigSub').textContent = sub;
-      renderBigMetaTags(item);
+      syncTrackHeaders(item);
       if (item.pic) setCover(item.pic);
       saveQueueState(true);
       renderQueue();
