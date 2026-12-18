@@ -769,6 +769,13 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
         onToggleFavorite = { toggleFavorite(it) },
         onAddToPlaylist = { showPickOrCreatePlaylistDialog(it) },
         onToast = { toast(it) },
+        onOpenSettings = { showAboutDialog() },
+        hasUpdateBadge = { hasVisibleUpdateBadge() },
+        globalMenuEntries = { globalHeaderMenuEntries() },
+        onShowDropdown = { anchor, entries -> showDropdownPopup(anchor, entries, alignRight = true) },
+        dockOverflowProvider = { dockOverflowFlags() },
+        bottomInsetProvider = { dockWrap.height },
+        onPanelChanged = { updateMiniPlayer() },
         onDownload = if (features.canWriteLibrary) ({ track: TrackItem -> enqueueDownloads(listOf(track)) }) else null,
         onDeleteLocal = if (features.canWriteLibrary) ({ track: TrackItem -> confirmDeleteLocalTrack(track) }) else null,
         onBatchDownloadQueue = if (features.canWriteLibrary) ({ enqueueDownloads(eng.queue) }) else null,
@@ -787,12 +794,12 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
         initialPanel = initialPanel
     ).also {
         it.setOnDismissListener {
-            listCardWrap.visibility = View.VISIBLE; updateTabStyles(); syncBackCallback()
+            listCardWrap.visibility = View.VISIBLE; updateTabStyles(); updateMiniPlayer(); syncBackCallback()
             restoreListFocusPending = true
             if (prevFocus != null && prevFocus.isAttachedToWindow && prevFocus.isFocusable) prevFocus.post { prevFocus.requestFocus() } else restoreFocusAfterRefresh()
         }
         listCardWrap.visibility = View.INVISIBLE
-        it.show(); updateTabStyles(); syncBackCallback()
+        it.show(); updateTabStyles(); updateMiniPlayer(); syncBackCallback()
         if (downloadRunning) syncNowPlayingDownloadBar()
     }
 }

@@ -71,6 +71,7 @@ class PlayerActivity : Activity() {
     internal val isSearchEtReady: Boolean get() = ::searchEt.isInitialized
     internal val isSearchFieldReady: Boolean get() = ::searchFieldBox.isInitialized
     internal val isLoadMoreFooterReady: Boolean get() = ::loadMoreFooterWrap.isInitialized
+    internal val isListSkeletonReady: Boolean get() = ::listSkeletonBox.isInitialized
 
     internal val io = Executors.newCachedThreadPool()
     internal val main = Handler(Looper.getMainLooper())
@@ -261,6 +262,8 @@ class PlayerActivity : Activity() {
     internal lateinit var emptyHintIcon: ImageView
     internal lateinit var emptyHintTv: TextView
     internal lateinit var emptyActionBtn: TextView
+    internal lateinit var listSkeletonBox: LinearLayout
+    internal var listSkeletonAnim: android.animation.ObjectAnimator? = null
     internal lateinit var loadMoreFooterWrap: FrameLayout
     internal lateinit var loadMoreFooterBtn: TextView
     internal lateinit var dockWrap: LinearLayout
@@ -763,7 +766,7 @@ class PlayerActivity : Activity() {
                 if (inNav) {
                     if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
                     if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                        if (miniBar.visibility == View.VISIBLE && miniInfoBox.requestFocus()) return true
+                        if (miniBar.visibility == View.VISIBLE && miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
                         focusContentFromDock()
                         return true
                     }
@@ -824,6 +827,8 @@ class PlayerActivity : Activity() {
         if (::miniPlayBtn.isInitialized) syncBreathing(miniPlayBtn, false)
         localScanAnim?.cancel()
         localScanAnim = null
+        listSkeletonAnim?.cancel()
+        listSkeletonAnim = null
         sweepPending = null
         localScanPollRunnable = null
         slowLoadRunnable = null
