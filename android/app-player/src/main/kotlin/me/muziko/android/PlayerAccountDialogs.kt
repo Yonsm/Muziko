@@ -208,11 +208,10 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
                 addView(TextView(this@showAboutDialog).apply { text = tr("内置核心", "Built-in"); textSize = 12f; typeface = MUZIKO_MEDIUM_TYPEFACE; setTextColor(th.text) }, gap())
             } else {
                 val webUrl = features.remoteUrl
-                addView(TextView(this@showAboutDialog).apply {
+                addView(focusableTextWrap(th, TextView(this@showAboutDialog).apply {
                     text = webUrl.ifEmpty { tr("远程服务", "Remote") }; textSize = 12f; typeface = Typeface.MONOSPACE
                     setTextColor(if (webUrl.isNotEmpty()) th.accent else th.text); gravity = Gravity.END or Gravity.CENTER_VERTICAL; maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE
-                    if (webUrl.isNotEmpty()) { isFocusable = true; background = focusableBg(Color.TRANSPARENT, dp(6), th.accent); setOnClickListener { copyToClipboard(webUrl) } }
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+                }, if (webUrl.isNotEmpty()) ({ copyToClipboard(webUrl) }) else null, wrapFlexible = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
                 if (features.remoteError.isNotEmpty()) addView(miniBadge(tr("未连接", "Offline"), th.danger, roundRect(alphaColor(th.danger, 0.12f), dp(11))), gap())
                 else if (ro) addView(miniBadge(tr("只读", "Read-only"), th.text2, cardBorderBg(th.card, th.line, dp(11))), gap())
             }
@@ -438,26 +437,30 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(8), dp(6), dp(8), dp(6))
                 }
-                val cb = android.widget.CheckBox(this).apply {
-                    isChecked = r.on; isFocusable = true; tag = "${r.id}:sw"
-                    minWidth = 0; minHeight = 0
-                    buttonTintList = android.content.res.ColorStateList.valueOf(if (r.on) th.accent else th.text3)
+                val toggleBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    isFocusable = true; tag = "${r.id}:sw"
+                    setPadding(dp(2), dp(2), dp(8), dp(2))
                     background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
                     setOnClickListener {
-                        if (busy || saving) { isChecked = r.on; return@setOnClickListener }
+                        if (busy || saving) return@setOnClickListener
                         runOp(toggle = r.id, focusTag = "${r.id}:sw")
                     }
                 }
-                row.addView(cb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(4) })
+                val cb = android.widget.CheckBox(this).apply {
+                    isChecked = r.on; isFocusable = false; isClickable = false
+                    minWidth = 0; minHeight = 0; background = null
+                    buttonTintList = android.content.res.ColorStateList.valueOf(if (r.on) th.text else th.text3)
+                }
+                toggleBox.addView(cb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(4) })
                 val tv = TextView(this).apply {
                     text = r.label; textSize = 13.5f
                     typeface = if (level == 0) MUZIKO_MEDIUM_TYPEFACE else Typeface.DEFAULT
                     setTextColor(if (level == 2) th.text2 else th.text)
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    setOnClickListener { runOp(toggle = r.id, focusTag = "${r.id}:sw") }
-                    isFocusable = false
                 }
-                row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
+                toggleBox.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(toggleBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) })
                 if (g.isNotEmpty()) {
                     val upBtn = makeActionBtn("↑", pos > (grpFirst[g] ?: pos), "${r.id}:up") { runOp(move = "${r.id}:up", focusTag = "${r.id}:up") }
                     val dnBtn = makeActionBtn("↓", pos < (grpLast[g] ?: pos), "${r.id}:down") { runOp(move = "${r.id}:down", focusTag = "${r.id}:down") }
@@ -470,8 +473,8 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
                     ?: c.rows.getOrNull(pos - 1))?.let { "${it.id}:sw" }
                 val delBtn = makeActionBtn("✕", r.id != "library", "${r.id}:del") { runOp(del = r.id, focusTag = nextFocus) }
                 row.addView(delBtn, LinearLayout.LayoutParams(dp(28), dp(28)))
-                if (firstFocus == null) firstFocus = cb
-                if (savedTag == cb.tag) targetFocus = cb
+                if (firstFocus == null) firstFocus = toggleBox
+                if (savedTag == toggleBox.tag) targetFocus = toggleBox
                 rowsBox.addView(row)
             }
             rowsScroll.post {
@@ -591,6 +594,24 @@ internal fun PlayerActivity.aboutCustomRow(label: String, th: MuzikoTheme, first
     })
 }
 
+internal fun PlayerActivity.focusableTextWrap(
+    th: MuzikoTheme,
+    tv: TextView,
+    onClick: (() -> Unit)? = null,
+    wrapFlexible: Boolean = false
+): View {
+    if (onClick != null) {
+        tv.isFocusable = true
+        tv.background = focusableBg(Color.TRANSPARENT, dp(8), th.accent)
+        tv.setPadding(dp(8), dp(4), dp(8), dp(4))
+        tv.setOnClickListener { onClick() }
+    }
+    if (!wrapFlexible) return tv
+    return FrameLayout(this).apply {
+        addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
+    }
+}
+
 private fun PlayerActivity.aboutInfoRow(
     label: String,
     value: String,
@@ -599,17 +620,12 @@ private fun PlayerActivity.aboutInfoRow(
     mono: Boolean = false,
     linkUrl: String? = null
 ): LinearLayout = aboutCustomRow(label, th, first) {
-    TextView(this@aboutInfoRow).apply {
+    focusableTextWrap(th, TextView(this@aboutInfoRow).apply {
         text = value
         textSize = 12.5f
         typeface = if (mono) Typeface.MONOSPACE else MUZIKO_MEDIUM_TYPEFACE
         setTextColor(if (linkUrl != null) th.accent else th.text)
-        if (linkUrl != null) {
-            isFocusable = true
-            background = focusableBg(Color.TRANSPARENT, dp(6), th.accent)
-            setOnClickListener { openExternalUrl(linkUrl) }
-        }
-    }
+    }, linkUrl?.let { u -> { openExternalUrl(u) } })
 }
 
 private fun PlayerActivity.isPhoneSheet(): Boolean = !isTv

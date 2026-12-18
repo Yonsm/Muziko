@@ -1200,19 +1200,14 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
     }
     fun addInfoRowView(lbl: String, value: String, copyable: Boolean, first: Boolean) {
         infoCard.addView(aboutCustomRow(lbl, th, first = first, flexibleValue = true) {
-            TextView(this@showTrackInfoDialog).apply {
+            focusableTextWrap(th, TextView(this@showTrackInfoDialog).apply {
                 text = value
                 textSize = 12.5f
                 setTextColor(th.text)
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.MIDDLE
-                if (copyable) {
-                    isFocusable = true
-                    background = focusableBg(Color.TRANSPARENT, dp(6), th.accent)
-                    setOnClickListener { copyToClipboard(value) }
-                }
-            }
+            }, if (copyable) ({ copyToClipboard(value) }) else null, wrapFlexible = true)
         })
     }
     rows.forEachIndexed { idx, (lbl, value, copyable) -> addInfoRowView(lbl, value, copyable, idx == 0) }
