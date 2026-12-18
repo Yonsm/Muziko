@@ -46,7 +46,6 @@
   }
   body.sheet-embedded header { position: fixed; top: 0; left: 0; right: 0; }
   body.sheet-embedded header .header-inner .sheet-seg { display: inline-flex; }
-  body.sheet-embedded .brand-sub { display: none; }
   body.sheet-embedded .tab-btn.active { color: var(--text-2); background: transparent; box-shadow: none; }
   @media (max-width: 579.98px) {
     body.sheet-embedded .brand-title { display: none; }
