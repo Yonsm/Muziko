@@ -1299,9 +1299,19 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         let targetH = min(maxContentH, max(120, measured))
         let root: AnyView = measured > maxContentH
             ? AnyView(ScrollView(.vertical, showsIndicators: true) { bodyView }.muzikoScrollEdgeDividers().frame(width: targetW, height: targetH))
-            : AnyView(bodyView.frame(width: targetW))
+            : AnyView(bodyView.frame(width: targetW).background(GeometryReader { [weak self, weak win] geo in
+                Color.clear.onValueChange(of: ceil(geo.size.height)) { newH in
+                    let clamped = min(maxContentH, max(120, newH))
+                    guard let win, clamped > 0, abs(clamped - win.contentLayoutRect.height) >= 1 else { return }
+                    DispatchQueue.main.async {
+                        guard let self, win.isVisible, abs(clamped - win.contentLayoutRect.height) >= 1 else { return }
+                        win.setContentSize(NSSize(width: targetW, height: clamped))
+                        self.centerDialog(win, on: win.parent)
+                    }
+                }
+            }))
         let hc = NSHostingController(rootView: root)
-        if #available(macOS 13.0, *) { hc.sizingOptions = measured > maxContentH ? [] : [.preferredContentSize] }
+        if #available(macOS 13.0, *) { hc.sizingOptions = [] }
         win.contentViewController = hc
         win.maxSize = NSSize(width: targetW, height: maxFrameH)
         win.setContentSize(NSSize(width: targetW, height: targetH))
@@ -1314,7 +1324,10 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) {
         guard let win = notification.object as? MacDialogWindow, win.isVisible else { return }
-        centerDialog(win, on: win.parent)
+        DispatchQueue.main.async { [weak self, weak win] in
+            guard let self, let win, win.isVisible else { return }
+            self.centerDialog(win, on: win.parent)
+        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -1411,8 +1424,8 @@ final class MacToastHost {
         let maxPillW = max(220, min(460, (anchorWindow()?.frame.width ?? 520) - 32))
         let pill = MuzikoToastPillView(text: persist && !pushing ? "\(message)  ×" : message, isError: isError, pal: pal, onTap: pushing ? nil : onDismiss).padding(16).frame(maxWidth: maxPillW)
         let hc = NSHostingController(rootView: pill)
-        hc.view.layoutSubtreeIfNeeded()
-        let fit = hc.view.fittingSize
+        if #available(macOS 13.0, *) { hc.sizingOptions = [] }
+        let fit = hc.sizeThatFits(in: CGSize(width: maxPillW + 32, height: .greatestFiniteMagnitude))
         p.contentViewController = hc
         p.setContentSize(NSSize(width: min(maxPillW + 32, max(120, ceil(fit.width))), height: max(56, ceil(fit.height))))
         position(panel: p)
