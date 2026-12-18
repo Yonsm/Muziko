@@ -3,7 +3,7 @@ namespace Muziko {
     /**
      * 平台账号管理弹窗（对标 macOS 一级扁平弹窗 500×524；只读模式保留概览列表）。
      */
-    public class MemberDialog : Gtk.Window {
+    public class MemberDialog : ModalWindow {
         private PlaybackController controller;
         private ServiceSummary summary;
         private MuzikoClient client;
@@ -53,11 +53,7 @@ namespace Muziko {
         public signal void vips_updated (GenericArray<VIPStatus>? list);
 
         public MemberDialog (Gtk.Window parent, PlaybackController ctrl, ServiceSummary summary) {
-            Object (
-                transient_for: parent,
-                modal: true,
-                title: tr ("平台账号", "Accounts")
-            );
+            base (parent, tr ("平台账号", "Accounts"), 500, 500);
             this.controller = ctrl;
             this.summary = summary;
             this.client = new MuzikoClient ();
@@ -69,27 +65,18 @@ namespace Muziko {
             if (summary.read_only || vip_platforms.length == 0) {
                 int rows_n = int.max (1, (int) vip_platforms.length);
                 int dyn_h = 116 + rows_n * 66 + (rows_n - 1) * 10;
-                prepare_modal_window (this, parent, 500, dyn_h);
+                clamp_dialog_size (this, parent, 500, dyn_h);
                 build_readonly_ui ();
             } else {
-                prepare_modal_window (this, parent, 500, 500);
                 build_flat_ui ();
             }
 
             this.close_request.connect (() => { alive = false; stop_qr_poll (); return false; });
 
-            var key_ctrl = new Gtk.EventControllerKey ();
-            key_ctrl.key_pressed.connect ((k) => {
-                if (k == Gdk.Key.Escape) { close (); return true; }
-                return false;
-            });
-            ((Gtk.Widget) this).add_controller (key_ctrl);
-
             load_vips ();
         }
 
         private void build_readonly_ui () {
-            set_titlebar (new ModalHeader (tr ("平台账号", "Accounts")));
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             root.vexpand = true;
@@ -104,11 +91,11 @@ namespace Muziko {
             sc.child = list_box;
             root.append (sc);
             outer.append (root);
-            child = wrap_dialog_with_toast (this, outer, controller, 10, false);
+            set_modal_body (outer, controller, 10);
         }
 
         private void build_flat_ui () {
-            var header = new ModalHeader (tr ("平台账号", "Accounts"));
+            var header = modal_header;
             if (vip_platforms.length > 1) {
                 plat_seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2);
                 plat_seg.add_css_class ("mz-modal-seg");
@@ -135,7 +122,6 @@ namespace Muziko {
             } else {
                 header.set_title_text (platform_display_name (vip_platforms[0].id));
             }
-            set_titlebar (header);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
@@ -225,7 +211,7 @@ namespace Muziko {
             root.append (manual_box);
 
             outer.append (root);
-            child = wrap_dialog_with_toast (this, outer, controller, 10, false);
+            set_modal_body (outer, controller, 10);
 
             active_platform = vip_platforms[0].id;
         }
@@ -607,7 +593,7 @@ namespace Muziko {
         }
     }
 
-    public class TransferDialog : Gtk.Window {
+    public class TransferDialog : ModalWindow {
         public signal void imported (string kind, ServiceSummary? health, GenericArray<VIPStatus>? vips);
 
         private PlaybackController controller;
@@ -640,14 +626,13 @@ namespace Muziko {
 
         public TransferDialog (Gtk.Window parent, PlaybackController ctrl, string kind) {
             string kl = kind == "vip" ? tr ("平台账号", "Platform Accounts") : (kind == "sources" ? tr ("动态音源", "Dynamic Sources") : tr ("用户数据", "User Data"));
-            Object (transient_for: parent, modal: true, title: tr (@"$(kl)迁移", @"$kl Transfer"));
-            prepare_modal_window (this, parent, 500, 500);
+            base (parent, tr (@"$(kl)迁移", @"$kl Transfer"), 500, 500);
             this.controller = ctrl;
             this.kind = kind;
             this.kind_label = kl;
             close_request.connect (() => { alive = false; stop_session (); return false; });
 
-            var header = new ModalHeader (this.title);
+            var header = modal_header;
             var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             seg.add_css_class ("mz-modal-seg"); seg.halign = Gtk.Align.CENTER;
             btn_tab_qr = new Gtk.Button.with_label (tr ("扫码", "Scan")); btn_tab_qr.add_css_class ("mz-chip");
@@ -658,7 +643,6 @@ namespace Muziko {
             header.set_center_widget (seg);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            set_titlebar (header);
 
             var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             root.vexpand = true;
@@ -731,7 +715,7 @@ namespace Muziko {
             root.append (text_box);
 
             outer.append (root);
-            child = wrap_dialog_with_toast (this, outer, ctrl, 10);
+            set_modal_body (outer, ctrl, 10);
             sync_text_input_ui ();
             switch_tab (true);
         }
