@@ -770,7 +770,7 @@
       if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'sort']);
       if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
       const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
-      if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
+      if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), '→' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
     }
     if (items.length) items.push(null);
     if (!state.readOnly) items.push(['src', tr('动态音源', 'Sources'), false, 'sliders']);

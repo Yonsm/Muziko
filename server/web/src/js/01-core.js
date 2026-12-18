@@ -151,7 +151,7 @@
     { id: 'order', label: tr('顺序播放', 'Sequential'), ico: 'order' },
   ];
   const SORT_MODES = ['', 'title', 'title_desc', 'artist', 'artist_desc'];
-  const sortLabel = (m) => ({ title: tr('标题升序', 'Title ↑'), title_desc: tr('标题降序', 'Title ↓'), artist: tr('歌手升序', 'Artist ↑'), artist_desc: tr('歌手降序', 'Artist ↓') }[m] || tr('默认排序', 'Default'));
+  const sortLabel = (m) => ({ title: tr('标题升序', 'Title↑'), title_desc: tr('标题降序', 'Title↓'), artist: tr('歌手升序', 'Artist↑'), artist_desc: tr('歌手降序', 'Artist↓') }[m] || tr('默认排序', 'Default'));
 
   const state = {
     sources: ['library'],
