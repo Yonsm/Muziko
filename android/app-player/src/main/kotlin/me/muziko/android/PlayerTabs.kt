@@ -277,9 +277,13 @@ internal fun PlayerActivity.switchTab(tab: String) {
     } else {
         pinHeaderToTop()
     }
+    fadeListContent()
+}
+
+internal fun PlayerActivity.fadeListContent() {
     listCardWrap.animate().cancel()
     listCardWrap.alpha = 0.35f
-    listCardWrap.animate().alpha(1f).setDuration(120).start()
+    listCardWrap.animate().alpha(1f).setDuration(120L).start()
 }
 
 internal fun PlayerActivity.updateTabStyles() {
@@ -792,14 +796,19 @@ private fun PlayerActivity.renderRadioTabImpl() {
             cardsScroll.visibility = View.VISIBLE
             val cats = radios.map { it.displayCategory }.distinct()
             if (selectedRadioCat.isNotEmpty() && selectedRadioCat !in cats) selectedRadioCat = ""
+            val pickCat: (String) -> Unit = { cat ->
+                if (selectedRadioCat != cat) {
+                    selectedRadioCat = cat
+                    renderRadioTab()
+                    fadeListContent()
+                }
+            }
             addBarChip(cardsScroll, cardsContainer, tr("全部 (${radios.size})", "All (${radios.size})"), selectedRadioCat.isEmpty()) {
-                selectedRadioCat = ""
-                renderRadioTab()
+                pickCat("")
             }
             for (c in cats) {
                 addBarChip(cardsScroll, cardsContainer, c, selectedRadioCat == c) {
-                    selectedRadioCat = c
-                    renderRadioTab()
+                    pickCat(c)
                 }
             }
             radios.filter { r ->
@@ -868,25 +877,29 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
 
     if (rebuildChips) {
         chipsContainer.removeAllViews()
+        fun switchMine(mode: String) {
+            if (mineMode == mode) return
+            mineMode = mode; userStore.setMineTab(mode); renderMineTab(); fadeListContent()
+        }
         addBarChip(chipsScroll, chipsContainer, tr("最近播放", "Recent"), mineMode == "hist") {
-            mineMode = "hist"; userStore.setMineTab("hist"); renderMineTab()
+            switchMine("hist")
         }
         addBarChip(chipsScroll, chipsContainer, if (favorites.isEmpty()) tr("音乐收藏", "Music") else tr("音乐收藏 (${favorites.size})", "Music (${favorites.size})"), mineMode == "fav") {
-            mineMode = "fav"; userStore.setMineTab("fav"); renderMineTab()
+            switchMine("fav")
         }
         if (features.podcast && podCount > 0) {
             addBarChip(chipsScroll, chipsContainer, tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
-                mineMode = "podcast"; userStore.setMineTab("podcast"); renderMineTab()
+                switchMine("podcast")
             }
         }
         if (features.radio && radSubs.isNotEmpty()) {
             addBarChip(chipsScroll, chipsContainer, tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
-                mineMode = "radio"; userStore.setMineTab("radio"); renderMineTab()
+                switchMine("radio")
             }
         }
         val localLbl = if (customPls.isEmpty()) tr("自建歌单", "Playlists") else tr("自建歌单 (${customPls.size})", "Playlists (${customPls.size})")
         addBarChip(chipsScroll, chipsContainer, localLbl, mineMode == UserStore.PL_LOCAL) {
-            mineMode = UserStore.PL_LOCAL; userStore.setMineTab(UserStore.PL_LOCAL); renderMineTab()
+            switchMine(UserStore.PL_LOCAL)
         }
         for (s in cloudSrcs) {
             val base = features.sourceMeta.firstOrNull { it.id == s }?.playlistName.orEmpty().ifEmpty { features.sourceShortName(s) }
@@ -894,8 +907,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
             val lbl = if (cnt > 0) "$base ($cnt)" else base
             val key = "cloud:$s"
             addBarChip(chipsScroll, chipsContainer, lbl, mineMode == key) {
-                mineMode = key; userStore.setMineTab(key)
-                renderMineTab()
+                switchMine(key)
                 if (!cloudPlaylists.containsKey(s) && !cloudPlLoading.contains(s)) loadCloudPlaylists(s)
             }
         }

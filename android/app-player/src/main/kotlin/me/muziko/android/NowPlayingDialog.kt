@@ -241,19 +241,39 @@ class NowPlayingDialog(
         switchPanel(activePanel, animate = false)
     }
 
+    private var dismissing = false
+
+    private fun animateSheet(open: Boolean, onEnd: (() -> Unit)? = null) {
+        rootView.animate().cancel()
+        rootView.pivotX = rootView.width * 0.5f
+        rootView.pivotY = rootView.height.toFloat()
+        val s = if (open) 1f else 0.985f
+        rootView.animate()
+            .alpha(if (open) 1f else 0f)
+            .translationY(if (open) 0f else dp(16).toFloat())
+            .scaleX(s).scaleY(s)
+            .setDuration(if (open) 220L else 160L)
+            .setInterpolator(if (open) android.view.animation.DecelerateInterpolator(1.6f) else android.view.animation.AccelerateDecelerateInterpolator())
+            .withLayer()
+            .apply { if (onEnd != null) withEndAction(onEnd) }
+            .start()
+    }
+
     override fun show() {
+        dismissing = false
         window?.setWindowAnimations(0)
         window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         window?.setDimAmount(0.32f)
         rootView.alpha = 0f
-        rootView.translationY = dp(56).toFloat()
+        rootView.translationY = dp(16).toFloat()
+        rootView.scaleX = 0.985f
+        rootView.scaleY = 0.985f
         super.show()
         uiHandler.removeCallbacks(sleepTick)
         if (engine.sleepTimerMinutes > 0) uiHandler.post(sleepTick)
         rootView.post {
-            if (!isShowing) return@post
-            rootView.animate().alpha(1f).translationY(0f).setDuration(220L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).withLayer().start()
+            if (!isShowing || dismissing) return@post
+            animateSheet(true)
             focusActivePanel()
         }
     }
@@ -278,6 +298,8 @@ class NowPlayingDialog(
     }
 
     fun dismissImmediate() {
+        dismissing = false
+        if (::rootView.isInitialized) rootView.animate().cancel()
         stopEffects()
         if (isShowing) {
             window?.setWindowAnimations(0)
@@ -286,8 +308,11 @@ class NowPlayingDialog(
     }
 
     override fun dismiss() {
+        if (!isShowing || dismissing) return
         stopEffects()
-        super.dismiss()
+        if (!::rootView.isInitialized) { super.dismiss(); return }
+        dismissing = true
+        animateSheet(false) { dismissing = false; if (isShowing) super.dismiss() }
     }
 
     fun refreshTheme() {
@@ -1071,6 +1096,7 @@ class NowPlayingDialog(
                 addTarget(nowPlayingPanel)
                 addTarget(queuePanel)
                 addTarget(lyricContainer)
+                if (::coverBox.isInitialized) addTarget(coverBox)
             })
         }
         when {
