@@ -241,7 +241,7 @@
       pointer-events: auto;
       flex-direction: row;
       align-items: center;
-      padding: 9px 18px;
+      padding: 9px 16px;
       height: var(--bar-h);
       border-radius: 22px;
       background: var(--card);
@@ -258,15 +258,16 @@
       order: -2;
       width: auto;
       margin-top: 0;
+      padding: 0;
       flex-shrink: 0;
     }
-    .tab-btn { flex: none; width: 72px; }
+    .tab-btn { flex: none; width: 66px; }
     .dock-sep {
       display: block;
       order: -1;
       width: 1px;
       height: 36px;
-      margin: 0 18px;
+      margin: 0 16px;
       background: var(--line-strong);
       flex-shrink: 0;
     }
@@ -279,10 +280,10 @@
     .transport > .t-btn { width: 34px; height: 34px; }
     .transport > .play-main { width: 38px; height: 38px; }
   }
-  @media (min-width: 720px) and (max-width: 1023.98px) {
+  @media (min-width: 720px) and (max-width: 1119.98px) {
     .dock { padding: 9px 12px; }
     .tab-btn { width: 52px; }
-    .dock-sep { margin: 0 8px; }
+    .dock-sep { margin: 0 10px; }
   }
   @media (max-width: 430px) {
     .float-player { padding: 0 10px; }
