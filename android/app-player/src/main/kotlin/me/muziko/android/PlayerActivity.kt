@@ -530,9 +530,9 @@ class PlayerActivity : Activity() {
         when (keyCode) {
             KeyEvent.KEYCODE_MENU -> {
                 val focused = currentFocus
-                val cellIdx = focused?.getTag(R_GRID_IDX_TAG) as? Int
-                if (focused != null && cellIdx != null && isDescendantOf(focused, trackListView)) {
-                    showTrackContextMenu(focused, cellIdx)
+                val cellInfo = focused?.takeIf { isDescendantOf(it, trackListView) }?.let(::findCellFocusInfo)
+                if (cellInfo != null) {
+                    showTrackContextMenu(cellInfo.cell, cellInfo.cellIdx)
                     return true
                 }
                 if (eng?.currentTrack != null) openNowPlaying(0) else showAboutDialog()
@@ -660,31 +660,34 @@ class PlayerActivity : Activity() {
             return super.dispatchKeyEvent(event)
         }
 
-        // L3a: 焦点在列表数据单元格内（单列/多列统一按真实行号与列号导航）
-        val cellIdx = focused.getTag(R_GRID_IDX_TAG) as? Int
-        if (cellIdx != null && isDescendantOf(focused, trackListView)) {
+        // L3a: 焦点在列表数据单元格内（单列/多列统一按行/列与 3 段子焦点导航：0图标 / 1行 / 2更多）
+        val cellInfo = if (isDescendantOf(focused, trackListView)) findCellFocusInfo(focused) else null
+        if (cellInfo != null) {
             val cols = activeListCols().coerceAtLeast(1)
             val rowCount = currentListAdapter()?.count ?: 0
-            val rowPos = (focused.getTag(R_GRID_ROW_TAG) as? Int) ?: (cellIdx / cols)
-            val colIdx = (focused.getTag(R_GRID_COL_TAG) as? Int) ?: (cellIdx % cols)
-            lastFocusedListPos = cellIdx
+            val (rowPos, colIdx, subIdx) = Triple(cellInfo.rowPos, cellInfo.colIdx, cellInfo.subIdx)
+            lastFocusedListPos = cellInfo.cellIdx
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    if (colIdx > 0) focusListCell(rowPos, colIdx - 1, movingDown = false)
-                    else focusHeaderFromListTop()
+                    when {
+                        subIdx > 0 -> focusListCell(rowPos, colIdx, movingDown = false, subIdx = subIdx - 1)
+                        colIdx > 0 -> focusListCell(rowPos, colIdx - 1, movingDown = false, subIdx = 2)
+                        else -> focusHeaderFromListTop()
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (colIdx + 1 < cols && findVisibleCellView(rowPos, colIdx + 1, fallback = false) != null) {
-                        focusListCell(rowPos, colIdx + 1, movingDown = true)
-                    } else {
-                        focusActiveTabButton()
+                    when {
+                        subIdx < 2 -> focusListCell(rowPos, colIdx, movingDown = true, subIdx = subIdx + 1)
+                        colIdx + 1 < cols && findVisibleCellView(rowPos, colIdx + 1, fallback = false) != null ->
+                            focusListCell(rowPos, colIdx + 1, movingDown = true, subIdx = 0)
+                        else -> focusActiveTabButton()
                     }
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (rowPos + 1 < rowCount) {
-                        focusListCell(rowPos + 1, colIdx, movingDown = true)
+                        focusListCell(rowPos + 1, colIdx, movingDown = true, subIdx = subIdx)
                     } else if (loadMoreFooterWrap.visibility == View.VISIBLE && loadMoreFooterBtn.isShown) {
                         trackListView.setSelection(trackListView.count - 1)
                         trackListView.post { loadMoreFooterBtn.requestFocus() }
@@ -695,7 +698,7 @@ class PlayerActivity : Activity() {
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     if (rowPos > 0) {
-                        focusListCell(rowPos - 1, colIdx, movingDown = false)
+                        focusListCell(rowPos - 1, colIdx, movingDown = false, subIdx = subIdx)
                     } else {
                         focusHeaderFromListTop()
                     }

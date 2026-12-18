@@ -83,6 +83,7 @@ internal class NowPlayingDialog(
     private var activePanel = when (initialPanel) { 1 -> 1; 2 -> 2; else -> 0 }
     private var hasCenteredQueue = false
     private var dragQueueIdx = -1
+    private var keyDragVisPos = -1
     private var pendingQueuePreDraw: android.view.ViewTreeObserver.OnPreDrawListener? = null
     private var dragOverIdx = -1
     private var dragGrabOffsetY = 0f
@@ -305,11 +306,21 @@ internal class NowPlayingDialog(
     }
 
     private fun clearQueueDrag() {
-        dragQueueIdx = -1; dragOverIdx = -1
+        dragQueueIdx = -1; dragOverIdx = -1; keyDragVisPos = -1
         if (::queueDropLine.isInitialized) queueDropLine.visibility = View.GONE
         if (::queueDragGhost.isInitialized) { queueDragGhost.visibility = View.GONE; queueDragGhost.setImageDrawable(null) }
         dragGhostBmp?.recycle(); dragGhostBmp = null
         if (::queueList.isInitialized) queueList.requestDisallowInterceptTouchEvent(false)
+    }
+
+    fun handleBack(): Boolean {
+        if (keyDragVisPos >= 0) {
+            keyDragVisPos = -1
+            queueAdapter.notifyDataSetChanged()
+            return true
+        }
+        dismiss()
+        return true
     }
 
     private fun stopEffects() {
@@ -659,9 +670,13 @@ internal class NowPlayingDialog(
             }
             override fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: android.graphics.Rect?): Boolean {
                 val curVis = cachedVisibleQueueIndices.indexOf(engine.currentIndex)
-                val target = (if (curVis in firstVisiblePosition..lastVisiblePosition) curVis else firstVisiblePosition)
-                    .coerceIn(0, (cachedVisibleQueueIndices.lastIndex).coerceAtLeast(0))
-                val mainArea = (getChildAt(target - firstVisiblePosition) as? ViewGroup)?.getChildAt(0)
+                val safeTop = paddingTop
+                val safeBot = (height - paddingBottom).coerceAtLeast(safeTop + dp(56))
+                val curRow = if (curVis in firstVisiblePosition..lastVisiblePosition) getChildAt(curVis - firstVisiblePosition) else null
+                val target = if (curRow != null && curRow.top >= safeTop && curRow.bottom <= safeBot) curVis
+                    else findVisibleQueuePos(fromBottom = direction == View.FOCUS_UP).coerceAtLeast(0)
+                val rowVg = getChildAt(target - firstVisiblePosition) as? ViewGroup
+                val mainArea = rowVg?.getChildAt(1)?.takeIf { it.isFocusable } ?: rowVg?.getChildAt(0)
                 if (mainArea != null && mainArea.isFocusable && mainArea.requestFocus()) return true
                 return super.onRequestFocusInDescendants(direction, previouslyFocusedRect)
             }
@@ -695,37 +710,43 @@ internal class NowPlayingDialog(
     }
 
     private class QueueRowHolder(
-        val cover: ImageView, val t1: TextView, val t2: TextView, val vipTv: TextView,
+        val cover: ImageView, val mainArea: LinearLayout, val t1: TextView, val t2: TextView, val vipTv: TextView,
         val dragIv: ImageView, val moreBtn: ImageView,
         var visPos: Int = -1,
         var rowBg: Int = Int.MIN_VALUE, var coverBg: Int = Int.MIN_VALUE, var vipBg: Int = Int.MIN_VALUE,
-        var dragColor: Int = Int.MIN_VALUE, var moreColor: Int = Int.MIN_VALUE
+        var focusAccent: Int = Int.MIN_VALUE, var dragKey: Int = Int.MIN_VALUE, var moreColor: Int = Int.MIN_VALUE
     )
 
     private fun createQueueRow(): LinearLayout {
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            setPadding(dp(8), dp(7), dp(4), dp(7))
+            setPadding(dp(8), dp(6), dp(4), dp(6))
         }
-        val cover = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true }
+        val cover = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
+            isFocusable = true; isClickable = true; contentDescription = tr("播放 / 暂停", "Play / Pause")
+        }
+        row.addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(6) })
         val t1 = TextView(ctx).apply { textSize = 14.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val t2 = TextView(ctx).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; addView(t1); addView(t2) }
         val vipTv = TextView(ctx).apply { textSize = 10f; setTypeface(null, Typeface.BOLD); setPadding(dp(6), dp(2), dp(6), dp(2)); visibility = View.GONE }
         val mainArea = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isFocusable = true
-            setPadding(dp(2), dp(2), dp(4), dp(2))
-            addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(11) })
+            setPadding(dp(5), dp(4), dp(4), dp(4))
             addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(vipTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
         }
         row.addView(mainArea, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(2) })
-        val dragIv = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER; isFocusable = false; alpha = 0.72f; contentDescription = tr("拖动排序", "Drag to reorder") }
-        row.addView(dragIv, LinearLayout.LayoutParams(dp(22), dp(36)).apply { rightMargin = dp(2) })
+        val dragIv = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER; isFocusable = true; isClickable = true; alpha = 0.78f
+            contentDescription = tr("排序", "Reorder")
+        }
+        row.addView(dragIv, LinearLayout.LayoutParams(dp(28), dp(36)).apply { rightMargin = dp(2) })
         val moreBtn = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER; isFocusable = true; alpha = 0.78f; contentDescription = tr("更多操作", "More") }
         row.addView(moreBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
-        row.tag = QueueRowHolder(cover, t1, t2, vipTv, dragIv, moreBtn)
+        row.tag = QueueRowHolder(cover, mainArea, t1, t2, vipTv, dragIv, moreBtn)
         return row
     }
 
@@ -733,22 +754,38 @@ internal class NowPlayingDialog(
         val h = row.tag as QueueRowHolder
         h.visPos = visPos
         val active = position == engine.currentIndex
-        val wantRowBg = when { position == dragQueueIdx -> th.cardHover; active -> th.accentSoft; else -> Color.TRANSPARENT }
+        val keyDragging = visPos == keyDragVisPos
+        val wantRowBg = when { position == dragQueueIdx -> th.cardHover; keyDragging || active -> th.accentSoft; else -> Color.TRANSPARENT }
         if (h.rowBg != wantRowBg) { h.rowBg = wantRowBg; row.background = roundRect(wantRowBg, dp(14)) }
         row.alpha = if (position == dragQueueIdx) 0.28f else 1f
 
-        val mainArea = row.getChildAt(0)
-        val canDrag = !ctx.isTelevision() && cachedVisibleQueueIndices.size > 1
+        val canDrag = cachedVisibleQueueIndices.size > 1
         h.dragIv.visibility = if (canDrag) View.VISIBLE else View.GONE
-        if (h.dragColor != th.text3) {
-            h.dragColor = th.text3
-            h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, th.text3, dp(15)))
-            mainArea.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
+        if (h.focusAccent != th.accent) {
+            h.focusAccent = th.accent
+            h.cover.foreground = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
+            h.mainArea.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
         }
-        mainArea.setOnClickListener {
+        val dragKey = (if (keyDragging) th.accent else th.text3) xor (th.accent shl 1) xor (if (keyDragging) 0x55 else 0)
+        if (h.dragKey != dragKey) {
+            h.dragKey = dragKey
+            h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, if (keyDragging) th.accent else th.text3, dp(15)))
+            h.dragIv.background = focusRingBg(if (keyDragging) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
+        }
+        h.cover.setOnClickListener {
+            if (position == engine.currentIndex) engine.togglePlayPause() else engine.playIndex(position)
+        }
+        h.mainArea.setOnClickListener {
             if (position == engine.currentIndex) {
                 if (engine.isPlaying || engine.isBuffering) { if (!isThreeColLayout) switchPanel(0) } else engine.resume()
             } else engine.playIndex(position)
+        }
+        h.dragIv.setOnClickListener {
+            if (cachedVisibleQueueIndices.size <= 1) return@setOnClickListener
+            keyDragVisPos = if (keyDragVisPos == visPos) -1 else visPos
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            queueAdapter.notifyDataSetChanged()
+            focusQueueChildBeforeDraw(visPos, 2)
         }
         h.dragIv.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
@@ -964,14 +1001,14 @@ internal class NowPlayingDialog(
 
     private fun focusQueueRow(
         visPos: Int = cachedVisibleQueueIndices.indexOf(engine.currentIndex).coerceAtLeast(0),
-        childIdx: Int = 0
+        childIdx: Int = 1
     ): Boolean {
         if (cachedVisibleQueueIndices.isEmpty()) return false
         val target = visPos.coerceIn(0, cachedVisibleQueueIndices.lastIndex)
         val first = queueList.firstVisiblePosition; val last = queueList.lastVisiblePosition
         val row = if (last >= first && target in first..last) queueList.getChildAt(target - first) as? ViewGroup else null
         val fullyVisible = row != null && queueList.height > 0 && row.top >= queueList.paddingTop && row.bottom <= queueList.height - queueList.paddingBottom
-        val wantChild = if (fullyVisible) (row?.getChildAt(childIdx)?.takeIf { it.isShown && it.isFocusable } ?: row?.getChildAt(0)) else null
+        val wantChild = if (fullyVisible) (row?.getChildAt(childIdx)?.takeIf { it.isShown && it.isFocusable } ?: row?.getChildAt(1) ?: row?.getChildAt(0)) else null
         if (wantChild != null && wantChild.isAttachedToWindow && wantChild.requestFocus()) return true
         if (!fullyVisible) {
             val rowH = row?.height?.takeIf { it > 0 } ?: dp(58)
@@ -1001,20 +1038,35 @@ internal class NowPlayingDialog(
         if (!focusLyricList() && !(isQueueVisible && focusQueueRow()) && !focusLeftColumn()) focusTopBar()
     }
 
+    private fun findVisibleQueuePos(fromBottom: Boolean): Int {
+        if (cachedVisibleQueueIndices.isEmpty() || queueList.childCount <= 0) return -1
+        val safeTop = queueList.paddingTop
+        val safeBot = (queueList.height - queueList.paddingBottom).coerceAtLeast(safeTop + dp(56))
+        val first = queueList.firstVisiblePosition
+        val range = if (fromBottom) (queueList.childCount - 1) downTo 0 else 0 until queueList.childCount
+        for (i in range) {
+            val v = queueList.getChildAt(i) ?: continue
+            if (v.top >= safeTop && v.bottom <= safeBot) return (first + i).coerceIn(0, cachedVisibleQueueIndices.lastIndex)
+        }
+        for (i in range) {
+            val v = queueList.getChildAt(i) ?: continue
+            if (v.bottom > safeTop + dp(8) && v.top < safeBot - dp(8)) return (first + i).coerceIn(0, cachedVisibleQueueIndices.lastIndex)
+        }
+        return (if (fromBottom) queueList.lastVisiblePosition else first).coerceIn(0, cachedVisibleQueueIndices.lastIndex)
+    }
+
     fun focusFromDock(): Boolean {
         if (!isShowing || !::rootView.isInitialized) return false
         if (!isThreeColLayout && activePanel == 1) {
-            if (cachedVisibleQueueIndices.isNotEmpty()) {
-                val lastVis = queueList.lastVisiblePosition.coerceIn(0, cachedVisibleQueueIndices.lastIndex)
-                if (focusQueueRow(lastVis)) return true
-            }
+            val lastVis = findVisibleQueuePos(fromBottom = true)
+            if (lastVis >= 0 && focusQueueRow(lastVis)) return true
             return focusTopBar(preferQueue = true)
         }
         if (focusLeftColumn(preferBottom = true)) return true
         if (focusLyricList(fromBottom = true)) return true
-        if (isQueueVisible && cachedVisibleQueueIndices.isNotEmpty()) {
-            val lastVis = queueList.lastVisiblePosition.coerceIn(0, cachedVisibleQueueIndices.lastIndex)
-            if (focusQueueRow(lastVis)) return true
+        if (isQueueVisible) {
+            val lastVis = findVisibleQueuePos(fromBottom = true)
+            if (lastVis >= 0 && focusQueueRow(lastVis)) return true
         }
         return focusTopBar()
     }
@@ -1274,7 +1326,7 @@ internal class NowPlayingDialog(
             val favVer = UserStore.get(ctx).playlistVersion
             ifChanged("queue", "${engine.queueVersion}|${engine.currentIndex}|${engine.isPlaying}|${engine.isBuffering}|$podcastUnheardOnly|$favVer|${th.accent}|${th.card}|${th.text}") {
                 val focusedInQueue = rootView.findFocus()?.takeIf { isDescendantOf(it, queueList) }
-                val savedFocus = focusedInQueue?.let { findQueueRowHolder(it) }
+                val savedFocus = if (keyDragVisPos >= 0) keyDragVisPos to 2 else focusedInQueue?.let { findQueueRowHolder(it) }
                 queueAdapter.notifyDataSetChanged()
                 if (savedFocus != null && cachedVisibleQueueIndices.isNotEmpty()) {
                     focusQueueChildBeforeDraw(savedFocus.first.coerceIn(0, cachedVisibleQueueIndices.lastIndex), savedFocus.second)
@@ -1379,7 +1431,15 @@ internal class NowPlayingDialog(
         var p: View? = view
         while (p != null && p !== queueList) {
             val h = p.tag as? QueueRowHolder
-            if (h != null && h.visPos >= 0) return h.visPos to (if (view === h.moreBtn) 2 else 0)
+            if (h != null && h.visPos >= 0) {
+                val cIdx = when {
+                    view === h.cover -> 0
+                    view === h.dragIv -> 2
+                    view === h.moreBtn -> 3
+                    else -> 1
+                }
+                return h.visPos to cIdx
+            }
             p = p.parent as? View
         }
         return null
@@ -1503,25 +1563,46 @@ internal class NowPlayingDialog(
                 return true
             }
             val (visPos, childIdx) = info
-            val isMore = childIdx == 2
+            if (keyDragVisPos >= 0 && (visPos != keyDragVisPos || childIdx != 2)) {
+                keyDragVisPos = -1; queueAdapter.notifyDataSetChanged()
+            }
+            val rowVg = queueList.getChildAt(visPos - queueList.firstVisiblePosition) as? ViewGroup
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    if (isMore) { focusQueueRow(visPos, 0); return true }
+                    if (keyDragVisPos >= 0) { keyDragVisPos = -1; queueAdapter.notifyDataSetChanged() }
+                    val prev = ((childIdx - 1) downTo 0).firstOrNull { i -> rowVg?.getChildAt(i)?.let { it.isShown && it.isFocusable } == true }
+                    if (prev != null) { focusQueueRow(visPos, prev); return true }
                     if (isThreeColLayout && focusLyricList()) return true
                     if (isWideLayout && (focusLeftColumn(fromRight = true) || (coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus()))) return true
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    val more = if (!isMore) (queueList.getChildAt(visPos - queueList.firstVisiblePosition) as? ViewGroup)?.getChildAt(2) else null
-                    if (more != null && more.isShown && more.isFocusable) focusQueueRow(visPos, 2)
-                    else onMoveToDock()
+                    if (keyDragVisPos >= 0) { keyDragVisPos = -1; queueAdapter.notifyDataSetChanged() }
+                    val next = ((childIdx + 1)..3).firstOrNull { i -> rowVg?.getChildAt(i)?.let { it.isShown && it.isFocusable } == true }
+                    if (next != null) focusQueueRow(visPos, next) else onMoveToDock()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (keyDragVisPos == visPos && childIdx == 2) {
+                        if (visPos > 0) {
+                            keyDragVisPos = visPos - 1
+                            engine.moveQueueItem(cachedVisibleQueueIndices[visPos], cachedVisibleQueueIndices[visPos - 1])
+                            focusQueueRow(visPos - 1, 2)
+                        }
+                        return true
+                    }
                     if (visPos > 0) focusQueueRow(visPos - 1, childIdx) else focusTopBar(preferQueue = true)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (keyDragVisPos == visPos && childIdx == 2) {
+                        if (visPos + 1 < cachedVisibleQueueIndices.size) {
+                            keyDragVisPos = visPos + 1
+                            engine.moveQueueItem(cachedVisibleQueueIndices[visPos], cachedVisibleQueueIndices[visPos + 1])
+                            focusQueueRow(visPos + 1, 2)
+                        }
+                        return true
+                    }
                     if (visPos + 1 < cachedVisibleQueueIndices.size) focusQueueRow(visPos + 1, childIdx) else onMoveToDock()
                     return true
                 }
@@ -1541,7 +1622,7 @@ internal class NowPlayingDialog(
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { engine.seekRelative(if (engine.currentTrack?.kind == "podcast") 15_000 else 5_000); return true }
             KeyEvent.KEYCODE_MEDIA_NEXT -> { engine.next(userInitiated = true); return true }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { engine.previous(); return true }
-            KeyEvent.KEYCODE_ESCAPE -> { dismiss(); return true }
+            KeyEvent.KEYCODE_ESCAPE -> { handleBack(); return true }
         }
         if ((event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) == 0) {
             val shift = (event.metaState and KeyEvent.META_SHIFT_MASK) != 0
