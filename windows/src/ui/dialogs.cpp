@@ -1308,15 +1308,6 @@ std::wstring format_version(const std::string& ver) {
   while (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s.erase(s.begin());
   return s.empty() ? L"" : utf8_to_wide(s);
 }
-std::wstring theme_display_name(const std::string& t) {
-  if (t == "porcelain") return tr(L"瓷白", L"Porcelain");
-  if (t == "obsidian") return tr(L"暗夜", L"Obsidian");
-  if (t == "mint") return tr(L"翠微 · 浅色", L"Mint · Light");
-  if (t == "forest") return tr(L"翠微 · 暗色", L"Forest · Dark");
-  if (t == "mint-auto") return tr(L"翠微 · 自动", L"Mint · Auto");
-  if (t == "paper") return tr(L"素笺", L"Paper");
-  return tr(L"绯红 · 自动", L"Crimson · Auto");
-}
 std::wstring format_core_url_label(const ServiceSummary& s) {
   std::wstring lbl = s.remote_url.empty() ? tr(L"远程服务", L"Remote Service") : utf8_to_wide(s.remote_url);
   if (!s.remote_error.empty()) lbl += tr(L"（未连接）", L" (Disconnected)");
