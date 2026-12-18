@@ -549,6 +549,9 @@ void MainWindow::on_paint() {
   };
 
 
+  const float hdr_sy = (overlay_ == OverlayMode::None) ? list_.scroll_y() : 0.0f;
+  if (hdr_sy > 0.0f) dc->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, -hdr_sy));
+
   // 顶栏始终保留左侧品牌（窄屏播放页隐藏文字）与右侧菜单；播放页居中显示 3/2/1 列分段控件
   {
     const bool show_title = (overlay_ == OverlayMode::None || w >= 580.0f);
@@ -619,6 +622,10 @@ void MainWindow::on_paint() {
     }
     ov_menu_rc_ = D2D1::RectF(w - 54.0f, 9.0f, w - 18.0f, 45.0f);
     draw_top_circle_btn(ov_menu_rc_, IconKind::Menu, 18.0f, ov_top_hover_ == 4);
+    if (hdr_sy > 0.0f) {
+      brand_rc_.top -= hdr_sy; brand_rc_.bottom -= hdr_sy;
+      ov_menu_rc_.top -= hdr_sy; ov_menu_rc_.bottom -= hdr_sy;
+    }
   }
 
   // 音源切换栏 + 页内常驻搜索栏（与 macOS ShellSourceBar + ShellSearchFieldView 对齐）
@@ -646,7 +653,7 @@ void MainWindow::on_paint() {
     float sx = s_rc.left;
     card_rr(dc, brush, s_rc, 12.0f, theme_.card, search_focused_ ? theme_.accent : theme_.border, search_focused_ ? 1.5f : 1.0f);
     std::string cur_q = get_search_edit_text();
-    if (popup_overlaps_search() && search_bar_fmt_) {
+    if ((popup_overlaps_search() || hdr_sy > 0.5f) && search_bar_fmt_) {
       float right_res = cur_q.empty() ? 38.0f : 72.0f;
       std::wstring disp = cur_q.empty() ? std::wstring(search_placeholder_for_tab(active_tab_)) : utf8_to_wide(cur_q);
       D2D1_COLOR_F col = cur_q.empty() ? theme_.text_secondary : theme_.text_primary;
@@ -726,6 +733,7 @@ void MainWindow::on_paint() {
     }
   }
   dc->PopAxisAlignedClip();
+  if (hdr_sy > 0.0f) dc->SetTransform(D2D1::Matrix3x2F::Identity());
 
   // 主体内容：顶栏与 Dock 始终锚定不动，单图层统一承载浮层微抬与平级淡入
   bool ov_pushed = false;
@@ -1198,7 +1206,10 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
     invalidate(false); return;
   }
   if (list_.is_scrollbar_dragging()) {
-    if (list_.update_scrollbar_drag(dip_y)) invalidate(false);
+    if (list_.update_scrollbar_drag(dip_y)) {
+      if (overlay_ == OverlayMode::None) sync_search_edit_layout();
+      invalidate(false);
+    }
     return;
   }
   if (queue_drag_pending_ && np_queue_visible()) {
@@ -1251,32 +1262,37 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
       ? (in_rect(q_filter_all_rc_, dip_x, dip_y) ? 1 : (in_rect(q_filter_unplayed_rc_, dip_x, dip_y) ? 2 : 0)) : 0;
   upd(q_filter_hover_, qf_hov);
 
+  const float hdr_sy = (overlay_ == OverlayMode::None) ? list_.scroll_y() : 0.0f;
+  const float hy = dip_y + hdr_sy;
+  const bool in_hdr_vis = (dip_y >= 0.0f && dip_y < dock_.bounds().top);
   int sb_hov = -1;
   float search_left = 18.0f;
   if (overlay_ == OverlayMode::None) {
     const auto& sb = get_source_bar();
     search_left = sb.right_edge;
-    for (int i = 0; i < static_cast<int>(sb.items.size()); ++i) {
-      if (in_rect(sb.items[static_cast<size_t>(i)].rc, dip_x, dip_y)) { sb_hov = i; break; }
+    if (in_hdr_vis) {
+      for (int i = 0; i < static_cast<int>(sb.items.size()); ++i) {
+        if (in_rect(sb.items[static_cast<size_t>(i)].rc, dip_x, hy)) { sb_hov = i; break; }
+      }
     }
   }
   upd(source_bar_hover_idx_, sb_hov);
 
   int cb_hov = 0;
-  if (overlay_ == OverlayMode::None && !get_chips().empty() && dip_y >= kChipBarTop - 2.0f && dip_y <= kChipBarBot + 2.0f &&
+  if (overlay_ == OverlayMode::None && in_hdr_vis && !get_chips().empty() && hy >= kChipBarTop - 2.0f && hy <= kChipBarBot + 2.0f &&
       dip_x >= 18.0f && dip_x <= d2d_.dip_width() - 18.0f) {
     cb_hov = 1;
     if (chip_max_scroll_ > 2.0f) {
       float fcy = (kChipBarTop + kChipBarBot) * 0.5f;
-      if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, dip_y)) cb_hov = 2;
-      else if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({d2d_.dip_width() - 46.0f, fcy - 14.0f, d2d_.dip_width() - 18.0f, fcy + 14.0f}, dip_x, dip_y)) cb_hov = 3;
+      if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, hy)) cb_hov = 2;
+      else if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({d2d_.dip_width() - 46.0f, fcy - 14.0f, d2d_.dip_width() - 18.0f, fcy + 14.0f}, dip_x, hy)) cb_hov = 3;
     }
   }
   upd(chip_bar_hover_, cb_hov);
 
-  bool has_search_txt = (overlay_ == OverlayMode::None && !get_search_edit_text().empty());
-  upd(search_clear_hover_, has_search_txt && in_rect(inline_search_clear_rect(d2d_.dip_width(), search_left), dip_x, dip_y));
-  upd(search_submit_hover_, has_search_txt && in_rect(inline_search_submit_rect(d2d_.dip_width(), search_left), dip_x, dip_y));
+  bool has_search_txt = (overlay_ == OverlayMode::None && in_hdr_vis && !get_search_edit_text().empty());
+  upd(search_clear_hover_, has_search_txt && in_rect(inline_search_clear_rect(d2d_.dip_width(), search_left), dip_x, hy));
+  upd(search_submit_hover_, has_search_txt && in_rect(inline_search_submit_rect(d2d_.dip_width(), search_left), dip_x, hy));
   upd(dock_hover_action_, dock_.hit_test(dip_x, dip_y).action);
 
   SearchHistHit hh;
@@ -1332,13 +1348,16 @@ void MainWindow::on_mouse_wheel(short delta) {
     D2D1_RECT_F pr = search_history_popup_rect();
     if (last_mouse_y_ >= pr.top && last_mouse_y_ <= pr.bottom) return;
   }
-  if (overlay_ == OverlayMode::None && last_mouse_y_ >= kChipBarTop - 4.0f && last_mouse_y_ <= kChipBarBot + 4.0f && chip_max_scroll_ > 0.0f) {
+  const float wheel_hy = last_mouse_y_ + list_.scroll_y();
+  if (overlay_ == OverlayMode::None && last_mouse_y_ >= 0.0f && last_mouse_y_ < dock_.bounds().top &&
+      wheel_hy >= kChipBarTop - 4.0f && wheel_hy <= kChipBarBot + 4.0f && chip_max_scroll_ > 0.0f) {
     chip_scroll_x_ = std::clamp(chip_scroll_x_ - static_cast<float>(delta) * 0.5f, 0.0f, chip_max_scroll_);
     chip_scroll_target_x_ = chip_scroll_x_;
     chip_scroll_anim_ = false;
     invalidate(false); return;
   }
   list_.on_wheel(static_cast<float>(delta));
+  if (overlay_ == OverlayMode::None) sync_search_edit_layout();
   SetTimer(hwnd_, kTimerInertia, 16, nullptr);
 }
 
@@ -1460,15 +1479,20 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     }
   }
 
+  const float hdr_sy = (overlay_ == OverlayMode::None) ? list_.scroll_y() : 0.0f;
+  const float hy = dip_y + hdr_sy;
+  const bool in_hdr_vis = (dip_y >= 0.0f && dip_y < dock_.bounds().top);
+
   // 音源切换栏点击
-  if (overlay_ == OverlayMode::None) {
+  if (overlay_ == OverlayMode::None && in_hdr_vis) {
     const auto& sb = get_source_bar();
     for (const auto& item : sb.items) {
-      if (in_rect(item.rc, dip_x, dip_y)) {
+      if (in_rect(item.rc, dip_x, hy)) {
         search_history_open_ = false;
         if (GetFocus() == search_edit_) SetFocus(hwnd_);
         if (item.has_dropdown && (!item.multi || item.active || dip_x >= item.rc.right - 24.0f)) {
-          if (item.on_dropdown) item.on_dropdown(item.rc);
+          D2D1_RECT_F s_item{item.rc.left, item.rc.top - hdr_sy, item.rc.right, item.rc.bottom - hdr_sy};
+          if (item.on_dropdown) item.on_dropdown(s_item);
         } else if (item.on_activate) {
           item.on_activate();
         }
@@ -1478,14 +1502,14 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
 
   // 页内搜索栏点击
-  if (overlay_ == OverlayMode::None) {
+  if (overlay_ == OverlayMode::None && in_hdr_vis) {
     D2D1_RECT_F s_rc = search_bar_rect();
-    if (in_rect(s_rc, dip_x, dip_y)) {
+    if (in_rect(s_rc, dip_x, hy)) {
       std::string q = get_search_edit_text();
       float sx = s_rc.left;
-      if (!q.empty() && in_rect(inline_search_clear_rect(w, sx), dip_x, dip_y)) {
+      if (!q.empty() && in_rect(inline_search_clear_rect(w, sx), dip_x, hy)) {
         clear_inline_search();
-      } else if (!q.empty() && in_rect(inline_search_submit_rect(w, sx), dip_x, dip_y)) {
+      } else if (!q.empty() && in_rect(inline_search_submit_rect(w, sx), dip_x, hy)) {
         search_history_open_ = false;
         SetFocus(hwnd_);
         submit_inline_search(q);
@@ -1500,17 +1524,17 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   }
 
   // 芯片栏点击
-  if (overlay_ == OverlayMode::None && dip_y >= kChipBarTop && dip_y <= kChipBarBot && dip_x >= 18.0f && dip_x <= w - 18.0f) {
+  if (overlay_ == OverlayMode::None && in_hdr_vis && hy >= kChipBarTop && hy <= kChipBarBot && dip_x >= 18.0f && dip_x <= w - 18.0f) {
     if (chip_max_scroll_ > 2.0f && chip_bar_hover_ > 0) {
       float fcy = (kChipBarTop + kChipBarBot) * 0.5f;
       float base_x = chip_scroll_anim_ ? chip_scroll_target_x_ : chip_scroll_x_;
-      if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, dip_y)) {
+      if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, hy)) {
         chip_scroll_target_x_ = std::clamp(base_x - 220.0f, 0.0f, chip_max_scroll_);
         chip_scroll_anim_ = true;
         SetTimer(hwnd_, kTimerInertia, 16, nullptr);
         return;
       }
-      if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({w - 46.0f, fcy - 14.0f, w - 18.0f, fcy + 14.0f}, dip_x, dip_y)) {
+      if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({w - 46.0f, fcy - 14.0f, w - 18.0f, fcy + 14.0f}, dip_x, hy)) {
         chip_scroll_target_x_ = std::clamp(base_x + 220.0f, 0.0f, chip_max_scroll_);
         chip_scroll_anim_ = true;
         SetTimer(hwnd_, kTimerInertia, 16, nullptr);
@@ -1627,6 +1651,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
   if (dip_y >= dock_.bounds().top) return;
   if (np_queue_visible() && !in_rect(list_.bounds(), dip_x, dip_y)) return;
   if (list_.begin_scrollbar_drag(dip_x, dip_y)) {
+    if (overlay_ == OverlayMode::None) sync_search_edit_layout();
     SetCapture(hwnd_);
     invalidate(false);
     return;

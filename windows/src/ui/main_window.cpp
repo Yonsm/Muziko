@@ -462,6 +462,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
         }
       } else if (wp == kTimerInertia) {
         bool keep = list_.step_inertia();
+        if (overlay_ == OverlayMode::None) sync_search_edit_layout();
         if (chip_scroll_anim_) {
           float diff = chip_scroll_target_x_ - chip_scroll_x_;
           if (std::fabs(diff) < 0.6f) {
@@ -1038,6 +1039,7 @@ void MainWindow::layout() {
       list_.set_queue_mode(true);
       rebuild_queue_list(false);
     }
+    list_.set_top_inset(0.0f);
     if (w >= 720.0f) {
       D2D1_RECT_F qrc = np_queue_card_rect(w, dock_top);
       list_.set_bounds(qrc);
@@ -1050,7 +1052,8 @@ void MainWindow::layout() {
     if (overlay_ != OverlayMode::None && list_.queue_mode()) {
       list_.set_queue_mode(false);
     }
-    list_.set_bounds(D2D1::RectF(18.0f, kTopBarH + search_h + chip_bar_h + (show_browse ? 0.0f : 4.0f), w - 18.0f, dock_top - 10.0f));
+    list_.set_top_inset(show_browse ? (kTopBarH + search_h + chip_bar_h) : 0.0f);
+    list_.set_bounds(D2D1::RectF(18.0f, show_browse ? 0.0f : (kTopBarH + 4.0f), w - 18.0f, dock_top - 10.0f));
     list_.set_bottom_inset(8.0f);
   }
   sync_search_edit_layout();

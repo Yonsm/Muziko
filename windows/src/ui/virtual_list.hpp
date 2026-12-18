@@ -42,6 +42,8 @@ class VirtualList {
 
   void set_bounds(D2D1_RECT_F bounds);
   D2D1_RECT_F bounds() const { return bounds_; }
+  void set_top_inset(float inset);
+  float top_inset() const { return top_inset_; }
   void set_bottom_inset(float inset);
   void set_queue_mode(bool queue_mode);
   bool queue_mode() const { return queue_mode_; }
@@ -122,6 +124,7 @@ class VirtualList {
   bool has_downloadable_ = false;
   std::vector<CachedRowText> text_cache_;
   D2D1_RECT_F bounds_{};
+  float top_inset_ = 0.0f;
   float bottom_inset_ = 0.0f;
   float scroll_y_ = 0.0f;
   float velocity_y_ = 0.0f;
