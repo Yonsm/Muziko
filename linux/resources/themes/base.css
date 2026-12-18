@@ -51,11 +51,6 @@ window.muziko-window {
   color: @mz_text;
 }
 
-.mz-brand-sub {
-  font-size: 13.5px;
-  color: @mz_text_3;
-}
-
 .mz-card {
   background-color: @mz_card;
   border: 1px solid @mz_line;
