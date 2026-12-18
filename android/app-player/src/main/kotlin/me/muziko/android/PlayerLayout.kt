@@ -901,10 +901,10 @@ internal fun PlayerActivity.syncDockLayout() {
     // 0.9.0 统一宽度预算：常驻 上一首/播放/下一首/队列（>430dp 常驻歌词）；按顺序溢出 收藏→循环→倍速→定时
     val lrcVis = if (screenW <= 430) View.GONE else View.VISIBLE
     if (miniLyricBtn.visibility != lrcVis) miniLyricBtn.visibility = lrcVis
-    val compactWide = screenW < 960
-    val tabDp = if (compactWide) 54 else 66
+    val compactWide = screenW < 1120
+    val tabDp = if (compactWide) 52 else 66
     val visTabs = bottomNav.childCount.coerceAtLeast(1)
-    val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 43 else 63)) else (screenW - (if (screenW <= 430) 46 else 54))
+    val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 45 else 65)) else (screenW - (if (screenW <= 430) 46 else 54))
     var leftDp = playerW - 410
     val curTrack = playerService?.engine?.currentTrack
     val curCanFav = curTrack == null || curTrack.kind != "podcast" || curTrack.feedUrl.isNotEmpty()
@@ -928,10 +928,9 @@ internal fun PlayerActivity.syncDockLayout() {
     miniBar.getChildAt(1)?.setPadding(dp(if (unified) 4 else 12), dp(2), dp(if (unified) 2 else 10), dp(if (unified) 0 else 4))
     dockMainRow.clipToOutline = unified
     miniBar.clipToOutline = !unified
-    val fixedTabW = if (unified && hasMini) dp(if (screenW < 960) 54 else 66) else 0
+    val fixedTabW = if (unified && hasMini) dp(tabDp) else 0
     if (unified) {
-        val compactWide = screenW < 960
-        val padX = dp(if (compactWide) 10 else 14)
+        val padX = dp(if (compactWide) 12 else 16)
         dockMainRow.background = cardBorderBg(dockCardBg, th.lineStrong, dp(22))
         dockMainRow.elevation = dp(8).toFloat()
         dockMainRow.setPadding(padX, dp(4), padX, dp(4))
@@ -943,7 +942,7 @@ internal fun PlayerActivity.syncDockLayout() {
         dockDivider.setBackgroundColor(th.lineStrong)
         dockDivider.visibility = if (hasMini) View.VISIBLE else View.GONE
         dockDivider.layoutParams = LinearLayout.LayoutParams(dp(1), dp(32)).apply {
-            val m = dp(if (compactWide) 8 else 14)
+            val m = dp(if (compactWide) 10 else 16)
             leftMargin = m; rightMargin = m
         }
         miniBar.background = null
