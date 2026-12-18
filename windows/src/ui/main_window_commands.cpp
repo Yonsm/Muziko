@@ -712,6 +712,23 @@ void MainWindow::open_add_to_playlist_menu(const TrackItem& t, POINT) {
   if (active_tab_ == MainTab::Mine) load_mine(); else invalidate(true);
 }
 
+void MainWindow::start_body_anim(float dur_ms, float slide_px, bool closing) {
+  BOOL anim = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0);
+  if (!hwnd_ || !anim) {
+    if (closing) finish_close_overlay();
+    else { overlay_anim_active_ = false; overlay_anim_ = 1.0f; }
+    return;
+  }
+  overlay_closing_ = closing;
+  overlay_anim_active_ = true;
+  overlay_anim_ = closing ? 1.0f : 0.0f;
+  overlay_anim_dur_ = dur_ms;
+  overlay_anim_slide_ = slide_px;
+  overlay_anim_start_ms_ = GetTickCount64();
+  SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+}
+
 void MainWindow::open_overlay_lyrics(bool prefer_lyrics_in_cover) {
   bool was_none = (overlay_ == OverlayMode::None) || overlay_closing_;
   overlay_closing_ = false;
@@ -723,12 +740,7 @@ void MainWindow::open_overlay_lyrics(bool prefer_lyrics_in_cover) {
   list_.set_queue_mode(show_q);
   if (show_q) rebuild_queue_list(false);
   last_sleep_rem_secs_ = player_.sleep_remaining_secs();
-  if (was_none && hwnd_) {
-    overlay_anim_active_ = true;
-    overlay_anim_ = 0.0f;
-    overlay_anim_start_ms_ = GetTickCount64();
-    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
-  }
+  if (was_none || !np_is_three_col()) start_body_anim(was_none ? 210.0f : 130.0f, was_none ? 12.0f : 0.0f);
   layout();
   if (show_q) locate_current_in_queue();
   invalidate(false);
@@ -741,12 +753,7 @@ void MainWindow::open_overlay_queue(bool scroll_to_current) {
   overlay_ = OverlayMode::Queue;
   list_.set_queue_mode(true);
   rebuild_queue_list(false);
-  if (was_none && hwnd_) {
-    overlay_anim_active_ = true;
-    overlay_anim_ = 0.0f;
-    overlay_anim_start_ms_ = GetTickCount64();
-    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
-  }
+  if (was_none || !np_is_three_col()) start_body_anim(was_none ? 210.0f : 130.0f, was_none ? 12.0f : 0.0f);
   layout();
   if (scroll_to_current) locate_current_in_queue();
   invalidate(false);
@@ -763,22 +770,16 @@ void MainWindow::finish_close_overlay() {
   overlay_ = OverlayMode::None;
   ov_top_hover_ = 0; np_hover_btn_ = 0; q_filter_hover_ = 0; lyric_hover_idx_ = -1;
   layout();
+  start_body_anim(130.0f);
   if (had_q) restore_or_reload_current_tab(); else invalidate(false);
 }
 
 void MainWindow::close_overlay(bool instant) {
   if (overlay_ == OverlayMode::None) return;
-  if (instant || !hwnd_) {
-    finish_close_overlay();
-    return;
-  }
+  if (instant) { finish_close_overlay(); return; }
   if (overlay_closing_) return;
   cancel_queue_drag();
-  overlay_closing_ = true;
-  overlay_anim_active_ = true;
-  overlay_anim_ = 1.0f;
-  overlay_anim_start_ms_ = GetTickCount64();
-  SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  start_body_anim(160.0f, 10.0f, true);
   invalidate(false);
 }
 
