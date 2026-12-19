@@ -292,7 +292,7 @@
     });
     if ($('embFav')) {
       const lbl = $('embFav').querySelector('.np-tool-lbl');
-      if (lbl) lbl.textContent = isOn ? tr('已收藏', 'Saved') : tr('收藏', 'Favorite');
+      if (lbl) lbl.textContent = tr('收藏', isOn ? 'Unlike' : 'Like');
     }
     if ($('embAddPl')) $('embAddPl').style.display = isRadio ? 'none' : '';
     const canWrite = canDownloadTracks();
