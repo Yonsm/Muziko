@@ -813,15 +813,15 @@ void MainWindow::on_paint() {
     {
       bool fav = cur_tr && (is_live ? user_store_.is_radio_subscribed(cur_tr->canonical_key(), cur_tr->url)
                                     : user_store_.is_favorite(cur_tr->canonical_key()));
-      row1.push_back({NpActionKind::Fav, fav ? IconKind::HeartFill : IconKind::Heart, tr(L"收藏", L"Fav"), fav, !cur_tr, false});
+      row1.push_back({NpActionKind::Fav, fav ? IconKind::HeartFill : IconKind::Heart, tr(L"收藏", fav ? L"Unlike" : L"Like"), fav, !cur_tr, false});
     }
     if (!is_live) {
-      row1.push_back({NpActionKind::Playlist, IconKind::PlaylistAdd, tr(L"歌单", L"List"), false, !cur_tr, false});
+      row1.push_back({NpActionKind::Playlist, IconKind::PlaylistAdd, tr(L"歌单", L"Playlist"), false, !cur_tr, false});
     }
     if (can_dl) {
-      row1.push_back({NpActionKind::Download, IconKind::Download, tr(L"下载", L"Save"), false, batch_dl_running_, false});
+      row1.push_back({NpActionKind::Download, IconKind::Download, tr(L"下载", L"Download"), false, batch_dl_running_, false});
     } else if (can_del) {
-      row1.push_back({NpActionKind::Delete, IconKind::Trash, tr(L"删除", L"Del"), false, false, true});
+      row1.push_back({NpActionKind::Delete, IconKind::Trash, tr(L"删除", L"Delete"), false, false, true});
     }
     row1.push_back({NpActionKind::Info, IconKind::Info, tr(L"详情", L"Info"), false, !cur_tr, false});
 
