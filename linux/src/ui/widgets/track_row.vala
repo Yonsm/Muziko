@@ -877,6 +877,26 @@ namespace Muziko {
             return row;
         }
 
+        /** 构建统一的列表空态提示标签（默认单行自然高度，队列等全高容器可传 fill_height = true 垂直居中）。 */
+        public static Gtk.Label make_empty_label (string msg, bool fill_height = false) {
+            var lbl = new Gtk.Label (msg) {
+                wrap = true,
+                wrap_mode = Pango.WrapMode.WORD_CHAR,
+                justify = Gtk.Justification.CENTER
+            };
+            lbl.add_css_class ("mz-muted");
+            if (fill_height) {
+                lbl.vexpand = true;
+                lbl.valign = Gtk.Align.CENTER;
+                lbl.margin_top = 48;
+                lbl.margin_bottom = 48;
+            } else {
+                lbl.margin_top = 25;
+                lbl.margin_bottom = 25;
+            }
+            return lbl;
+        }
+
         /** 构建统一的列表错误占位视图（图标 + 文案 + 可选重试按钮），供发现/曲库/播客/电台四页复用。 */
         public static Gtk.Box make_error_box (string msg, owned RowAction? on_retry = null) {
             var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);

@@ -420,14 +420,7 @@ namespace Muziko {
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
             rendered_coll_rows.remove_all ();
-            var lbl = new Gtk.Label (msg);
-            lbl.add_css_class ("mz-muted");
-            lbl.wrap = true;
-            lbl.wrap_mode = Pango.WrapMode.WORD_CHAR;
-            lbl.justify = Gtk.Justification.CENTER;
-            lbl.margin_top = 25;
-            lbl.margin_bottom = 25;
-            list_box.append (lbl);
+            list_box.append (TrackRow.make_empty_label (msg));
         }
 
         public void focus_search () { filter_entry.grab_focus (); }

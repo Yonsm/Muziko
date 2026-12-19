@@ -698,18 +698,7 @@ namespace Muziko {
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();
             rendered_coll_rows.remove_all ();
-            var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
-            wrap.halign = Gtk.Align.CENTER;
-            wrap.margin_top = 25;
-            wrap.margin_bottom = 25;
-
-            var lbl = new Gtk.Label (text);
-            lbl.add_css_class ("mz-muted");
-            lbl.wrap = true;
-            lbl.wrap_mode = Pango.WrapMode.WORD_CHAR;
-            lbl.justify = Gtk.Justification.CENTER;
-            wrap.append (lbl);
-            list_box.append (wrap);
+            list_box.append (TrackRow.make_empty_label (text));
         }
 
         private void show_error (string text, owned TrackRow.RowAction? on_retry = null) {

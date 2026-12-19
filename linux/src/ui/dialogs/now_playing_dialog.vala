@@ -324,16 +324,22 @@ namespace Muziko {
 
             btn_tab_cover = new Gtk.Button.with_label (tr ("封面", "Cover"));
             btn_tab_cover.add_css_class ("mz-chip");
-            btn_tab_cover.clicked.connect (() => { if (layout_cols == 1) switch_pane ("cover"); });
+            btn_tab_cover.clicked.connect (() => {
+                if (layout_cols == 3) scroll_cover_to_top ();
+                else if (layout_cols == 1) switch_pane ("cover");
+            });
 
             btn_tab_lyric = new Gtk.Button.with_label (tr ("歌词", "Lyrics"));
             btn_tab_lyric.add_css_class ("mz-chip");
-            btn_tab_lyric.clicked.connect (() => { if (layout_cols != 3) switch_pane ("lyric"); });
+            btn_tab_lyric.clicked.connect (() => {
+                if (layout_cols == 3) locate_active_lyric ();
+                else switch_pane ("lyric");
+            });
 
             btn_tab_queue = new Gtk.Button.with_label (tr ("队列 (0)", "Queue (0)"));
             btn_tab_queue.add_css_class ("mz-chip");
             btn_tab_queue.clicked.connect (() => {
-                if (layout_cols == 3) locate_current_in_queue ();
+                if (layout_cols == 3) toggle_queue_locate_or_top ();
                 else switch_pane ("queue");
             });
 
@@ -579,10 +585,9 @@ namespace Muziko {
             if (layout_cols == 2 && norm == "cover") norm = "lyric";
             bool already_same = !from_open && active_pane == norm;
             if (already_same) {
-                if (layout_cols == 3 || norm == "queue") {
-                    if (!is_current_queue_row_visible ()) locate_current_in_queue ();
-                    else if (queue_scroller.vadjustment.value > 4.0) queue_scroller.vadjustment.value = 0.0;
-                }
+                if (norm == "queue") toggle_queue_locate_or_top ();
+                else if (norm == "lyric") locate_active_lyric ();
+                else if (norm == "cover") scroll_cover_to_top ();
                 return;
             }
             active_pane = norm;
@@ -968,16 +973,14 @@ namespace Muziko {
 
             TrackRow.clear_box (queue_box);
             if (q.length == 0) {
-                var empty = new Gtk.Label (tr ("播放队列为空，点击任意曲目即可开始播放", "Queue is empty. Click any track to start playing."));
-                empty.add_css_class ("mz-muted");
-                empty.wrap = true;
-                empty.wrap_mode = Pango.WrapMode.WORD_CHAR;
-                empty.justify = Gtk.Justification.CENTER;
-                empty.margin_top = 48;
-                empty.margin_bottom = 48;
-                queue_box.append (empty);
+                queue_box.margin_top = 0;
+                queue_box.margin_end = 0;
+                queue_scroller.vadjustment.value = 0.0;
+                queue_box.append (TrackRow.make_empty_label (tr ("播放队列为空，点击任意曲目即可开始播放", "Queue is empty. Click any track to start playing."), true));
                 return;
             }
+            queue_box.margin_top = 8;
+            queue_box.margin_end = 10;
             var vis_indices = new GenericArray<int> ();
             for (int i = 0; i < q.length; i++) {
                 var item = q[i];
@@ -1172,6 +1175,22 @@ namespace Muziko {
                 }
             }
             return true;
+        }
+
+        private void scroll_cover_to_top () {
+            if (np_left_scroller != null && np_left_scroller.vadjustment.value > 4.0) {
+                np_left_scroller.vadjustment.value = 0.0;
+            }
+        }
+
+        private void locate_active_lyric () {
+            lrc_pause_until_us = 0;
+            scroll_to_active_lyric (controller.active_lyric_idx, (int) controller.lyrics.length);
+        }
+
+        private void toggle_queue_locate_or_top () {
+            if (!is_current_queue_row_visible ()) locate_current_in_queue ();
+            else if (queue_scroller.vadjustment.value > 4.0) queue_scroller.vadjustment.value = 0.0;
         }
 
         private void locate_current_in_queue () {
