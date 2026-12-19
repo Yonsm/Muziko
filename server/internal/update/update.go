@@ -221,8 +221,9 @@ func strOf(m map[string]any, keys ...string) string {
 }
 func resolveURL(baseURL, target string) string {
 	if baseURL != "" && target != "" && !strings.Contains(target, "://") {
-		if base, err := url.Parse(baseURL); err == nil { if ref, err := url.Parse(target); err == nil { return base.ResolveReference(ref).String() } }
+		if base, err := url.Parse(baseURL); err == nil { if ref, err := url.Parse(target); err == nil { target = base.ResolveReference(ref).String() } }
 	}
+	if u, err := url.Parse(target); err != nil || (u.Scheme != "http" && u.Scheme != "https") { return "" }
 	return target
 }
 func parseRelease(data []byte, sourceURL string, isGH bool) (ReleaseInfo, error) {
