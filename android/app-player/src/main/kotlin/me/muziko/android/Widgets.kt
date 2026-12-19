@@ -925,8 +925,20 @@ internal object DropdownPopup {
         val maxW = minOf(context.dp(if (matchAnchorWidth) 340 else 248), screenW - margin * 2)
         val popW = list.measuredWidth.coerceIn(minOf(minW, maxW), maxW)
         list.measure(View.MeasureSpec.makeMeasureSpec(popW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        val maxH = (screenH * (if (focusable) 0.56f else 0.40f)).toInt().coerceAtLeast(context.dp(160))
+        val segParent = (anchor.parent as? ViewGroup)?.takeIf { it.tag == "segCapsule" }
+        val hAnchor: View = if (segParent != null && segParent.childCount == 1) segParent else anchor
+        val vAnchor: View = segParent ?: anchor
+        val hLoc = IntArray(2).also { hAnchor.getLocationOnScreen(it) }
+        val vLoc = IntArray(2).also { vAnchor.getLocationOnScreen(it) }
+        val gap = context.dp(6)
+        val belowY = vLoc[1] + vAnchor.height + gap
+        val availBelow = (screenH - margin - belowY).coerceAtLeast(0)
+        val availAbove = (vLoc[1] - gap - margin).coerceAtLeast(0)
+        val maxH = (if (focusable) maxOf(availBelow, availAbove) else (screenH * 0.40f).toInt())
+            .coerceAtLeast(context.dp(160))
+            .coerceAtMost(screenH - margin * 2)
         val popH = minOf(list.measuredHeight, maxH)
+        scroll.isVerticalScrollBarEnabled = list.measuredHeight > maxH
 
         pop = PopupWindow(scroll, popW, popH, focusable).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -941,15 +953,8 @@ internal object DropdownPopup {
                 }
             }
         }
-        val segParent = (anchor.parent as? ViewGroup)?.takeIf { it.tag == "segCapsule" }
-        val hAnchor: View = if (segParent != null && segParent.childCount == 1) segParent else anchor
-        val vAnchor: View = segParent ?: anchor
-        val hLoc = IntArray(2).also { hAnchor.getLocationOnScreen(it) }
-        val vLoc = IntArray(2).also { vAnchor.getLocationOnScreen(it) }
-        val gap = context.dp(6)
         val rawX = if (alignRight) hLoc[0] + hAnchor.width - popW else hLoc[0]
         val x = rawX.coerceIn(margin, (screenW - popW - margin).coerceAtLeast(margin))
-        val belowY = vLoc[1] + vAnchor.height + gap
         val aboveY = vLoc[1] - popH - gap
         val openAbove = focusable && belowY + popH > screenH - margin && aboveY >= margin
         val y = if (openAbove) aboveY else belowY.coerceAtMost((screenH - popH - margin).coerceAtLeast(margin))
