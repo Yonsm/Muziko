@@ -22,13 +22,13 @@ namespace Muziko {
         private Gtk.Image btn_check_ico; private Gtk.Label btn_check_lbl; private Gtk.Spinner btn_check_spin;
         private UpdateInfo? cached_update = null; private bool update_checking = false;
         public bool is_closed { get; private set; default = false; }
-        private uint about_seq = 0;
 
         public AboutDialog (
             Gtk.Window parent,
             PlaybackController ctrl,
             ServiceSummary summary,
-            UpdateInfo? initial_update = null
+            UpdateInfo? initial_update = null,
+            Json.Object? initial_about = null
         ) {
             base (parent, tr ("偏好设置", "Settings"), 600);
             this.controller = ctrl;
@@ -174,7 +174,7 @@ namespace Muziko {
                 btn_check_spin.spinning = false;
                 return false;
             });
-            load_about ();
+            render_about_rows (initial_about);
         }
 
         private void render_theme_dots () {
@@ -443,10 +443,17 @@ namespace Muziko {
                 });
                 new Thread<void> ("muziko-remote", () => {
                     ServiceSummary? sum = null;
+                    Json.Object? about_obj = null;
                     string err_msg = "";
+                    string lang = MuzikoClient.default_lang ();
                     try {
                         client.set_remote (u);
                         sum = client.fetch_summary ();
+                        try {
+                            var args = new Json.Object ();
+                            args.set_string_member ("lang", lang);
+                            about_obj = EmbeddedService.shared ().invoke ("about", args);
+                        } catch (ServiceError e) {}
                     } catch (ServiceError e) {
                         err_msg = e.message;
                     }
@@ -468,7 +475,7 @@ namespace Muziko {
                         dlg.close ();
                         if (is_closed) { remote_changed (); return Source.REMOVE; }
                         cur_summary = sum;
-                        load_about ();
+                        render_about_rows (about_obj);
                         render_remote_rows ();
                         controller.toast_requested (cur_summary.is_remote () ? tr (@"已连接远程服务：$(cur_summary.remote_url)", @"Connected to remote: $(cur_summary.remote_url)") : tr ("已切回内置核心", "Switched to built-in core"), false);
                         remote_changed ();
@@ -557,32 +564,6 @@ namespace Muziko {
             bool show = info_card.get_first_child () != null;
             info_sec_lbl.visible = show;
             info_card.visible = show;
-        }
-
-        private void load_about () {
-            uint seq = ++about_seq;
-            var lang = MuzikoClient.default_lang ();
-            if (!cur_summary.is_remote ()) {
-                Json.Object? obj = null;
-                try {
-                    var args = new Json.Object ();
-                    args.set_string_member ("lang", lang);
-                    obj = EmbeddedService.shared ().invoke ("about", args);
-                } catch (ServiceError e) {}
-                render_about_rows (obj);
-                return;
-            }
-            render_about_rows (null);
-            if (cur_summary.remote_error.length > 0) return;
-            new Thread<void> ("muziko-about", () => {
-                Json.Object? obj = null;
-                try {
-                    var args = new Json.Object ();
-                    args.set_string_member ("lang", lang);
-                    obj = EmbeddedService.shared ().invoke ("about", args);
-                } catch (ServiceError e) {}
-                Idle.add (() => { if (!is_closed && seq == about_seq) render_about_rows (obj); return Source.REMOVE; });
-            });
         }
     }
 }

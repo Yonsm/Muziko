@@ -820,6 +820,10 @@ namespace Muziko {
         private void open_header_menu (Gtk.Widget anchor) {
             Gtk.Box box;
             var pop = TrackRow.make_popover (anchor, out box);
+            pop.has_arrow = false;
+            pop.position = Gtk.PositionType.BOTTOM;
+            pop.halign = Gtk.Align.END;
+            pop.set_offset (0, 4);
             bool has_top = false;
             if (now_playing_sheet.is_open ()) {
                 has_top = now_playing_sheet.populate_queue_menu (box, pop);
@@ -1182,8 +1186,15 @@ namespace Muziko {
             });
         }
 
-        private void open_about_dialog () {
-            var dlg = new AboutDialog (this, controller, summary, available_update); active_about_dialog = dlg;
+        private bool about_opening = false;
+        private uint about_open_seq = 0;
+        private bool sources_opening = false;
+
+        private void present_about_dialog (Json.Object? about_obj) {
+            if (!about_opening) return;
+            about_opening = false;
+            if (!alive) return;
+            var dlg = new AboutDialog (this, controller, summary, available_update, about_obj); active_about_dialog = dlg;
             dlg.close_request.connect (() => { if (active_about_dialog == dlg) active_about_dialog = null; return false; });
             dlg.remote_changed.connect (() => bootstrap_service ());
             dlg.choose_directory_requested.connect (() => choose_library_directory (dlg, () => dlg.refresh_remote_rows ()));
@@ -1195,14 +1206,62 @@ namespace Muziko {
             dlg.present ();
         }
 
-        private void open_sources_dialog (bool initial_edit, Gtk.Window? host = null) {
-            var dlg = new SourcesDialog (host ?? this, controller, initial_edit);
-            dlg.sources_saved.connect ((health) => {
-                if (!alive) return;
-                if (health != null) apply_loaded_summary (health, false);
-                if (health == null || health.message.length == 0) controller.toast_requested (tr ("音源配置已更新", "Sources updated"), false);
+        private void open_about_dialog () {
+            if (about_opening) return;
+            about_opening = true;
+            uint seq = ++about_open_seq;
+            var lang = MuzikoClient.default_lang ();
+            uint tid = 0;
+            tid = Timeout.add (2000, () => {
+                tid = 0;
+                if (seq == about_open_seq) present_about_dialog (null);
+                return Source.REMOVE;
             });
-            dlg.present ();
+            new Thread<void> ("muziko-about", () => {
+                Json.Object? obj = null;
+                try {
+                    var args = new Json.Object ();
+                    args.set_string_member ("lang", lang);
+                    obj = EmbeddedService.shared ().invoke ("about", args);
+                } catch (ServiceError e) {}
+                Idle.add (() => {
+                    if (seq == about_open_seq && about_opening) {
+                        if (tid > 0) { Source.remove (tid); tid = 0; }
+                        present_about_dialog (obj);
+                    }
+                    return Source.REMOVE;
+                });
+            });
+        }
+
+        private void open_sources_dialog (bool initial_edit, Gtk.Window? host = null) {
+            if (sources_opening) return;
+            sources_opening = true;
+            new Thread<void> ("muziko-sources-load", () => {
+                SourcesResult? res = null;
+                string err = "";
+                try {
+                    res = new MuzikoClient ().manage_sources ();
+                } catch (Error e) {
+                    err = e.message;
+                }
+                Idle.add (() => {
+                    sources_opening = false;
+                    if (!alive) return Source.REMOVE;
+                    if (res == null) {
+                        controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
+                        return Source.REMOVE;
+                    }
+                    var dlg = new SourcesDialog (host ?? this, controller, initial_edit, res);
+                    dlg.sources_saved.connect ((health) => {
+                        if (!alive) return;
+                        if (health != null) apply_loaded_summary (health, false);
+                        if (health == null || health.message.length == 0) controller.toast_requested (tr ("音源配置已更新", "Sources updated"), false);
+                    });
+                    dlg.present ();
+                    return Source.REMOVE;
+                });
+            });
         }
 
         private void apply_transfer_imported (string imp_kind, ServiceSummary? h, GenericArray<VIPStatus>? vips) {
