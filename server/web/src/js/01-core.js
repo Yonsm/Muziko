@@ -145,10 +145,10 @@
   const SVG_MORE = ico('more', 16);
   const SVG_GRIP = ico('grip', 16);
   const PLAY_MODES = [
-    { id: 'list', label: tr('列表循环', 'Repeat All'), ico: 'repeat' },
-    { id: 'single', label: tr('单曲循环', 'Repeat One'), ico: 'repeat-1' },
-    { id: 'shuffle', label: tr('随机播放', 'Shuffle'), ico: 'shuffle' },
-    { id: 'order', label: tr('顺序播放', 'Sequential'), ico: 'order' },
+    { id: 'list', label: tr('循环', 'Repeat'), ico: 'repeat' },
+    { id: 'single', label: tr('单曲', 'Single'), ico: 'repeat-1' },
+    { id: 'shuffle', label: tr('随机', 'Shuffle'), ico: 'shuffle' },
+    { id: 'order', label: tr('顺序', 'Order'), ico: 'order' },
   ];
   const SORT_MODES = ['', 'title', 'title_desc', 'artist', 'artist_desc'];
   const sortLabel = (m) => ({ title: tr('标题升序', 'Title↑'), title_desc: tr('标题降序', 'Title↓'), artist: tr('歌手升序', 'Artist↑'), artist_desc: tr('歌手降序', 'Artist↓') }[m] || tr('默认排序', 'Default'));
