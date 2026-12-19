@@ -448,7 +448,7 @@ public struct NowPlayingSheetView: View {
         VStack(spacing: rowGap) {
             HStack(spacing: rowGap) {
                 if track == nil || state.canFavorite(track!) {
-                    toolTileButton(symbol: isFav ? "heart.fill" : "heart", label: isFav ? tr("已收藏", "Saved") : tr("收藏", "Favorite"), active: isFav, disabled: track == nil, height: tileH, helpText: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")) {
+                    toolTileButton(symbol: isFav ? "heart.fill" : "heart", label: tr("收藏", isFav ? "Unlike" : "Like"), active: isFav, disabled: track == nil, height: tileH, helpText: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")) {
                         if let track { Task { await state.toggleFavorite(track) } }
                     }
                 }
@@ -531,7 +531,7 @@ public struct NowPlayingSheetView: View {
             VStack(spacing: height < 44 ? 2 : 4) {
                 MuzikoSymbolView("airplayaudio", size: 15, weight: .regular)
                     .frame(width: 18, height: 18)
-                Text(tr("隔空播放", "AirPlay"))
+                Text(tr("投播", "AirPlay"))
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
