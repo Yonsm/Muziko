@@ -318,15 +318,15 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     var backBtn: View? = null
 
     fun syncActions() {
-        val ready = cur != null && !busy && !saving
+        val ready = cur != null && !saving
         val dimUi = cur == null || dimmed
         for (b in arrayOf(btnCp, btnReset, segSwitch, segEdit, btnSave)) {
-            b.isEnabled = ready
+            b.isEnabled = ready; b.isFocusable = ready
             b.alpha = if (dimUi) 0.38f else 1f
         }
         rowsBox.alpha = if (cur != null && dimmed) 0.55f else 1f
         et.isEnabled = ready
-        backBtn?.let { it.isEnabled = !saving; it.alpha = if (saving && dimmed) 0.38f else 1f }
+        backBtn?.let { it.isEnabled = !saving; it.isFocusable = !saving; it.alpha = if (saving && dimmed) 0.38f else 1f }
         dlgRef?.setCancelable(!saving)
         dlgRef?.setCanceledOnTouchOutside(!saving)
     }
@@ -468,8 +468,8 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
                     val dnBtn = makeActionBtn("↓", pos < (grpLast[g] ?: pos), "${r.id}:down") { runOp(move = "${r.id}:down", focusTag = "${r.id}:down") }
                     row.addView(upBtn, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(4) })
                     row.addView(dnBtn, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(4) })
-                    if (savedTag == upBtn.tag && upBtn.isEnabled) targetFocus = upBtn
-                    if (savedTag == dnBtn.tag && dnBtn.isEnabled) targetFocus = dnBtn
+                    if (savedTag == upBtn.tag) targetFocus = upBtn.takeIf { it.isEnabled } ?: dnBtn.takeIf { it.isEnabled } ?: toggleBox
+                    if (savedTag == dnBtn.tag) targetFocus = dnBtn.takeIf { it.isEnabled } ?: upBtn.takeIf { it.isEnabled } ?: toggleBox
                 }
                 val nextFocus = (c.rows.drop(pos + 1).firstOrNull { !it.id.startsWith("${r.id}:") && !it.id.startsWith("${r.id}.") }
                     ?: c.rows.getOrNull(pos - 1))?.let { "${it.id}:sw" }
@@ -507,6 +507,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0)
         btnCp = dialogPill(tr("天书", "Tianshu"), th) {
             val c = cur ?: return@dialogPill
+            if (busy || saving) return@dialogPill
             if (editMode) {
                 val raw = et.text.toString()
                 if (raw != c.json) { runOp(raw = raw.ifBlank { "{}" }, copyAfter = true); return@dialogPill }
