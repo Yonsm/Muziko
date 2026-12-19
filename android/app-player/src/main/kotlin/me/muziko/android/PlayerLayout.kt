@@ -497,7 +497,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
         }
 
         private fun endRefreshingNow(immediate: Boolean = false) {
-            if (!pullRefreshing) return
+            if (!pullRefreshing) {
+                if (immediate && (translationY != 0f || pullReboundAnim?.isRunning == true)) resetPull(rebound = false)
+                return
+            }
             pullEndTask?.let(main::removeCallbacks); pullEndTask = null
             if (!immediate) {
                 val wait = (420L - (android.os.SystemClock.uptimeMillis() - pullRefreshAt)).coerceAtLeast(0L)
@@ -508,7 +511,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
             }
             pullRefreshing = false
             pullSpinAnim?.cancel(); pullSpinAnim = null
-            animatePullTo(0f)
+            if (immediate) resetPull(rebound = false) else animatePullTo(0f)
         }
 
         init {
