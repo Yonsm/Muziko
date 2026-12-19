@@ -892,6 +892,7 @@ namespace Muziko {
             var lbl = new Gtk.Label (msg);
             lbl.add_css_class ("mz-muted");
             lbl.wrap = true;
+            lbl.wrap_mode = Pango.WrapMode.WORD_CHAR;
             lbl.justify = Gtk.Justification.CENTER;
             wrap.append (lbl);
 

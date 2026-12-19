@@ -82,6 +82,7 @@ namespace Muziko {
             page_stack = new Gtk.Stack ();
             page_stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
             page_stack.transition_duration = 140;
+            page_stack.hhomogeneous = false;
             page_stack.vexpand = true;
             page_stack.hexpand = true;
 
@@ -210,7 +211,9 @@ namespace Muziko {
 
 
 
-            child = overlay;
+            var root_box = new ResponsiveBox (overlay);
+            root_box.size_allocated.connect (queue_sync_responsive);
+            child = root_box;
 
             wire_signals ();
             setup_shortcuts ();
@@ -425,6 +428,16 @@ namespace Muziko {
 
         private int last_layout_width = -1;
         private uint window_save_timer_id = 0;
+        private uint responsive_idle_id = 0;
+
+        private void queue_sync_responsive () {
+            if (!alive || responsive_idle_id > 0) return;
+            responsive_idle_id = Idle.add (() => {
+                responsive_idle_id = 0;
+                if (alive) sync_responsive ();
+                return Source.REMOVE;
+            });
+        }
 
         private void schedule_save_window () {
             if (window_save_timer_id > 0) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
@@ -449,38 +462,29 @@ namespace Muziko {
         }
 
         private void setup_responsive_layout () {
-            notify["default-width"].connect (sync_responsive);
-            notify["default-height"].connect (sync_responsive);
+            notify["default-width"].connect (queue_sync_responsive);
+            notify["default-height"].connect (queue_sync_responsive);
             notify["maximized"].connect (() => {
                 if (alive && get_mapped ()) {
                     controller.config.window_max = maximized;
                     schedule_save_window ();
                 }
-                Idle.add (() => {
-                    if (alive) sync_responsive ();
-                    return Source.REMOVE;
-                });
+                queue_sync_responsive ();
             });
             ((Gtk.Widget) this).realize.connect (() => {
                 var surf = get_surface ();
                 if (surf != null) {
-                    surf.notify["width"].connect (() => {
-                        if (alive) sync_responsive ();
-                    });
-                    surf.notify["height"].connect (() => {
-                        if (alive) sync_responsive ();
-                    });
+                    surf.notify["width"].connect (queue_sync_responsive);
+                    surf.notify["height"].connect (queue_sync_responsive);
                 }
-                Idle.add (() => {
-                    if (alive) sync_responsive ();
-                    return Source.REMOVE;
-                });
+                queue_sync_responsive ();
             });
             close_request.connect (() => {
                 save_window_state ();
                 alive = false;
                 exporting = false;
                 end_boot_connect ();
+                if (responsive_idle_id > 0) { Source.remove (responsive_idle_id); responsive_idle_id = 0; }
                 if (toast_timer_id > 0) { Source.remove (toast_timer_id); toast_timer_id = 0; }
                 if (boot_pulse_timer_id > 0) { Source.remove (boot_pulse_timer_id); boot_pulse_timer_id = 0; }
                 if (tab_bar_timer_id > 0) { Source.remove (tab_bar_timer_id); tab_bar_timer_id = 0; }

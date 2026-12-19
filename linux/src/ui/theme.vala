@@ -308,20 +308,22 @@ namespace Muziko {
     public delegate void ModalActionCallback ();
 
     /// 原生 GTK4 系统标题栏封装（保留 GNOME/KDE/Wayland 原生关闭按钮、拖拽与阴影，支持居中标题或分段胶囊）。
-    public class ModalHeader : Gtk.HeaderBar {
+    public class ModalHeader : Object {
+        public Gtk.HeaderBar bar { get; private set; }
         private Gtk.Label title_lbl;
         private Gtk.Widget? current_center = null;
         private Gtk.Widget? current_end = null;
 
         public ModalHeader (string title) {
-            Object (show_title_buttons: true);
-            add_css_class ("mz-modal-header");
+            bar = new Gtk.HeaderBar ();
+            bar.show_title_buttons = true;
+            bar.add_css_class ("mz-modal-header");
 
             title_lbl = new Gtk.Label (title);
             title_lbl.add_css_class ("mz-modal-title");
             title_lbl.ellipsize = Pango.EllipsizeMode.END;
             current_center = title_lbl;
-            title_widget = title_lbl;
+            bar.title_widget = title_lbl;
         }
 
         public void set_title_text (string text) {
@@ -332,13 +334,13 @@ namespace Muziko {
             var target = w ?? (Gtk.Widget) title_lbl;
             if (current_center == target) return;
             current_center = target;
-            title_widget = target;
+            bar.title_widget = target;
         }
 
         public void set_end_widget (Gtk.Widget? w) {
-            if (current_end != null) remove (current_end);
+            if (current_end != null) bar.remove (current_end);
             current_end = w;
-            if (w != null) pack_end (w);
+            if (w != null) bar.pack_end (w);
         }
     }
 
@@ -361,7 +363,7 @@ namespace Muziko {
             if (parent != null) transient_for = parent;
             prepare_modal_window (this, parent, ideal_w, ideal_h, fill_height);
             modal_header = new ModalHeader (title);
-            set_titlebar (modal_header);
+            set_titlebar (modal_header.bar);
             close_request.connect (() => !can_close_modal ());
             var kc = new Gtk.EventControllerKey ();
             kc.key_pressed.connect ((kv, kc2, st) => {
@@ -384,6 +386,67 @@ namespace Muziko {
 
         public void set_modal_body (Gtk.Widget content, PlaybackController? ctrl = null, int toast_top_margin = 10) {
             child = ctrl != null ? (Gtk.Widget) wrap_dialog_with_toast (this, content, ctrl, toast_top_margin, false) : content;
+        }
+    }
+
+    /// 响应式根容器：允许窗口缩小至最小尺寸（360×480）而不被子控件瞬态最小宽度顶大，同时避免 ScrolledWindow(EXTERNAL) 导致 Viewport 放宽子控件自然宽度。
+    public class ResponsiveBox : Gtk.Widget {
+        private Gtk.Widget? content = null;
+        private int last_w = -1;
+        private int last_h = -1;
+
+        public signal void size_allocated ();
+
+        public ResponsiveBox (Gtk.Widget child) {
+            this.overflow = Gtk.Overflow.HIDDEN;
+            this.content = child;
+            child.set_parent (this);
+        }
+
+        public override void dispose () {
+            if (content != null) {
+                content.unparent ();
+                content = null;
+            }
+            base.dispose ();
+        }
+
+        public override Gtk.SizeRequestMode get_request_mode () {
+            return content != null ? content.get_request_mode () : Gtk.SizeRequestMode.CONSTANT_SIZE;
+        }
+
+        public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural, out int minimum_baseline, out int natural_baseline) {
+            minimum = 0;
+            natural = 0;
+            minimum_baseline = -1;
+            natural_baseline = -1;
+            if (content == null) return;
+            int fs = for_size;
+            if (orientation == Gtk.Orientation.VERTICAL && fs >= 0) {
+                int cmin_w, cnat_w, mb, nb;
+                content.measure (Gtk.Orientation.HORIZONTAL, -1, out cmin_w, out cnat_w, out mb, out nb);
+                if (fs < cmin_w) fs = cmin_w;
+            }
+            content.measure (orientation, fs, out minimum, out natural, out minimum_baseline, out natural_baseline);
+            if (orientation == Gtk.Orientation.HORIZONTAL) {
+                minimum = 0;
+            }
+        }
+
+        public override void size_allocate (int width, int height, int baseline) {
+            if (content != null) {
+                int cmin_w, cnat_w, cmin_h, cnat_h, mb, nb;
+                content.measure (Gtk.Orientation.HORIZONTAL, -1, out cmin_w, out cnat_w, out mb, out nb);
+                int alloc_w = int.max (width, cmin_w);
+                content.measure (Gtk.Orientation.VERTICAL, alloc_w, out cmin_h, out cnat_h, out mb, out nb);
+                int alloc_h = int.max (height, cmin_h);
+                content.allocate (alloc_w, alloc_h, baseline, null);
+            }
+            if (width != last_w || height != last_h) {
+                last_w = width;
+                last_h = height;
+                size_allocated ();
+            }
         }
     }
 

@@ -970,6 +970,9 @@ namespace Muziko {
             if (q.length == 0) {
                 var empty = new Gtk.Label (tr ("播放队列为空，点击任意曲目即可开始播放", "Queue is empty. Click any track to start playing."));
                 empty.add_css_class ("mz-muted");
+                empty.wrap = true;
+                empty.wrap_mode = Pango.WrapMode.WORD_CHAR;
+                empty.justify = Gtk.Justification.CENTER;
                 empty.margin_top = 48;
                 empty.margin_bottom = 48;
                 queue_box.append (empty);
