@@ -407,10 +407,12 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
   if (items_.empty()) {
     if (!loading_ || !error_msg_.empty()) {
       float empty_h = (!error_msg_.empty() || !empty_action_label_.empty()) ? 180.0f : 90.0f;
-      card_bot = std::min(bounds_.bottom, card_top + empty_h);
+      card_bot = is_queue_mode ? std::max(card_top + empty_h, bounds_.bottom - bottom_inset_)
+                               : std::min(bounds_.bottom, card_top + empty_h);
     }
   } else {
-    card_bot = std::max(card_top + 60.0f, card_top + 10.0f + static_cast<float>(row_count()) * rh + footer_h + 10.0f);
+    float min_bot = is_queue_mode ? std::max(card_top + 60.0f, bounds_.bottom - bottom_inset_) : (card_top + 60.0f);
+    card_bot = std::max(min_bot, card_top + 10.0f + static_cast<float>(row_count()) * rh + footer_h + 10.0f);
   }
 
   // ShellListSurfaceContainer: 自然高度圆角卡片，随内容滚动
