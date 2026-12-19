@@ -488,7 +488,7 @@
     resize: vertical; max-height: 45vh; transition: border-color 0.15s, box-shadow 0.15s;
   }
   #srcText { white-space: pre; overflow-x: auto; }
-  .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  html.kbd-nav .modal-input:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .modal-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-shrink: 0; }
   .modal-btns .modal-btn-lead { margin-right: auto; }
   .modal-btns:empty { display: none; }

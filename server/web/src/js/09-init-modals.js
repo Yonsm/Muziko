@@ -346,7 +346,7 @@
     if ($('sheetBackdrop').classList.contains('open') && state.sheetMode === 'queue') {
       const q = document.querySelector('.queue-box');
       if (q) {
-        const cur = q.querySelector('.track-row.playing');
+        const cur = q.querySelector('.row.playing');
         const qr = q.getBoundingClientRect();
         const cr = cur && cur.getBoundingClientRect();
         const curVis = cr && cr.bottom > qr.top + 16 && cr.top < qr.bottom - 16;
