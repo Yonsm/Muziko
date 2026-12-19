@@ -80,8 +80,9 @@ window.mz-modal-window .mz-card {
   opacity: 0.78;
 }
 
-.mz-modal-header {
-  padding: 16px 22px 10px 22px;
+headerbar.mz-modal-header {
+  min-height: 42px;
+  padding: 0 8px;
 }
 
 .mz-modal-title {
@@ -352,7 +353,7 @@ popover > contents {
   border: 1px solid @mz_line_strong;
   border-radius: 14px;
   box-shadow: 0 8px 24px @mz_shadow;
-  padding: 6px;
+  padding: 5px;
 }
 
 popover.mz-search-hist-pop > contents {
@@ -1093,18 +1094,23 @@ scale.mz-scale slider {
 }
 
 .mz-scroll-fade-t {
-  background-image: linear-gradient(to bottom, @mz_bg, transparent);
-  min-height: 12px;
+  background-image: linear-gradient(to bottom, @mz_bg, alpha(@mz_bg, 0));
+  min-height: 36px;
 }
 
 .mz-scroll-fade-b {
-  background-image: linear-gradient(to top, @mz_bg, transparent);
-  min-height: 12px;
+  background-image: linear-gradient(to top, @mz_bg, alpha(@mz_bg, 0));
+  min-height: 36px;
 }
 
 .mz-card .mz-scroll-fade-t {
-  background-image: linear-gradient(to bottom, @mz_card, transparent);
-  min-height: 8px;
+  background-image: linear-gradient(to bottom, @mz_card, alpha(@mz_card, 0));
+  min-height: 20px;
+}
+
+.mz-card .mz-scroll-fade-b {
+  background-image: linear-gradient(to top, @mz_card, alpha(@mz_card, 0));
+  min-height: 20px;
 }
 
 /* 关于弹窗与 5 色主题圆点 */

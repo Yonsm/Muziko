@@ -321,7 +321,7 @@ namespace Muziko {
                     box.append (bo);
                 }
                 if (!is_podcast_dir (dir)) append_push_menu_items (box, pop, "", null, dir);
-                pop.popup ();
+                TrackRow.present_popover (pop, box, anchor);
             });
             library_page.choose_directory_requested.connect (() => choose_library_directory ());
             library_page.transfer_imported.connect ((tr) => apply_transfer_imported (tr.kind, tr.health, tr.vips));
@@ -820,10 +820,6 @@ namespace Muziko {
         private void open_header_menu (Gtk.Widget anchor) {
             Gtk.Box box;
             var pop = TrackRow.make_popover (anchor, out box);
-            pop.has_arrow = false;
-            pop.position = Gtk.PositionType.BOTTOM;
-            pop.halign = Gtk.Align.END;
-            pop.set_offset (0, 4);
             bool has_top = false;
             if (now_playing_sheet.is_open ()) {
                 has_top = now_playing_sheet.populate_queue_menu (box, pop);
@@ -947,7 +943,7 @@ namespace Muziko {
             var bset = TrackRow.make_menu_btn (tr ("偏好设置", "Settings"), false, "mz-settings-symbolic");
             bset.clicked.connect (() => { pop.popdown (); open_about_dialog (); });
             box.append (bset);
-            pop.popup ();
+            TrackRow.present_popover (pop, box, anchor, true);
         }
 
         private GenericArray<string> exportable_playlist_sources () {
@@ -1067,7 +1063,7 @@ namespace Muziko {
             var b_del = TrackRow.make_menu_btn (tr ("删除歌单", "Delete"), true, "mz-trash-symbolic");
             b_del.clicked.connect (() => { pop.popdown (); PlaylistDialog.show_delete (this, controller, pl); });
             box.append (b_ren); box.append (b_del);
-            pop.popup ();
+            TrackRow.present_popover (pop, box, anchor);
         }
 
         private void trigger_play_or_fallback () {

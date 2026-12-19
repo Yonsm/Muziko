@@ -279,6 +279,7 @@ namespace Muziko {
                 }
             }
             region_scroll.max_content_height = avail;
+            if (region_list_box != null) region_pop.set_size_request (TrackRow.measure_menu_width (region_list_box, btn_src_public, 8), -1);
         }
 
         private void scroll_region_to_active () {
@@ -593,7 +594,7 @@ namespace Muziko {
                             b_copy.clicked.connect (() => { pop.popdown (); get_clipboard ().set_text (f.url); controller.toast_requested (tr ("已复制", "Copied"), false); });
                             box.append (b_copy);
                         }
-                        pop.popup ();
+                        TrackRow.present_popover (pop, box, anchor);
                     },
                     f.url.length > 0 && loading_feed_url == f.url,
                     "",

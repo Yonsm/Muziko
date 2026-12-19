@@ -447,11 +447,17 @@ namespace Muziko {
                 var lbl = new Gtk.Label (label);
                 lbl.xalign = 0.0f;
                 lbl.hexpand = true;
+                lbl.single_line_mode = true;
+                lbl.ellipsize = Pango.EllipsizeMode.END;
                 box.append (lbl);
+                var trail = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { width_request = 18 };
+                box.append (trail);
                 b.child = box;
             } else {
                 var lbl = new Gtk.Label (label);
                 lbl.xalign = 0.0f;
+                lbl.single_line_mode = true;
+                lbl.ellipsize = Pango.EllipsizeMode.END;
                 b.child = lbl;
             }
             return b;
@@ -497,9 +503,58 @@ namespace Muziko {
                 if (unrealize_id > 0) { SignalHandler.disconnect (anchor_ref, unrealize_id); unrealize_id = 0; }
                 if (pop.get_parent () != null) pop.unparent ();
             });
-            box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2) { margin_top = 6, margin_bottom = 6, margin_start = 6, margin_end = 6 };
+            box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             pop.child = box;
             return pop;
+        }
+
+        public static int measure_menu_width (Gtk.Box box, Gtk.Widget anchor, int extra_pad = 0) {
+            int longest = 0;
+            bool has_icon = false;
+            var child = box.get_first_child ();
+            while (child != null) {
+                var btn = child as Gtk.Button;
+                if (btn != null) {
+                    Gtk.Label? lbl = null;
+                    if (btn.child is Gtk.Box) {
+                        has_icon = true;
+                        var c = ((Gtk.Box) btn.child).get_first_child ();
+                        while (c != null) {
+                            var cand = c as Gtk.Label;
+                            if (cand != null && cand.hexpand) { lbl = cand; break; }
+                            c = c.get_next_sibling ();
+                        }
+                    } else {
+                        lbl = btn.child as Gtk.Label;
+                    }
+                    if (lbl != null) {
+                        var lay = lbl.create_pango_layout (lbl.label);
+                        int tw, th;
+                        lay.get_pixel_size (out tw, out th);
+                        if (tw > longest) longest = tw;
+                    }
+                }
+                child = child.get_next_sibling ();
+            }
+            int win_w = (anchor.get_root () as Gtk.Window)?.get_width () ?? 0;
+            if (win_w <= 0) win_w = 1140;
+            int max_w = int.max (80, int.min (280, win_w - 20));
+            int nat_w = longest + 2 + (has_icon ? 86 : 34) + extra_pad;
+            return int.min (nat_w, max_w);
+        }
+
+        public static void present_popover (Gtk.Popover pop, Gtk.Box box, Gtk.Widget anchor, bool align_end = false) {
+            pop.set_size_request (measure_menu_width (box, anchor), -1);
+            if (align_end) {
+                pop.has_arrow = false;
+                pop.position = Gtk.PositionType.BOTTOM;
+                pop.halign = Gtk.Align.END;
+                int aw = anchor.get_width ();
+                int ah = anchor.get_height ();
+                if (aw > 0 && ah > 0) pop.pointing_to = { aw - 1, ah, 1, 1 };
+                pop.set_offset (0, 6);
+            }
+            pop.popup ();
         }
 
         public delegate void MenuCallback ();
@@ -579,8 +634,7 @@ namespace Muziko {
                 b_del.clicked.connect (() => { pop.popdown (); controller.delete_local_requested (track.copy ()); });
                 box.append (b_del);
             }
-            pop.child = box;
-            pop.popup ();
+            present_popover (pop, box, anchor);
         }
 
         public static void copy_text (Gtk.Widget anchor, string text, PlaybackController controller) {

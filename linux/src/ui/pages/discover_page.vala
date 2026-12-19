@@ -277,7 +277,7 @@ namespace Muziko {
                         b.clicked.connect (() => { pop.popdown (); select_source (sid); });
                         box.append (b);
                     }
-                    pop.popup ();
+                    TrackRow.present_popover (pop, box, btn);
                 });
                 source_bar.append (btn);
                 return;
@@ -432,7 +432,7 @@ namespace Muziko {
             if (!summary.read_only) {
                 populate_online_playlist_menu (box, pop, pl);
             }
-            pop.popup ();
+            TrackRow.present_popover (pop, box, anchor);
         }
 
         private void import_online_playlist (TrackItem pl) {

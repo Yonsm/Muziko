@@ -472,7 +472,7 @@ namespace Muziko {
                                     b_copy.clicked.connect (() => { pop.popdown (); get_clipboard ().set_text (feed.url); controller.toast_requested (tr ("已复制", "Copied"), false); });
                                     box.append (b_copy);
                                 }
-                                pop.popup ();
+                                TrackRow.present_popover (pop, box, anchor);
                             },
                             false, tr ("订阅", "Show"),
                             cur_tr != null && cur_tr.kind == "podcast" && cur_tr.feed_url.length > 0 && cur_tr.feed_url == feed.url,

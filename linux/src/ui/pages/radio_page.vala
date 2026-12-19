@@ -280,6 +280,7 @@ namespace Muziko {
                 }
             }
             region_scroll.max_content_height = avail;
+            if (region_list_box != null) region_pop.set_size_request (TrackRow.measure_menu_width (region_list_box, btn_src_public, 8), -1);
         }
 
         private void sync_source_ui () {

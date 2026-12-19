@@ -525,7 +525,7 @@ namespace Muziko {
             queue_scroller.vexpand = true;
             queue_scroller.child = queue_box;
 
-            queue_pane.append (wrap_scroll_fade (queue_scroller));
+            queue_pane.append (wrap_scroll_fade (queue_scroller, true));
             return queue_pane;
         }
 
