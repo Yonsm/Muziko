@@ -73,7 +73,7 @@
 
 - **唯一蓝本**：以 `server/web/src/shell.htm` 顶部隐藏 `<svg>` Sprite 中的 35 枚 `<symbol id="i-...">` 为准。主体落在 `24×24` 视口内 `3..21` 安全盒，线框圆头圆角（`round`），常规线宽 `1.85`、小图标（`<=15px`）`2.0`、激活态 `2.05`，实心媒控（`▶ / ⏸ / ⏮ / ⏭`）带微圆角与视觉重心补偿。
 - **Web 端尺寸**：顶栏胶囊 `14px`、搜索框 `16px`、Dock 主排 `18px`（主播放键 `20px`、静音键 `16px`）、底部 Tab `20px`、播放页大媒控 `22px`（大播放键 `24px`）；动态状态切换（静音、收藏、播放模式、封面占位）就地改 `<use href>` 或 `.ico-fill`，不重建 `innerHTML`。
-- **各端落地**：Android（`MuzikoIcons.kt` `EnumMap` 静态 `Path` 缓存）、Apple（`MuzikoSymbolView` 原生 SF Symbols + 24×24 自绘矢量）、Linux（`GResource` 内置 29 枚 `mz-*-symbolic.svg`）、Windows（`IconRenderer` 托管 Direct2D `ID2D1PathGeometry` 缓存），均缓存复用、避免每帧重复分配。
+- **各端落地**：Android（`MuzikoIcons.kt` `EnumMap` 静态 `Path` 缓存）、Apple（`MuzikoSymbolView` 原生 SF Symbols + 24×24 自绘矢量）、Linux（`GResource` 内置 42 枚 `mz-*-symbolic.svg`）、Windows（`IconRenderer` 托管 Direct2D `ID2D1PathGeometry` 缓存），均缓存复用、避免每帧重复分配。
 
 ## 三、交互与响应式约定
 
@@ -81,7 +81,7 @@
 - **全端统一歌词排版**：当前行与非当前行字号 `21 / 19`、字重 `Semibold (600) / Medium (500)`，当前行用 50% 主文本色 + 50% 强调色混色（`lyricActive`），透明度梯度 `1.0`（当前）/ `0.7`（相邻 ±1 行）/ `0.4`（其余行，桌面悬停 `0.9`）；Web 与 Apple 用固定字号 + GPU `scale` 做到切行零重排。
 - **键盘导航**：仅 `html.kbd-nav` 激活时显示 `:focus-visible` 外描边，鼠标和触控点击不留焦点框。
 - **弹窗编辑框自动聚焦**：对话框里有编辑框且初始为空时自动聚焦（非空不抢焦点）；「加入歌单」类带已有列表的弹窗，桌面端（macOS / Linux / Windows）为空即聚焦，移动端和 TV（iOS / Android）仅无已有歌单时聚焦，避免软键盘挡住列表。
-- **账号与迁移弹窗尺寸**：桌面端（Web / macOS / Linux / Windows）和 Android 宽屏的「平台账号」「数据迁移」弹窗统一 `500×500`（切页定高不跳动），二维码 `288×288` 且顶部带提示文案（Apple 端按可用高度自适应，数据迁移上限 `264pt`、平台账号上限 `224pt`）；平台账号弹窗采用一级扁平分段结构（顶部 `#accPlatformSeg` 切换平台，内含状态条与扫码/凭据分段切换），只读态回退列表视图；Android 窄屏按视口自适应。
+- **账号与迁移弹窗尺寸**：桌面端（Web / macOS / Linux / Windows）和 Android 宽屏的「平台账号」「数据迁移」弹窗统一 `500×500`（切页定高不跳动），二维码 `288×288` 且顶部带提示文案（Apple 与 Linux 端按可用高度自适应，数据迁移卡片上限 `264pt/px`、平台账号二维码上限 `224pt/px`，Linux 端由底部状态条承接提示）；平台账号弹窗采用一级扁平分段结构（顶部 `#accPlatformSeg` 切换平台，内含状态条与扫码/凭据分段切换），只读态回退列表视图；Android 窄屏按视口自适应。
 - **触控与窄屏适配**：
   - `@media (hover: none)` 下 `--btn-h-sm` 放宽至 `34px`，保证移动端小按钮好点。
   - 宽度以 `720px` 与 `1120px` 为界：`>= 720` 底部 Dock 合一为单条、列表双列（其中 `720..1120` 为紧凑宽屏 Dock，全端统一将导航 Tab 宽收窄至 `58px/pt/dp`，`>= 1120` 统一 `66px/pt/dp`，不按语种分叉宽度并支持单行自适应微缩以完整展示英文）；`< 720` Dock 拆为上下双条、列表单列。
