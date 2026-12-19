@@ -139,8 +139,8 @@ func (c *Checker) Check(ctx context.Context, req Request) (Result, error) {
 	if ctx == nil { ctx = context.Background() }
 	rel, err := c.getRelease(ctx, req.Force)
 	if err != nil { return Result{}, err }
-	serverVer := stripV(c.cfg.ServerVersion())
-	clientVer := cmp.Or(stripV(req.ClientVersion), serverVer)
+	serverVer := strings.TrimSpace(c.cfg.ServerVersion())
+	clientVer := cmp.Or(strings.TrimSpace(req.ClientVersion), serverVer)
 	res := Result{
 		CurrentVersion: clientVer, HasUpdate: IsNewerVersion(clientVer, rel.Version),
 		ServerCurrentVersion: serverVer, ServerHasUpdate: IsNewerVersion(serverVer, rel.Version),
@@ -203,7 +203,7 @@ func (c *Checker) fetchAndParse(ctx context.Context, cli *http.Client, timeout t
 	reqCtx, cancel := context.WithTimeout(ctx, timeout); defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
 	if err != nil { return ReleaseInfo{}, err }
-	req.Header.Set("User-Agent", "Muziko/"+cmp.Or(stripV(c.cfg.ServerVersion()), "dev"))
+	req.Header.Set("User-Agent", "Muziko/"+cmp.Or(strings.TrimSpace(c.cfg.ServerVersion()), "dev"))
 	req.Header.Set("Accept", accept)
 	resp, err := cli.Do(req)
 	if err != nil { return ReleaseInfo{}, err }
@@ -240,7 +240,7 @@ func parseRelease(data []byte, sourceURL string, isGH bool) (ReleaseInfo, error)
 			}
 		}
 	}
-	ver := stripV(rawVer)
+	ver := strings.TrimSpace(rawVer)
 	if ver == "" { return ReleaseInfo{}, errors.New("缺少版本号") }
 	relURL = cmp.Or(resolveURL(sourceURL, relURL), config.RepoURL+"/releases/tag/"+url.PathEscape(rawVer))
 	var assets []Asset
@@ -267,9 +267,8 @@ func parseRelease(data []byte, sourceURL string, isGH bool) (ReleaseInfo, error)
 		ReleaseNotes: strOf(doc, "releaseNotes", "release_notes", "notes", "body"), ReleaseURL: relURL, Assets: assets,
 	}, nil
 }
-func stripV(v string) string { return strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(v), "v"), "V")) }
 func parseSemVer(raw string) (nums [4]int, pre []string, ok bool) {
-	s, _, _ := strings.Cut(stripV(raw), "+")
+	s, _, _ := strings.Cut(strings.TrimSpace(raw), "+")
 	core, preStr, hasPre := strings.Cut(s, "-")
 	parts := strings.Split(core, ".")
 	if core == "" || (hasPre && preStr == "") || len(parts) < 2 || len(parts) > 4 { return nums, nil, false }
@@ -288,14 +287,14 @@ func IsDevVersion(raw string) bool {
 	return !ok || nums == [4]int{}
 }
 func countVerParts(raw string) int {
-	core, _, _ := strings.Cut(stripV(raw), "+")
+	core, _, _ := strings.Cut(strings.TrimSpace(raw), "+")
 	core, _, _ = strings.Cut(core, "-")
 	if core == "" { return 0 }
 	return strings.Count(core, ".") + 1
 }
 func extractFourPartVer(raw string) string {
 	for _, tok := range strings.FieldsFunc(raw, func(r rune) bool { return strings.ContainsRune(" \t\r\n()[]{},;:", r) }) {
-		if _, _, ok := parseSemVer(tok); ok && countVerParts(tok) == 4 { return stripV(tok) }
+		if _, _, ok := parseSemVer(tok); ok && countVerParts(tok) == 4 { return strings.TrimSpace(tok) }
 	}
 	return ""
 }

@@ -718,10 +718,10 @@ func TestUpdateAPIAndRPCCheckUpdate(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
-			"tag_name": "v2.0.0",
+			"tag_name": "2.0.0",
 			"published_at": "2026-12-15T09:00:00Z",
 			"body": "Major update",
-			"html_url": "https://github.com/Yonsm/Muziko/releases/tag/v2.0.0",
+			"html_url": "https://github.com/Yonsm/Muziko/releases/tag/2.0.0",
 			"assets": [
 				{"name": "muziko-linux-amd64.deb", "size": 5000, "browser_download_url": "https://dl.example/muziko-linux-amd64.deb"},
 				{"name": "muziko-linux-amd64.AppImage", "size": 6000, "browser_download_url": "https://dl.example/muziko-linux-amd64.AppImage"}

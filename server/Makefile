@@ -28,6 +28,7 @@ build: web
 	CGO_ENABLED=0 go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(BINARY) $(CMD)
 
 run: web
+	-@killall -9 muziko 2>/dev/null || true
 	go run -tags no_store $(CMD) $(ARGS)
 
 cross: web
