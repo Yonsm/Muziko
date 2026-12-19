@@ -308,20 +308,22 @@ namespace Muziko {
     public delegate void ModalActionCallback ();
 
     /// 原生 GTK4 系统标题栏封装（保留 GNOME/KDE/Wayland 原生关闭按钮、拖拽与阴影，支持居中标题或分段胶囊）。
-    public class ModalHeader : Gtk.HeaderBar {
+    public class ModalHeader : Object {
+        public Gtk.HeaderBar bar { get; private set; }
         private Gtk.Label title_lbl;
         private Gtk.Widget? current_center = null;
         private Gtk.Widget? current_end = null;
 
         public ModalHeader (string title) {
-            Object (show_title_buttons: true);
-            add_css_class ("mz-modal-header");
+            bar = new Gtk.HeaderBar ();
+            bar.show_title_buttons = true;
+            bar.add_css_class ("mz-modal-header");
 
             title_lbl = new Gtk.Label (title);
             title_lbl.add_css_class ("mz-modal-title");
             title_lbl.ellipsize = Pango.EllipsizeMode.END;
             current_center = title_lbl;
-            title_widget = title_lbl;
+            bar.title_widget = title_lbl;
         }
 
         public void set_title_text (string text) {
@@ -332,13 +334,13 @@ namespace Muziko {
             var target = w ?? (Gtk.Widget) title_lbl;
             if (current_center == target) return;
             current_center = target;
-            title_widget = target;
+            bar.title_widget = target;
         }
 
         public void set_end_widget (Gtk.Widget? w) {
-            if (current_end != null) remove (current_end);
+            if (current_end != null) bar.remove (current_end);
             current_end = w;
-            if (w != null) pack_end (w);
+            if (w != null) bar.pack_end (w);
         }
     }
 
@@ -361,7 +363,7 @@ namespace Muziko {
             if (parent != null) transient_for = parent;
             prepare_modal_window (this, parent, ideal_w, ideal_h, fill_height);
             modal_header = new ModalHeader (title);
-            set_titlebar (modal_header);
+            set_titlebar (modal_header.bar);
             close_request.connect (() => !can_close_modal ());
             var kc = new Gtk.EventControllerKey ();
             kc.key_pressed.connect ((kv, kc2, st) => {
