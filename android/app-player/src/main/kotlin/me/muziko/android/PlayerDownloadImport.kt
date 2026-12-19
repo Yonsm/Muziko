@@ -26,26 +26,42 @@ private fun PlayerActivity.showCreateAndAddPlaylistDialog(track: TrackItem) {
 
 internal fun PlayerActivity.showPickOrCreatePlaylistDialog(track: TrackItem) {
     val snapshot = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
-    if (snapshot.isEmpty()) {
-        showCreateAndAddPlaylistDialog(track)
-        return
-    }
-    val labels = snapshot.map { "${it.name} (${it.items.size})" }.toTypedArray()
-    alertBuilder(currentTheme)
-        .setTitle(tr("加入歌单", "Add to Playlist"))
-        .setItems(labels) { _, which ->
-            val pl = snapshot[which]
-            runIo {
-                val res = userStore.addToPlaylist(pl.id, track)
-                main.post {
-                    res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
-                        .onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("添加到歌单失败", "Failed to add"), isError = true) }
+    if (snapshot.isEmpty()) { showCreateAndAddPlaylistDialog(track); return }
+    val th = currentTheme
+    var dlgRef: MuzikoCardDialog? = null
+    var firstRow: View? = null
+    val list = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        for (pl in snapshot) {
+            val row = TextView(this@showPickOrCreatePlaylistDialog).apply {
+                text = "${pl.name} (${pl.items.size})"; textSize = 14f; typeface = MUZIKO_MEDIUM_TYPEFACE
+                setTextColor(th.text); gravity = Gravity.CENTER_VERTICAL; minHeight = dp(42); isFocusable = true
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = focusableBg(android.graphics.Color.TRANSPARENT, dp(10), th.accent)
+                setOnClickListener {
+                    dlgRef?.dismiss()
+                    runIo {
+                        val res = userStore.addToPlaylist(pl.id, track)
+                        main.post {
+                            res.onSuccess { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
+                                .onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("添加到歌单失败", "Failed to add"), isError = true) }
+                        }
+                    }
                 }
             }
+            if (firstRow == null) firstRow = row
+            addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        .setNeutralButton(tr("+ 新建歌单", "+ New Playlist")) { _, _ -> showCreateAndAddPlaylistDialog(track) }
-        .setNegativeButton(tr("取消", "Cancel"), null)
-        .show()
+    }
+    val cancelBtn = dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }
+    val newBtn = dialogPill(tr("+ 新建歌单", "+ New Playlist"), th) { dlgRef?.dismiss(); showCreateAndAddPlaylistDialog(track) }
+    val card = dialogCard(th, tr("加入歌单", "Add to Playlist"), "", cancelBtn, neutralBtn = newBtn) {
+        addView(android.widget.ScrollView(this@showPickOrCreatePlaylistDialog).apply {
+            isFocusable = false; addView(list)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { topMargin = dp(10) })
+    }
+    dlgRef = showCardDialog(card, maxWidthDp = 420, fullScreen = false, initialFocus = firstRow, autoFocusEmptyInput = false)
 }
 
 
@@ -180,18 +196,16 @@ private fun PlayerActivity.ensureMusicDirWritableForDownload(onReady: () -> Unit
     }
     val appDir = MuzikoConfig.getAppMusicDir(this)
     val permLabel = if (Build.VERSION.SDK_INT >= 30) tr("授予存储权限", "Grant Access") else tr("申请存储权限", "Request Permission")
-    alertBuilder(currentTheme)
-        .setTitle(tr("曲库目录暂无写入权限", "Music Folder Not Writable"))
-        .setMessage(tr("当前目录「${currentDir.path}」受 Android 存储限制无法直接保存下载文件。\n\n你可以授予所有文件访问权限以直接保存到公共音乐目录，或切换至应用专属音乐目录（即时可写）。", "Folder \"${currentDir.path}\" is restricted by Android storage rules.\n\nGrant all-files access to save here, or switch to the app's private music folder."))
-        .setNegativeButton(tr("取消", "Cancel"), null)
-        .setNeutralButton(tr("改存应用目录", "App Folder")) { _, _ -> applyMusicDir(appDir) { onReady() } }
-        .setPositiveButton(permLabel) { _, _ ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                PermissionHelper.requestAllFilesAccess(this)
-                toast(tr("授权完成后请再次点击下载", "Tap download again after granting access"))
-            } else PermissionHelper.requestIfNeeded(this)
-        }
-        .show()
+    showConfirmDialog(
+        tr("曲库目录暂无写入权限", "Music Folder Not Writable"),
+        tr("当前目录「${currentDir.path}」受 Android 存储限制无法直接保存下载文件。\n\n你可以授予所有文件访问权限以直接保存到公共音乐目录，或切换至应用专属音乐目录（即时可写）。", "Folder \"${currentDir.path}\" is restricted by Android storage rules.\n\nGrant all-files access to save here, or switch to the app's private music folder."),
+        permLabel, currentTheme, tr("改存应用目录", "App Folder"), { applyMusicDir(appDir) { onReady() } }
+    ) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            PermissionHelper.requestAllFilesAccess(this)
+            toast(tr("授权完成后请再次点击下载", "Tap download again after granting access"))
+        } else PermissionHelper.requestIfNeeded(this)
+    }
 }
 
 internal fun PlayerActivity.enqueueDownloads(tracks: List<TrackItem>, dir: String = "") {

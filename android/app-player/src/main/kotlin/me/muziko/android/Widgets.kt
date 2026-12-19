@@ -651,17 +651,13 @@ internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean
     setOnClickListener { onClick() }
 }
 
-internal fun Activity.alertBuilder(theme: MuzikoTheme? = null): android.app.AlertDialog.Builder {
-    val dark = (theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))).isDark
-    return android.app.AlertDialog.Builder(this, if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-}
-
-private fun Activity.dialogCard(
+internal fun Activity.dialogCard(
     th: MuzikoTheme,
     title: String,
     message: String,
     cancelBtn: View,
-    okBtn: View,
+    okBtn: View? = null,
+    neutralBtn: View? = null,
     body: LinearLayout.() -> Unit = {}
 ): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
@@ -677,9 +673,13 @@ private fun Activity.dialogCard(
     }
     body()
     addView(LinearLayout(this@dialogCard).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END
-        addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { rightMargin = dp(8) })
-        addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        if (neutralBtn != null) {
+            addView(neutralBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+            addView(View(this@dialogCard), LinearLayout.LayoutParams(0, 1, 1f))
+        }
+        addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { if (okBtn != null) rightMargin = dp(8) })
+        if (okBtn != null) addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
 }
 
@@ -688,13 +688,16 @@ internal fun Activity.showConfirmDialog(
     message: String,
     confirmText: String,
     theme: MuzikoTheme? = null,
+    neutralText: String = "",
+    onNeutral: (() -> Unit)? = null,
     onConfirm: () -> Unit
 ) {
     val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
     var dlgRef: MuzikoCardDialog? = null
     val cancelBtn = dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }
     val okBtn = dialogPill(confirmText, th, primary = true) { dlgRef?.dismiss(); onConfirm() }
-    val card = dialogCard(th, title, message, cancelBtn, okBtn)
+    val neutralBtn = if (neutralText.isNotEmpty() && onNeutral != null) dialogPill(neutralText, th) { dlgRef?.dismiss(); onNeutral() } else null
+    val card = dialogCard(th, title, message, cancelBtn, okBtn, neutralBtn)
     dlgRef = showCardDialog(card, maxWidthDp = 420, fullScreen = false, initialFocus = okBtn, autoFocusEmptyInput = false)
 }
 
