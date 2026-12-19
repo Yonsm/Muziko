@@ -12,6 +12,38 @@ import SafariServices
 /// - 应用设置：界面主题、用户数据（清除 迁移）、核心服务（内置服务 / 远程地址 + 切换）、（远程时）服务代理（开 | 关）
 /// - 应用信息：程序版本、构建时间、产品主页、代码仓库
 /// - 服务信息：单行 3 项（曲库 / 播客 / 电台、收藏 / 歌单 / 历史、1 分钟刷新的运行时长）
+struct SourcesSheetPayload: Identifiable {
+    let id = UUID()
+    let result: MuzikoClient.SourcesResult
+}
+
+@MainActor
+func fetchSourcesOrToast(state: AppState) async -> MuzikoClient.SourcesResult? {
+    do {
+        return try await state.manageSources()
+    } catch {
+        state.showToast(error.localizedDescription, isError: true)
+        return nil
+    }
+}
+
+func fetchAboutRows(timeoutMs: UInt64 = 2000) async -> [[String]] {
+    await withTaskGroup(of: [[String]]?.self) { group in
+        group.addTask {
+            await Task.detached {
+                (try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? []
+            }.value
+        }
+        group.addTask {
+            try? await Task.sleep(nanoseconds: timeoutMs * 1_000_000)
+            return nil
+        }
+        let first = await group.next() ?? nil
+        group.cancelAll()
+        return first ?? []
+    }
+}
+
 public struct SettingsView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
@@ -25,11 +57,11 @@ public struct SettingsView: View {
     @State private var showSwitchCoreSheet: Bool = false
     @State private var showVIPSheet: Bool = false
     @State private var transferTarget: TransferKindTarget? = nil
-    @State private var showSourcesSheet: Bool = false
+    @State private var sourcesSheetPayload: SourcesSheetPayload? = nil
+    @State private var sourcesOpening: Bool = false
     @State private var updateSheetResult: UpdateCheckResult? = nil
     #endif
-    @State private var aboutRows: [[String]] = []
-    @State private var aboutSeq: Int = 0
+    @State private var aboutRows: [[String]]
     #if os(macOS)
     @State private var hoveredRemoteAddr: Bool = false
     #endif
@@ -104,10 +136,9 @@ public struct SettingsView: View {
         #endif
         .onAppear {
             state.activeTheme.applySystemAppearance()
-            reloadAbout()
         }
-        .onValueChange(of: "\(state.features.remoteURL)|\(state.isConnected)|\(state.favorites.count)|\(state.playlists.count)|\(state.history.count)") { _ in
-            reloadAbout()
+        .onValueChange(of: "\(state.features.remoteURL)|\(state.isConnected)") { _ in
+            Task { @MainActor in aboutRows = await fetchAboutRows() }
         }
         #if os(iOS)
         .fullScreenCover(isPresented: $showSwitchCoreSheet) {
@@ -120,8 +151,8 @@ public struct SettingsView: View {
             )
             .environmentObject(state)
         }
-        .fullScreenCover(isPresented: $showSourcesSheet) {
-            SourcesManageSheet { showSourcesSheet = false }
+        .fullScreenCover(item: $sourcesSheetPayload) { payload in
+            SourcesManageSheet(initial: payload.result) { sourcesSheetPayload = nil }
                 .environmentObject(state)
         }
         .fullScreenCover(isPresented: $showVIPSheet) {
@@ -313,21 +344,6 @@ public struct SettingsView: View {
 
     // MARK: - Helpers
 
-    private func reloadAbout() {
-        aboutSeq += 1
-        let seq = aboutSeq
-        if !state.features.isRemote {
-            aboutRows = (try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? []
-            return
-        }
-        aboutRows = []
-        guard state.features.remoteError.isEmpty else { return }
-        Task.detached {
-            let rows = (try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? []
-            await MainActor.run { if seq == aboutSeq { aboutRows = rows } }
-        }
-    }
-
     private func openSwitchCore() {
         #if os(macOS)
         MacDialogRouter.presentSwitchCore(state: state)
@@ -339,7 +355,14 @@ public struct SettingsView: View {
         #if os(macOS)
         MacDialogRouter.presentSources(state: state)
         #else
-        showSourcesSheet = true
+        guard !sourcesOpening else { return }
+        sourcesOpening = true
+        Task { @MainActor in
+            defer { sourcesOpening = false }
+            if let initial = await fetchSourcesOrToast(state: state) {
+                sourcesSheetPayload = SourcesSheetPayload(result: initial)
+            }
+        }
         #endif
     }
     private func openVIP() {
@@ -718,37 +741,34 @@ struct SourcesManageSheet: View {
     var onBusyChange: ((Bool) -> Void)? = nil
     let onClose: () -> Void
     @State private var editMode = false
-    @State private var rows: [MuzikoClient.SourceRow] = []
-    @State private var jsonText = ""
-    @State private var lastSyncedJSON = ""
-    @State private var tianshu = ""
+    @State private var rows: [MuzikoClient.SourceRow]
+    @State private var jsonText: String
+    @State private var lastSyncedJSON: String
+    @State private var tianshu: String
     @State private var errText: String? = nil
-    @State private var isLoaded = false
     @State private var isBusy = false
     @State private var isSaving = false
     private var pal: WebPalette { state.palette(for: colorScheme) }
+
+    init(
+        initial: MuzikoClient.SourcesResult,
+        tabHeight: CGFloat = 388,
+        onBusyChange: ((Bool) -> Void)? = nil,
+        onClose: @escaping () -> Void
+    ) {
+        self.tabHeight = tabHeight
+        self.onBusyChange = onBusyChange
+        self.onClose = onClose
+        _rows = State(initialValue: initial.rows)
+        _jsonText = State(initialValue: initial.json)
+        _lastSyncedJSON = State(initialValue: initial.json)
+        _tianshu = State(initialValue: initial.tianshu)
+    }
 
     private func rowGroup(_ id: String) -> String {
         if id.contains(".") { return "" }
         guard let idx = id.firstIndex(of: ":") else { return "_tab" }
         return String(id[..<idx])
-    }
-
-    private func load() {
-        guard !isLoaded && !isBusy else { return }
-        isBusy = true
-        errText = nil
-        Task {
-            defer { isBusy = false }
-            do {
-                let r = try await state.manageSources()
-                rows = r.rows; jsonText = r.json; lastSyncedJSON = r.json; tianshu = r.tianshu
-                isLoaded = true
-            } catch {
-                state.showToast(error.localizedDescription, isError: true)
-                onClose()
-            }
-        }
     }
 
     private func runOp(
@@ -760,7 +780,7 @@ struct SourcesManageSheet: View {
         exitEdit: Bool = false,
         copyAfter: Bool = false
     ) {
-        guard isLoaded && !isSaving && !isBusy else { return }
+        guard !isSaving && !isBusy else { return }
         isBusy = true; errText = nil
         let payload = raw ?? (jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "{}" : jsonText)
         Task {
@@ -784,7 +804,7 @@ struct SourcesManageSheet: View {
     }
 
     private func save() {
-        guard isLoaded && !isSaving && !isBusy else { return }
+        guard !isSaving && !isBusy else { return }
         isSaving = true; errText = nil
         let trimmed = jsonText.trimmingCharacters(in: .whitespacesAndNewlines)
         let raw = trimmed.isEmpty ? "{}" : jsonText
@@ -813,7 +833,7 @@ struct SourcesManageSheet: View {
     }
 
     var body: some View {
-        let interactive = isLoaded && !isSaving
+        let interactive = !isSaving
         let ready = interactive && !isBusy
         var grpFirst: [String: Int] = [:]
         var grpLast: [String: Int] = [:]
@@ -852,8 +872,6 @@ struct SourcesManageSheet: View {
                 Group {
                     if editMode {
                         MuzikoTextEditorCard(text: $jsonText, placeholder: tr("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL"), pal: pal, fontSize: 12, minHeight: 64, noWrap: true, disabled: !interactive)
-                    } else if !isLoaded {
-                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ScrollView {
                             if !rows.isEmpty {
@@ -922,7 +940,6 @@ struct SourcesManageSheet: View {
         }
         .interactiveDismissDisabled(isSaving)
         .onValueChange(of: isSaving) { onBusyChange?($0) }
-        .onAppear(perform: load)
     }
 }
 

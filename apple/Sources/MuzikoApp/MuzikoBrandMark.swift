@@ -1357,12 +1357,19 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
 
 @MainActor
 enum MacDialogRouter {
+    private static var settingsOpening = false
+    private static var sourcesOpening = false
     private static func show<V: View>(_ id: String, _ title: String, w: CGFloat, state: AppState, @ViewBuilder _ body: (MacDialogHandle) -> V) {
         MacDialogHost.shared.present(id: id, title: title, width: w) { body($0).environmentObject(state) }
     }
     static func presentSettings(state: AppState, player: PlaybackManager, onPickMusicFolder: @escaping () -> Void) {
-        let initialAbout = state.features.isRemote ? [] : ((try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? [])
-        show("settings", tr("偏好设置", "Settings"), w: 600, state: state) { _ in SettingsView(onPickMusicFolder: onPickMusicFolder, initialAboutRows: initialAbout).environmentObject(player) }
+        guard !settingsOpening else { return }
+        settingsOpening = true
+        Task { @MainActor in
+            let initialAbout = await fetchAboutRows()
+            settingsOpening = false
+            show("settings", tr("偏好设置", "Settings"), w: 600, state: state) { _ in SettingsView(onPickMusicFolder: onPickMusicFolder, initialAboutRows: initialAbout).environmentObject(player) }
+        }
     }
     private static func tabbedH(_ h: MacDialogHandle, fill: Bool = false) -> CGFloat {
         let avail = max(220, h.maxContentHeight - 62)
@@ -1383,7 +1390,14 @@ enum MacDialogRouter {
         show("switch_core", tr("切换核心服务", "Switch Core Service"), w: 460, state: state) { h in SwitchRemoteCoreSheet(initialURL: state.features.remoteURL, onBusyChange: h.setBusy, onSuccess: h.close, onClose: h.close) }
     }
     static func presentSources(state: AppState) {
-        show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(tabHeight: tabbedH(h, fill: true), onBusyChange: h.setBusy, onClose: h.close) }
+        guard !sourcesOpening else { return }
+        sourcesOpening = true
+        Task { @MainActor in
+            defer { sourcesOpening = false }
+            if let initial = await fetchSourcesOrToast(state: state) {
+                show("sources", tr("动态音源", "Sources"), w: 500, state: state) { h in SourcesManageSheet(initial: initial, tabHeight: tabbedH(h, fill: true), onBusyChange: h.setBusy, onClose: h.close) }
+            }
+        }
     }
     static func presentTransfer(kind: String, state: AppState) {
         show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: tabbedH(h), onClose: h.close) }

@@ -26,7 +26,10 @@ struct MainShellView: View {
 
     #if os(iOS)
     @State private var showAboutSheet: Bool = false
-    @State private var showSourcesSheet: Bool = false
+    @State private var initialAboutRows: [[String]] = []
+    @State private var settingsOpening: Bool = false
+    @State private var sourcesSheetPayload: SourcesSheetPayload? = nil
+    @State private var sourcesOpening: Bool = false
     @State private var showVIPSheet: Bool = false
     @State var showNewPlaylistAlert: Bool = false
     @State var addToPlaylistTrack: TrackItem? = nil
@@ -287,15 +290,16 @@ struct MainShellView: View {
                 onPickMusicFolder: {
                     pendingImportAudio = true
                     showAboutSheet = false
-                }
+                },
+                initialAboutRows: initialAboutRows
             )
                 .environmentObject(state)
                 .environmentObject(player)
         }
         #endif
         #if os(iOS)
-        .fullScreenCover(isPresented: $showSourcesSheet) {
-            SourcesManageSheet { showSourcesSheet = false }.environmentObject(state)
+        .fullScreenCover(item: $sourcesSheetPayload) { payload in
+            SourcesManageSheet(initial: payload.result) { sourcesSheetPayload = nil }.environmentObject(state)
         }
         .fullScreenCover(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false }).environmentObject(state)
@@ -692,14 +696,28 @@ struct MainShellView: View {
         #if os(macOS)
         MacDialogRouter.presentSettings(state: state, player: player, onPickMusicFolder: { pickMusicFolder() })
         #else
-        showAboutSheet = true
+        guard !settingsOpening else { return }
+        settingsOpening = true
+        Task { @MainActor in
+            let rows = await fetchAboutRows()
+            settingsOpening = false
+            initialAboutRows = rows
+            showAboutSheet = true
+        }
         #endif
     }
     private func openSources() {
         #if os(macOS)
         MacDialogRouter.presentSources(state: state)
         #else
-        showSourcesSheet = true
+        guard !sourcesOpening else { return }
+        sourcesOpening = true
+        Task { @MainActor in
+            defer { sourcesOpening = false }
+            if let initial = await fetchSourcesOrToast(state: state) {
+                sourcesSheetPayload = SourcesSheetPayload(result: initial)
+            }
+        }
         #endif
     }
     private func openVIP() {
