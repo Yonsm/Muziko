@@ -53,7 +53,7 @@ namespace Muziko {
         }
 
         private static string inline_to_pango (string text, bool strip_bold) throws RegexError {
-            var re = new Regex ("`([^`\\n]+?)`|\\*\\*([^*\\n]+?)\\*\\*|\\[([^\\[\\]\\n]+?)\\]\\((https?://[^()\\s\\n<>]+)\\)|(https?://[^\\s\\n<>\\\")]+)");
+            var re = new Regex ("`([^`\\n]+?)`|\\*\\*([^*\\n]+?)\\*\\*|\\[([^\\[\\]\\n]+?)\\]\\((https?://[^()\\s\\n<>]+)\\)|(https?://[^\\s\\n<>\\\")。，、；！？】》）」』]+)");
             var sb = new StringBuilder ();
             int pos = 0;
             MatchInfo mi;
