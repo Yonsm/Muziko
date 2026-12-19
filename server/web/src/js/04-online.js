@@ -123,7 +123,7 @@
         const q = state.boardQuery || '';
         renderListError(box, q ? tr('未找到与「' + q + '」匹配的歌单', 'No playlists matched ' + q) : tr('暂无推荐歌单', 'No playlists available'));
       } else {
-        box.innerHTML = '<div class="empty">' + (filteredBoards().length ? tr('选择榜单或输入歌名搜索', 'Pick a chart or search') : tr('输入歌名或歌手搜索', 'Search by song or artist')) + '</div>';
+        renderListError(box, filteredBoards().length ? tr('选择榜单或输入歌名搜索', 'Pick a chart or search') : tr('输入歌名或歌手搜索', 'Search by song or artist'));
       }
       return;
     }

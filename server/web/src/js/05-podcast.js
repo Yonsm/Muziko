@@ -445,7 +445,7 @@
       else if (state.podcastList.length) msg = tr('该来源下没有频道', 'No channels in this source');
       else if (state.podcastListMode === 'search') msg = tr('没有找到相关频道', 'No matching channels');
       else msg = tr('榜单暂时没有频道', 'No channels in this chart');
-      box.innerHTML = '<div class="empty">' + msg + '</div>';
+      renderListError(box, msg);
       return;
     }
     list.forEach((f) => box.appendChild(podcastFeedRow(f)));

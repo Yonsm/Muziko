@@ -358,6 +358,8 @@
     letter-spacing: -0.2px;
   }
   .queue-box { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 12px 0 var(--dock-clear); }
+  .queue-box > .list-surface { min-height: 100%; }
+  .queue-box .empty { flex: 1; }
   .queue-box::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .queue-box .row-actions .icon-btn { width: 32px; height: 32px; }
   .queue-box .row-actions .drag-handle + .icon-btn { margin-left: 2px; }
