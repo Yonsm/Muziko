@@ -404,7 +404,7 @@ namespace Muziko {
             deck_row1 = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { homogeneous = true };
             deck_row2 = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8) { homogeneous = true, visible = false };
 
-            ed_btn_fav = make_tool_card ("mz-heart-symbolic", tr ("收藏", "Favorite"), out ed_lbl_fav, out ed_ico_fav);
+            ed_btn_fav = make_tool_card ("mz-heart-symbolic", tr ("收藏", "Like"), out ed_lbl_fav, out ed_ico_fav);
             ed_btn_fav.clicked.connect (on_fav_current);
             Gtk.Label dummy_ed_pl; Gtk.Image dummy_ed_pl_ico;
             ed_btn_pl = make_tool_card ("mz-playlist-add-symbolic", tr ("歌单", "Playlist"), out dummy_ed_pl, out dummy_ed_pl_ico);
@@ -417,16 +417,16 @@ namespace Muziko {
             ed_btn_del.visible = false;
             ed_btn_del.clicked.connect (on_delete_current);
             Gtk.Label dummy_ed_info; Gtk.Image dummy_ed_info_ico;
-            ed_btn_info = make_tool_card ("mz-info-symbolic", tr ("详情", "Details"), out dummy_ed_info, out dummy_ed_info_ico);
+            ed_btn_info = make_tool_card ("mz-info-symbolic", tr ("详情", "Info"), out dummy_ed_info, out dummy_ed_info_ico);
             ed_btn_info.clicked.connect (on_info_current);
 
-            ed_btn_loop = make_tool_card ("mz-repeat-symbolic", tr ("列表循环", "Repeat All"), out ed_lbl_loop, out ed_ico_loop);
+            ed_btn_loop = make_tool_card ("mz-repeat-symbolic", tr ("循环", "Repeat"), out ed_lbl_loop, out ed_ico_loop);
             ed_btn_loop.clicked.connect (() => controller.cycle_play_mode ());
             Gtk.Image dummy_ed_spd_ico;
             ed_btn_speed = make_tool_card ("mz-speed-symbolic", "1.0x", out ed_lbl_speed, out dummy_ed_spd_ico);
             ed_btn_speed.clicked.connect (() => controller.cycle_speed ());
             Gtk.Image dummy_ed_slp_ico;
-            ed_btn_sleep = make_tool_card ("mz-sleep-symbolic", tr ("睡眠定时", "Sleep Timer"), out ed_lbl_sleep, out dummy_ed_slp_ico);
+            ed_btn_sleep = make_tool_card ("mz-sleep-symbolic", tr ("定时", "Sleep"), out ed_lbl_sleep, out dummy_ed_slp_ico);
             ed_btn_sleep.clicked.connect (() => controller.cycle_sleep_timer ());
 
             deck_row1.append (ed_btn_fav);
@@ -641,7 +641,7 @@ namespace Muziko {
                 ed_btn_del.visible = false;
                 ed_btn_fav.remove_css_class ("active");
                 ed_ico_fav.icon_name = "mz-heart-symbolic";
-                ed_lbl_fav.label = tr ("收藏", "Favorite");
+                ed_lbl_fav.label = tr ("收藏", "Like");
                 repack_embedded_deck ();
                 sync_state ();
                 return;
@@ -657,7 +657,7 @@ namespace Muziko {
             ed_btn_fav.visible = can_fav;
             bool fav = can_fav && controller.is_track_favorite (cur);
             ed_ico_fav.icon_name = fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic";
-            ed_lbl_fav.label = fav ? tr ("已收藏", "Favorited") : tr ("收藏", "Favorite");
+            ed_lbl_fav.label = tr ("收藏", fav ? "Unlike" : "Like");
             if (fav) ed_btn_fav.add_css_class ("active");
             else ed_btn_fav.remove_css_class ("active");
 
@@ -732,7 +732,7 @@ namespace Muziko {
                 ed_lbl_sleep.label = format_time (left);
                 ed_btn_sleep.add_css_class ("active");
             } else {
-                ed_lbl_sleep.label = tr ("睡眠定时", "Sleep Timer");
+                ed_lbl_sleep.label = tr ("定时", "Sleep");
                 ed_btn_sleep.remove_css_class ("active");
             }
         }
