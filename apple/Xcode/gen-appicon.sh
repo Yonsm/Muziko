@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Muziko Apple 系统级自适应 AppIcon 生成器（供 apple/build.sh 与 Xcode build-go-core.sh 共用）
 # - 纯矢量 CoreGraphics 同源渲染浅色（瓷白）/ 深色（暗夜）/ 着色（高对比灰阶）三态图标
-# - 若本机可用 Xcode actool，自动编译 Assets.car（支持 iOS 18+/26+ 与 macOS 26+ 深色/着色图标）
+# - 若本机可用 Xcode actool，自动编译 Assets.car（支持 iOS 18+/26+ 深色/着色图标与 macOS 多分辨率图标）
 # - 无 actool 时自动降级输出 AppIcon.icns（macOS）与标准尺寸 PNG（iOS），保证 CLT 环境可构建
 #
 # 用法: gen-appicon.sh <macos|ios> <dest_res_dir> [min_os]
@@ -278,11 +278,8 @@ if mode == "macos" {
     let lightSet = makeScaledSet(masterData: renderMacSquircle(px: 1024, appearance: .light))
     try writeICNS(scaled: lightSet, to: destDir.appendingPathComponent("AppIcon.icns").path)
     if let dir = iconsetDir {
-        for app in Appearance.allCases {
-            let set = (app == .light) ? lightSet : makeScaledSet(masterData: renderMacSquircle(px: 1024, appearance: app))
-            for (sz, png) in set {
-                try png.write(to: dir.appendingPathComponent("mac-\(app.rawValue)-\(sz).png"))
-            }
+        for (sz, png) in lightSet {
+            try png.write(to: dir.appendingPathComponent("mac-light-\(sz).png"))
         }
     }
 } else if mode == "ios" {
@@ -419,18 +416,12 @@ compile_actool() {
 
 write_contents_json() {
   local plat="$1" with_appearances="$2" dest="$3"
-  local entries=() app sz s2
+  local entries=() sz s2
   if [ "$plat" = "macos" ]; then
-    local apps=(light)
-    [ "$with_appearances" = "1" ] && apps=(light dark tinted)
-    for app in "${apps[@]}"; do
-      local extra=""
-      [ "$app" != "light" ] && extra="\"appearances\":[{\"appearance\":\"luminosity\",\"value\":\"${app}\"}],"
-      for sz in 16 32 128 256 512; do
-        s2=$((sz * 2))
-        entries+=("{${extra}\"filename\":\"mac-${app}-${sz}.png\",\"idiom\":\"mac\",\"scale\":\"1x\",\"size\":\"${sz}x${sz}\"}")
-        entries+=("{${extra}\"filename\":\"mac-${app}-${s2}.png\",\"idiom\":\"mac\",\"scale\":\"2x\",\"size\":\"${sz}x${sz}\"}")
-      done
+    for sz in 16 32 128 256 512; do
+      s2=$((sz * 2))
+      entries+=("{\"filename\":\"mac-light-${sz}.png\",\"idiom\":\"mac\",\"scale\":\"1x\",\"size\":\"${sz}x${sz}\"}")
+      entries+=("{\"filename\":\"mac-light-${s2}.png\",\"idiom\":\"mac\",\"scale\":\"2x\",\"size\":\"${sz}x${sz}\"}")
     done
   else
     entries+=('{"filename":"AppIcon-light.png","idiom":"universal","platform":"ios","size":"1024x1024"}')
@@ -460,9 +451,11 @@ if [ -n "$ACTOOL_DEV" ]; then
   mkdir -p "$CAR_OUT"
   write_contents_json "$PLATFORM" 1 "$APPICONSET/Contents.json"
   if ! compile_actool "$ACTOOL_DEV" "$WORK_DIR/Assets.xcassets" "$ACT_PLAT" "$MIN_OS" "$CAR_OUT"; then
-    rm -rf "$CAR_OUT" && mkdir -p "$CAR_OUT"
-    write_contents_json "$PLATFORM" 0 "$APPICONSET/Contents.json"
-    compile_actool "$ACTOOL_DEV" "$WORK_DIR/Assets.xcassets" "$ACT_PLAT" "$MIN_OS" "$CAR_OUT" || true
+    if [ "$PLATFORM" = "ios" ]; then
+      rm -rf "$CAR_OUT" && mkdir -p "$CAR_OUT"
+      write_contents_json "$PLATFORM" 0 "$APPICONSET/Contents.json"
+      compile_actool "$ACTOOL_DEV" "$WORK_DIR/Assets.xcassets" "$ACT_PLAT" "$MIN_OS" "$CAR_OUT" || true
+    fi
   fi
   [ -f "$CAR_OUT/Assets.car" ] && cp "$CAR_OUT/Assets.car" "$DEST_DIR/Assets.car"
 fi
