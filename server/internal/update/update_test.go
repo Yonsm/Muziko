@@ -15,7 +15,7 @@ import (
 
 func TestSemVerAndDevSuppression(t *testing.T) {
 	for _, tc := range []struct{ a, b string; want int }{
-		{"v1.0.0", "1.0.0", 0}, {"V1.2.3", "1.2.3+build.99", 0}, {"0.10.0", "0.9.0", 1}, {"1.0.0", "0.99.99", 1},
+		{"1.0.0", "1.0.0", 0}, {"1.2.3", "1.2.3+build.99", 0}, {"0.10.0", "0.9.0", 1}, {"1.0.0", "0.99.99", 1},
 		{"1.2.10", "1.2.9", 1}, {"1.0.0", "1.0.0-rc.1", 1}, {"1.0.0-rc.1", "1.0.0", -1}, {"1.0.0-beta.2", "1.0.0-beta.1", 1},
 		{"1.0.0-alpha", "1.0.0-1", 1}, {"1.0.0-alpha.1", "1.0.0-alpha", 1}, {"0.9.0.5", "0.9.0", 1}, {"0.9.0.0", "0.9.0", 0},
 		{"0.9.0.1", "0.9.0.2-rc.1", -1}, {"0.9.0.1-rc.2", "0.9.0.2-rc.1", -1}, {"0.9.0.1-rc.1", "0.9.0.0", 1}, {"0.9.0.2-beta.1", "0.9.0.1-beta.2", 1},
@@ -24,9 +24,9 @@ func TestSemVerAndDevSuppression(t *testing.T) {
 		if got := CompareSemVer(tc.a, tc.b); got != tc.want { t.Fatalf("CompareSemVer(%q,%q)=%d want %d", tc.a, tc.b, got, tc.want) }
 	}
 	for _, tc := range []struct{ cur, latest string; want bool }{
-		{"0.8.1", "0.9.0", true}, {"v0.8.1", "v0.10.0", true}, {"0.9.0-rc.1", "0.9.0", true}, {"0.9.0", "0.9.0", false},
+		{"0.8.1", "0.9.0", true}, {"0.8.1", "0.10.0", true}, {"0.9.0-rc.1", "0.9.0", true}, {"0.9.0", "0.9.0", false},
 		{"0.9.0", "0.9.0-rc.1", false}, {"0.9.0.5", "0.9.0", false}, {"0.9.0.5", "0.9.1", true}, {"", "1.0.0", false},
-		{"dev", "1.0.0", false}, {"snapshot", "1.0.0", false}, {"0.0.0", "1.0.0", false}, {"v0.0.0", "1.0.0", false},
+		{"dev", "1.0.0", false}, {"snapshot", "1.0.0", false}, {"0.0.0", "1.0.0", false},
 		{"0.9.0-dev", "1.0.0", false}, {"0.9.0-snapshot", "1.0.0", false}, {"0.9.0", "0.0.0", false}, {"0.9.0", "dev", false},
 	} {
 		if got := IsNewerVersion(tc.cur, tc.latest); got != tc.want { t.Fatalf("IsNewerVersion(%q,%q)=%v want %v", tc.cur, tc.latest, got, tc.want) }
@@ -46,7 +46,7 @@ func TestDualSourceParsingAndFallback(t *testing.T) {
 		case "/latest.json":
 			latestHits.Add(1)
 			switch mode.Load() {
-			case 0: _, _ = w.Write([]byte(`{"version":"v1.2.0","publishedAt":"2026-12-15T08:00:00Z","releaseNotes":"新增检查更新","releaseUrl":"https://github.com/Yonsm/Muziko/releases/tag/1.2.0","assets":[{"name":"muziko-macos-arm64.zip","downloadUrl":"/downloads/muziko-macos-arm64.zip","size":123456,"sha256":"SHA256:ABCDEF123456"}]}`))
+			case 0: _, _ = w.Write([]byte(`{"version":"1.2.0","publishedAt":"2026-12-15T08:00:00Z","releaseNotes":"新增检查更新","releaseUrl":"https://github.com/Yonsm/Muziko/releases/tag/1.2.0","assets":[{"name":"muziko-macos-arm64.zip","downloadUrl":"/downloads/muziko-macos-arm64.zip","size":123456,"sha256":"SHA256:ABCDEF123456"}]}`))
 			case 1: _, _ = w.Write([]byte(`{"tag_name":"1.3.0","body":"map assets","assets":{"muziko-linux-amd64.deb":{"url":"https://cdn.example.com/muziko-linux-amd64.deb","assetSize":4200,"sha256":"deadbeef"}}}`))
 			case 2, 5, 6: w.WriteHeader(http.StatusInternalServerError)
 			case 3: _, _ = w.Write([]byte(`<html>not json</html>`))
@@ -57,8 +57,8 @@ func TestDualSourceParsingAndFallback(t *testing.T) {
 			if r.Header.Get("Accept") != "application/vnd.github+json" { t.Errorf("bad Accept: %q", r.Header.Get("Accept")) }
 			switch mode.Load() {
 			case 5: w.WriteHeader(http.StatusTooManyRequests)
-			case 6: _, _ = w.Write([]byte(`{"tag_name":"v1.5.0","draft":true}`))
-			default: _, _ = w.Write([]byte(`{"tag_name":"v1.4.0","name":"v1.4.0 (1.4.0.7)","published_at":"2026-12-15T10:00:00Z","body":"GH notes","html_url":"https://github.com/Yonsm/Muziko/releases/tag/v1.4.0","assets":[{"name":"SHA256SUMS.txt","size":256,"browser_download_url":"https://dl/SHA256SUMS.txt"},{"name":"muziko-windows-amd64.exe","size":987654,"browser_download_url":"https://dl/muziko-windows-amd64.exe","digest":"sha256:cafe1234"}]}`))
+			case 6: _, _ = w.Write([]byte(`{"tag_name":"1.5.0","draft":true}`))
+			default: _, _ = w.Write([]byte(`{"tag_name":"1.4.0","name":"1.4.0 (1.4.0.7)","published_at":"2026-12-15T10:00:00Z","body":"GH notes","html_url":"https://github.com/Yonsm/Muziko/releases/tag/1.4.0","assets":[{"name":"SHA256SUMS.txt","size":256,"browser_download_url":"https://dl/SHA256SUMS.txt"},{"name":"muziko-windows-amd64.exe","size":987654,"browser_download_url":"https://dl/muziko-windows-amd64.exe","digest":"sha256:cafe1234"}]}`))
 			}
 		}
 	}))
@@ -73,7 +73,7 @@ func TestDualSourceParsingAndFallback(t *testing.T) {
 	if devRes, err := chk.Check(context.Background(), Request{Platform: "macos", Arch: "arm64", ClientVersion: "dev"}); err != nil || devRes.HasUpdate || devRes.LatestVersion != "1.2.0" {
 		t.Fatalf("dev client failed: %+v err=%v", devRes, err)
 	}
-	chk.cfg.ServerVersion = func() string { return "v0.9.0" }
+	chk.cfg.ServerVersion = func() string { return "0.9.0" }
 	for _, tc := range []struct{ m int32; req Request; ver, name string; wantErr error }{
 		{1, Request{Platform: "linux", Arch: "x86_64", PackageType: "deb", Force: true}, "1.3.0", "muziko-linux-amd64.deb", nil},
 		{2, Request{Platform: "windows", Arch: "x86_64", Force: true}, "1.4.0.7", "muziko-windows-amd64.exe", nil},

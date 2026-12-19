@@ -270,6 +270,8 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusForbidden
 		case errors.Is(err, service.ErrDownloadBusy):
 			status = http.StatusServiceUnavailable
+		case errors.Is(err, update.ErrRateLimited):
+			status = http.StatusTooManyRequests
 		default:
 			if st := onlineErrStatus(err); st != http.StatusBadGateway {
 				status = st
