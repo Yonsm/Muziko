@@ -273,7 +273,7 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, update.ErrRateLimited):
 			status = http.StatusTooManyRequests
 		default:
-			if st := onlineErrStatus(err); st != http.StatusBadGateway {
+			if st := onlineErrStatus(err); st != http.StatusBadGateway || op == "check_update" {
 				status = st
 			}
 		}
