@@ -1154,6 +1154,7 @@ struct MainShellView: View {
                         .zIndex(1)
                     }
                 }
+                .frame(width: winW > 0 ? winW : nil)
                 .animation(npTransitionAnimation, value: showNowPlaying)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     floatingDock(winW: winW, isUnified: isUnifiedDock, playerW: playerW) {
