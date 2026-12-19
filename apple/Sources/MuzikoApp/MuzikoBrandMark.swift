@@ -403,6 +403,7 @@ public struct MuzikoThemeDotsView: View {
 /// 对标 Web `SVG_PLAYING` 的三根圆角竖柱频谱图标（仅挂载在当前播放行，轻量低开销律动）
 public struct MuzikoPlayingBarsGlyph: View {
     public var size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse: Bool = false
 
     public init(size: CGFloat = 13) {
@@ -418,12 +419,12 @@ public struct MuzikoPlayingBarsGlyph: View {
                 RoundedRectangle(cornerRadius: w * 0.45, style: .continuous)
                     .fill(Color.primary)
                     .frame(width: w, height: heights[i])
-                    .scaleEffect(y: pulse ? 1.0 : 0.34, anchor: .bottom)
-                    .animation(.easeInOut(duration: 0.72).repeatForever(autoreverses: true).delay(delays[i]), value: pulse)
+                    .scaleEffect(y: (reduceMotion || pulse) ? 1.0 : 0.34, anchor: .bottom)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.72).repeatForever(autoreverses: true).delay(delays[i]), value: pulse)
             }
         }
         .frame(width: size, height: size, alignment: .bottom)
-        .onAppear { pulse = true }
+        .onAppear { if !reduceMotion { pulse = true } }
     }
 }
 
@@ -1111,7 +1112,7 @@ extension View {
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)
         #else
-        self.frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .top)
+        self.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(pal.card.ignoresSafeArea())
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)

@@ -300,10 +300,10 @@ public enum PlayMode: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .list: return tr("列表循环", "Repeat All")
-        case .single: return tr("单曲循环", "Repeat One")
-        case .shuffle: return tr("随机播放", "Shuffle")
-        case .order: return tr("顺序播放", "Sequential")
+        case .list: return tr("循环", "Repeat")
+        case .single: return tr("单曲", "Single")
+        case .shuffle: return tr("随机", "Shuffle")
+        case .order: return tr("顺序", "Order")
         }
     }
 

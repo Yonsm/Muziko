@@ -481,7 +481,7 @@ struct UpdateSheet: View {
             HStack(spacing: 8) {
                 MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }
                 Spacer(minLength: 4)
-                if let pageURL { MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(pageURL) } }
+                if let pageURL, pageURL != primaryURL { MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(pageURL) } }
                 MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) { if let primaryURL { openURL(primaryURL) } }.disabled(primaryURL == nil)
             }.padding(.top, 2)
         }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 22)
@@ -529,9 +529,6 @@ struct UpdateSheet: View {
 struct SwitchRemoteCoreSheet: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.colorScheme) private var colorScheme
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
 
     let onBusyChange: ((Bool) -> Void)?
     let onSuccess: () -> Void
@@ -668,11 +665,6 @@ struct SwitchRemoteCoreSheet: View {
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
-            #if os(iOS)
-            if horizontalSizeClass != .regular {
-                Spacer(minLength: 0)
-            }
-            #endif
         }
         .padding(.horizontal, 22)
         .padding(.top, 18)
@@ -1132,7 +1124,7 @@ struct DataTransferSheet: View {
                                 state.showToast(tr("当前暂无可导出内容", "Nothing to export"), isError: true)
                             } else {
                                 copyToClipboard(res.tianshu)
-                                state.showToast(tr("已复制天书", "Tianshu copied"))
+                                state.showToast(tr("已复制", "Copied"))
                             }
                         } catch {
                             textError = error.localizedDescription

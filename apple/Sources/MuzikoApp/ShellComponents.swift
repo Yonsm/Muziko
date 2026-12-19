@@ -35,10 +35,13 @@ struct WebStyleTrackRow: View {
     var isActiveOverride: Bool? = nil
     var subtitleSuffix: String = ""
     var isDragging: Bool = false
+    var forceHovered: Bool = false
     var onTapOverride: (() -> Void)? = nil
+    var onHoverChange: ((Bool) -> Void)? = nil
     var trailingAccessory: ((Bool) -> AnyView)? = nil
 
     @State private var isHovered: Bool = false
+    private var effectiveHovered: Bool { isHovered || forceHovered }
 
     private var isPl: Bool { track.kind == "playlist" }
     private var isFeed: Bool { track.kind == "podcast_feed" }
@@ -69,8 +72,8 @@ struct WebStyleTrackRow: View {
                     }
                     if isLoadingColl {
                         Color.black.opacity(0.44); ProgressView().controlSize(.small).tint(.white)
-                    } else if isActive || isHovered {
-                        let icon = isHovered ? (isActive && isPlaying ? "pause.fill" : "play.fill") : (isPlaying ? "waveform" : "pause.fill")
+                    } else if isActive || effectiveHovered {
+                        let icon = effectiveHovered ? (isActive && isPlaying ? "pause.fill" : "play.fill") : (isPlaying ? "waveform" : "pause.fill")
                         Color.black.opacity(0.42)
                         Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                     }
@@ -142,12 +145,12 @@ struct WebStyleTrackRow: View {
             }
 
             HStack(spacing: 0) {
-                if let trailingAccessory { trailingAccessory(isHovered) }
-                MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: isHovered) { rowMenuItems() }
+                if let trailingAccessory { trailingAccessory(effectiveHovered) }
+                MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: effectiveHovered) { rowMenuItems() }
             }
         }
         .padding(.leading, hPad).padding(.trailing, max(4, hPad - 6)).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous).fill((isActive && !isDragging) ? pal.accentSoft : ((isDragging || isHovered) ? pal.cardHover : Color.clear)))
+        .background(RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous).fill((isActive && !isDragging) ? pal.accentSoft : ((isDragging || effectiveHovered) ? pal.cardHover : Color.clear)))
         .contentShape(Rectangle())
         .onTapGesture {
             if let onTapOverride { onTapOverride(); return }
@@ -159,7 +162,10 @@ struct WebStyleTrackRow: View {
                 onPlay()
             }
         }
-        .onHover { hovering in isHovered = hovering }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverChange?(hovering)
+        }
         .muzikoContextMenu(pal: pal) { rowMenuItems() }
     }
 
@@ -195,7 +201,7 @@ struct WebStyleTrackRow: View {
     private var rowBaseFill: some View {
         if isActive {
             ZStack { pal.card; pal.accentSoft }
-        } else if isHovered {
+        } else if effectiveHovered {
             pal.cardHover
         } else {
             pal.card
@@ -464,6 +470,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
     let colCount: Int
     @ViewBuilder let content: () -> Content
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showDim: Bool = false
     @State private var pulse: Bool = false
 
@@ -485,7 +492,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
                         .padding(.horizontal, 12).padding(.vertical, 10)
                     }
                 }
-                .opacity(pulse ? 0.5 : 0.92)
+                .opacity(reduceMotion ? 0.72 : (pulse ? 0.5 : 0.92))
             } else {
                 content()
                     .opacity(showDim && hasContent ? 0.48 : 1.0)
@@ -499,9 +506,11 @@ struct ShellListSurfaceContainer<Content: View>: View {
                 pulse = false
                 return
             }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+            if !reduceMotion {
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+            }
             try? await Task.sleep(nanoseconds: 200_000_000)
-            if !Task.isCancelled && isLoading { withAnimation(.easeOut(duration: 0.15)) { showDim = true } }
+            if !Task.isCancelled && isLoading { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { showDim = true } }
         }
     }
 }
@@ -1107,14 +1116,37 @@ private struct ShellDropdownAnchor: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) { ref.view = uiView }
 }
 
+private final class PassthroughContainerView: UIView {
+    private var lastSize: CGSize = .zero
+    var onSizeChange: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let sz = bounds.size
+        if lastSize != .zero && (abs(sz.width - lastSize.width) > 1 || abs(sz.height - lastSize.height) > 1) {
+            onSizeChange?()
+        }
+        lastSize = sz
+    }
+}
+
 @MainActor
 private final class ShellDropdownPresenter {
     static let shared = ShellDropdownPresenter()
+    private var containerView: PassthroughContainerView?
     private var hostVC: UIHostingController<AnyView>?
+    private var resignObserver: NSObjectProtocol?
 
     func dismiss() {
+        if let o = resignObserver {
+            NotificationCenter.default.removeObserver(o)
+            resignObserver = nil
+        }
+        containerView?.onSizeChange = nil
         hostVC?.view.removeFromSuperview()
         hostVC = nil
+        containerView?.removeFromSuperview()
+        containerView = nil
     }
 
     func show(anchor: UIView, items: [ShellDropdownItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
@@ -1127,13 +1159,26 @@ private final class ShellDropdownPresenter {
             rowHeight: 40, xOffset: xOffset, yGap: yGap,
             onDismiss: { [weak self] in self?.dismiss() }
         )
+        let container = PassthroughContainerView(frame: win.bounds)
+        container.backgroundColor = .clear
+        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.onSizeChange = { [weak self] in self?.dismiss() }
         let vc = UIHostingController(rootView: AnyView(overlay))
         if #available(iOS 16.4, *) { vc.safeAreaRegions = [] }
         vc.view.backgroundColor = .clear
-        vc.view.frame = win.bounds
+        vc.view.frame = container.bounds
         vc.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        win.addSubview(vc.view)
+        container.addSubview(vc.view)
+        win.addSubview(container)
+        containerView = container
         hostVC = vc
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.dismiss() }
+        }
     }
 }
 #endif

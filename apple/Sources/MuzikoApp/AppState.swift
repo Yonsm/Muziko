@@ -714,6 +714,7 @@ public final class AppState: ObservableObject {
     public func setAutoCheckUpdate(_ on: Bool) {
         guard autoCheckUpdate != on else { return }; autoCheckUpdate = on; userStore.autoCheckUpdate = on
         if !on { silentUpdateTask?.cancel(); silentUpdateTask = nil }
+        showToast(on ? tr("已开启启动时自动检查更新", "Auto-check updates on launch enabled") : tr("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"))
     }
     public func ignoreUpdateVersion(_ version: String) {
         let v = version.trimmingCharacters(in: .whitespacesAndNewlines); guard !v.isEmpty else { return }
