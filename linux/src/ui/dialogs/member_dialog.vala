@@ -275,7 +275,6 @@ namespace Muziko {
                             list_box.append (lbl);
                         } else {
                             if (!initial_selected && vip_platforms.length > 0) {
-                                initial_selected = true;
                                 select_platform (active_platform, true);
                             }
                             if (status_lbl != null) status_lbl.label = err.length > 0 ? err : tr ("加载失败", "Failed to load");
@@ -299,12 +298,14 @@ namespace Muziko {
                 apply_dot_state (dot, st_key);
             }
             if (!initial_selected && vip_platforms.length > 0) {
-                initial_selected = true;
                 string target = vip_platforms[0].id;
+                string? first_logged_out = null;
                 for (int i = 0; i < vip_platforms.length; i++) {
                     var v = find_vip (vip_platforms[i].id);
-                    if (v == null || !v.logged_in || v.token_state == "invalid") { target = vip_platforms[i].id; break; }
+                    if (v != null && v.logged_in && v.token_state == "invalid") { target = vip_platforms[i].id; first_logged_out = null; break; }
+                    if (first_logged_out == null && (v == null || !v.logged_in)) first_logged_out = vip_platforms[i].id;
                 }
+                if (first_logged_out != null) target = first_logged_out;
                 select_platform (target, true);
                 return;
             }
@@ -362,6 +363,7 @@ namespace Muziko {
 
         private void select_platform (string pid, bool force = false) {
             if (!force && active_platform == pid) return;
+            initial_selected = true;
             stop_qr_poll ();
             active_platform = pid;
             plat_btns.foreach ((id, btn) => {
@@ -387,8 +389,10 @@ namespace Muziko {
             sync_cookie_input_ui ();
             refresh_active_status_bar ();
 
-            bool needs_login = found == null || !found.logged_in || found.token_state == "invalid";
-            if (active_supports_qr && needs_login) show_qr_view (false);
+            bool want_qr = force
+                ? (found == null || !found.logged_in || found.token_state == "invalid")
+                : qr_mode;
+            if (active_supports_qr && want_qr) show_qr_view (false);
             else show_manual_view ();
         }
 
