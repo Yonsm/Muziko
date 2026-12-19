@@ -10,7 +10,7 @@
 | 形态 / 端 | 工程目录 | 技术栈与音频引擎 | Go 内核接入与编译标签 | 对外提供 HTTP/Web | 连接远程 Server | 目标平台与产物 |
 | --- | --- | --- | --- | :---: | :---: | --- |
 | **CLI Server** | `server/cmd/muziko` | 纯 Go 静态单二进制（`CGO_ENABLED=0`） | 直调 `muziko`（`-tags no_store`） | 是（HTTP(S) + Web PWA + 可选 R1/MCP） | — | Linux / macOS / Windows / NAS / 路由器 |
-| **Android Daemon** | `android/app-daemon` | Android 保活壳（`MuzikoService` + 开机自启） | JNI `libmuziko_daemon.so`（`-tags no_store`） | 是（HTTP(S) + Web PWA + 可选 R1/MCP） | — | Android 5.0+（旧机 / 电视盒子作家庭服务） |
+| **Android Daemon（众乐源 / Muzikon）** | `android/app-daemon` | Android 保活壳（`MuzikoService` + 开机自启） | JNI `libmuziko_daemon.so`（`-tags no_store`） | 是（HTTP(S) + Web PWA + 可选 R1/MCP） | — | Android 5.0+（旧机 / 电视盒子作家庭服务） |
 | **Web PWA** | `server/web` | 零框架单页 HTML/CSS/JS + SW + 按需 `hls.js` | 内嵌于 Server / Daemon（`!no_web`） | 否（消费方） | 直连宿主 Server | 桌面 / 移动浏览器 & PWA |
 | **Apple App** | `apple/` | SwiftUI + `AVPlayer` + `MediaPlayer` | 静态库 `libmuziko.a`（`-tags no_svr`） | 否 | 支持（`set_remote`） | macOS 14+ / iOS 16+ / iPadOS 16+ |
 | **Android Player** | `android/app-player` | 纯 Kotlin + `MediaPlayer` + `MediaSession` | JNI `libmuziko_jni.so`（`-tags no_svr`） | 否 | 支持（`set_remote`） | Android 5.0+（手机 / 平板 / Android TV） |
@@ -119,7 +119,7 @@ flowchart TB
 
 ### 1. 引擎机制与统一标识
 
-- **声明式配置与统一标识**：`sources.json` 顶层包含 `library` 开关及 `online`、`podcast`、`radio` 三个模块，每个音源直接使用 `en`（推荐 4 字母大写，如内置发现源 `AUDI` / `JAME` / `HEAR` / `CCMX`、播客 `PICK` / `CAST`、电台 `PICK` / `QTFM` / `SOMA` / `LIVE`）作为唯一标识、`name` 用于界面展示，并通过 `ops` / `steps` / `map` / `sign` 声明请求参数、多步编排、字段映射、外部签名、音质回退与 `login` Cookie 规则。
+- **声明式配置与统一标识**：`sources.json` 顶层包含 `library` 开关及 `online`、`podcast`、`radio` 三个模块，每个音源直接使用 `en`（推荐 4 字母大写，如内置发现源 `AUDI` / `JAME` / `HEAR` / `CCMX`、播客 `PICK` / `CAST`、电台 `PICK` / `SOMA` / `LIVE`）作为唯一标识、`name` 用于界面展示，并通过 `ops` / `steps` / `map` / `sign` 声明请求参数、多步编排、字段映射、外部签名、音质回退与 `login` Cookie 规则。
 - **页签顺序驱动全端 Tab**：默认按 `library → online → podcast → radio` 排列，直接由顶层 JSON 键顺序决定页签排位并通过 `/rpc/health` 的有序 `sources` 数组下发；Web 与四端原生 App 仅固定「我的」末位，包含「曲库」在内的各动态模块均严格按 `sources` 顺序渲染与显隐。
 - **运行期热重载与组合继承**：启动时优先加载 `<dataDir>/muziko.src`，不存在时回退内嵌 `sources.json`；支持顶层 `include`（原样落盘、启动动态展开）与 `import`（落盘前展开并入）组合内置、本地与远程分片。运行期在任意端「曲库」或「我的」搜索框输入 `http(s)://` / `muziko://` 链接、原始 JSON 或裸 Base16384（Raw Deflate + Base16384）压缩串并提交，在本地搜索零结果时自动触发 `ImportTransfer` 识别导入三类数据（正常搜索路径零额外开销），返回统一 `transfer` 结果刷新全端状态与缓存。
 - **HTTP 协议扩展插件（`api/`）**：`handler.go` 暴露 `registerRoutePlugin(name, register)`，兼容协议端点（如 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱 `api/r1.go` 与 MCP 协议插件 `api/mcp.go`，对应 `!no_r1` / `!no_mcp`）单文件自注册，运行期通过 `-r1` / `-mcp` 按需启用。

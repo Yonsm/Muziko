@@ -71,9 +71,9 @@
 
 ### 3. 全端统一 24×24 图标规范
 
-- **唯一蓝本**：以 `server/web/src/shell.htm` 顶部隐藏 `<svg>` Sprite 中的 35 枚 `<symbol id="i-...">` 为准。主体落在 `24×24` 视口内 `3..21` 安全盒，线框圆头圆角（`round`），常规线宽 `1.85`、小图标（`<=15px`）`2.0`、激活态 `2.05`，实心媒控（`▶ / ⏸ / ⏮ / ⏭`）带微圆角与视觉重心补偿。
+- **唯一蓝本**：以 `server/web/src/shell.htm` 顶部隐藏 `<svg>` Sprite 中的 49 枚 `<symbol id="i-...">` 为准。主体落在 `24×24` 视口内 `3..21` 安全盒，线框圆头圆角（`round`），常规线宽 `1.85`、小图标（`<=15px`）`2.0`、激活态 `2.05`，实心媒控（`▶ / ⏸ / ⏮ / ⏭`）带微圆角与视觉重心补偿。
 - **Web 端尺寸**：顶栏胶囊 `14px`、搜索框 `16px`、Dock 主排 `18px`（主播放键 `20px`、静音键 `16px`）、底部 Tab `20px`、播放页大媒控 `22px`（大播放键 `24px`）；动态状态切换（静音、收藏、播放模式、封面占位）就地改 `<use href>` 或 `.ico-fill`，不重建 `innerHTML`。
-- **各端落地**：Android（`MuzikoIcons.kt` `EnumMap` 静态 `Path` 缓存）、Apple（`MuzikoSymbolView` 原生 SF Symbols + 24×24 自绘矢量）、Linux（`GResource` 内置 42 枚 `mz-*-symbolic.svg`）、Windows（`IconRenderer` 托管 Direct2D `ID2D1PathGeometry` 缓存），均缓存复用、避免每帧重复分配。
+- **各端落地**：Android（`MuzikoIcons.kt` `EnumMap` 静态 `Path` 缓存）、Apple（`MuzikoSymbolView` 原生 SF Symbols + 24×24 自绘矢量）、Linux（`GResource` 内置 45 枚 `mz-*-symbolic.svg`）、Windows（`IconRenderer` 托管 Direct2D `ID2D1PathGeometry` 缓存），均缓存复用、避免每帧重复分配。
 
 ## 三、交互与响应式约定
 
