@@ -555,32 +555,32 @@ public struct MuzikoSegmentBar: View {
     public let pal: WebPalette
     public var style: Style
     public var scrollPadding: CGFloat?
+    public var locked: Bool
     @Environment(\.isEnabled) private var isEnabled
     #if os(macOS)
     @State private var hoveredIdx: Int? = nil
     #endif
 
-    public init(items: [Item], pal: WebPalette, style: Style = .bar, scrollPadding: CGFloat? = nil) {
-        self.items = items; self.pal = pal; self.style = style; self.scrollPadding = scrollPadding
+    public init(items: [Item], pal: WebPalette, style: Style = .bar, scrollPadding: CGFloat? = nil, locked: Bool = false) {
+        self.items = items; self.pal = pal; self.style = style; self.scrollPadding = scrollPadding; self.locked = locked
     }
 
-    public init(items: [(title: String, isActive: Bool, action: () -> Void)], pal: WebPalette, style: Style = .bar, scrollPadding: CGFloat? = nil) {
-        self.init(items: items.map { Item(title: $0.title, isActive: $0.isActive, action: $0.action) }, pal: pal, style: style, scrollPadding: scrollPadding)
+    public init(items: [(title: String, isActive: Bool, action: () -> Void)], pal: WebPalette, style: Style = .bar, scrollPadding: CGFloat? = nil, locked: Bool = false) {
+        self.init(items: items.map { Item(title: $0.title, isActive: $0.isActive, action: $0.action) }, pal: pal, style: style, scrollPadding: scrollPadding, locked: locked)
     }
 
     @ViewBuilder
     private func segmentButton(idx: Int, item: Item, isChip: Bool) -> some View {
+        let active = !locked && item.isActive
         #if os(macOS)
-        let isHovered = (isEnabled && !item.isActive && hoveredIdx == idx)
-        let fg: Color = isChip
-            ? (item.isActive ? pal.chipActiveFg : (isHovered ? pal.text : pal.text2))
-            : ((item.isActive || isHovered) ? pal.text : pal.text2)
-        let bg: Color = isChip
-            ? (item.isActive ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear))
-            : (item.isActive ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear))
+        let isHovered = (isEnabled && !active && hoveredIdx == idx)
+        let fg: Color = (isChip && active) ? pal.chipActiveFg : ((active || isHovered) ? pal.text : pal.text2)
+        let bg: Color = locked ? Color.clear : (isChip
+            ? (active ? pal.chipActiveBg : (isHovered ? pal.cardHover : Color.clear))
+            : (active ? pal.card : (isHovered ? pal.cardHover.opacity(0.6) : Color.clear)))
         #else
-        let fg: Color = isChip ? (item.isActive ? pal.chipActiveFg : pal.text2) : (item.isActive ? pal.text : pal.text2)
-        let bg: Color = isChip ? (item.isActive ? pal.chipActiveBg : Color.clear) : (item.isActive ? pal.card : Color.clear)
+        let fg: Color = active ? (isChip ? pal.chipActiveFg : pal.text) : pal.text2
+        let bg: Color = active ? (isChip ? pal.chipActiveBg : pal.card) : Color.clear
         #endif
         let fontSize: CGFloat = isChip ? MuzikoBtnSize.sm.fontSize : 13.5
         let hPad: CGFloat = isChip ? 10 : ((item.dot != nil || items.count >= 3) ? 12 : 16)
@@ -598,7 +598,7 @@ public struct MuzikoSegmentBar: View {
             .padding(.horizontal, hPad)
             .frame(height: itemH)
             .background(bg, in: Capsule())
-            .shadow(color: (!isChip && item.isActive) ? pal.shadowColor : .clear, radius: 4, y: 1)
+            .shadow(color: (!isChip && active) ? pal.shadowColor : .clear, radius: 4, y: 1)
             .contentShape(Capsule())
         }
         .buttonStyle(.muzikoPlain)
@@ -624,7 +624,7 @@ public struct MuzikoSegmentBar: View {
         .frame(height: isChip ? MuzikoBtnSize.sm.height : nil)
         .background(isChip ? pal.card : pal.line, in: Capsule())
         .overlay(Capsule().stroke(isChip ? pal.line : Color.clear, lineWidth: isChip ? 1 : 0))
-        .opacity(isEnabled ? 1.0 : 0.72)
+        .opacity(isEnabled && !locked ? 1.0 : 0.72)
         .transaction { $0.animation = nil }
 
         if let pad = scrollPadding {
