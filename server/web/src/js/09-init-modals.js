@@ -894,14 +894,17 @@
   const openSrcModal = async (edit) => {
     if (srcOpening) return;
     srcOpening = true;
+    const seq = ++srcSeq;
     const btn = $('btnManageSources');
     const spinTimer = setTimeout(() => { if (btn) { btn.disabled = true; btn.classList.add('is-checking'); } }, 150);
     try {
       const d = await rpc('sources', {});
+      if (seq !== srcSeq) return;
       srcCache = d; srcEditMode = !!edit; srcSaving = false;
       if ($('srcText')) $('srcText').value = d.json || '{}';
       renderSrcModal(); setSrcBusy(false); openOverlay($('srcModal'));
     } catch (e) {
+      if (seq !== srcSeq) return;
       showToast(e.message || tr('加载失败', 'Load failed'), true);
     } finally {
       clearTimeout(spinTimer);

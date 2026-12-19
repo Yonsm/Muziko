@@ -39,6 +39,7 @@
 
   function placeMenuPop(pop, anchor) {
     pop.style.right = 'auto';
+    pop.style.left = '0px';
     pop.classList.toggle('is-field', typeof anchor.getBoundingClientRect === 'function' && anchor.classList.contains('field-wrap'));
     if (typeof anchor.getBoundingClientRect !== 'function') {
       pop.style.width = '';
