@@ -757,7 +757,6 @@ internal fun PlayerActivity.toggleNowPlayingPanel(panel: Int, fromMiniInfo: Bool
 
 internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
     val eng = playerService?.engine ?: return
-    if (eng.currentTrack == null && eng.queue.isEmpty()) return
     nowPlayingDialog?.dismissImmediate()
     val prevFocus = currentFocus
     val fromDock = prevFocus != null && dockWrap.findFocus() === prevFocus
