@@ -241,7 +241,7 @@ bool VirtualList::scrollbar_metrics(float& sb_top, float& sb_track_h, float& thu
   float view_h = std::max(1.0f, bounds_.bottom - bounds_.top);
   float rh = row_height();
   sb_top = bounds_.top + 6.0f;
-  float sb_bottom = bounds_.bottom - 6.0f;
+  float sb_bottom = std::max(sb_top + 40.0f, bounds_.bottom - bottom_inset_ - 6.0f);
   sb_track_h = std::max(40.0f, sb_bottom - sb_top);
   float total_h = top_inset_ + 20.0f + static_cast<float>(row_count()) * rh + (!items_.empty() && !footer_label_.empty() ? 56.0f : 0.0f) + bottom_inset_;
   float ratio = view_h / std::max(view_h, total_h);
@@ -409,6 +409,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       float empty_h = (!error_msg_.empty() || !empty_action_label_.empty()) ? 180.0f : 90.0f;
       card_bot = is_queue_mode ? std::max(card_top + empty_h, bounds_.bottom - bottom_inset_)
                                : std::min(bounds_.bottom, card_top + empty_h);
+    } else {
+      card_bot = std::max(card_top + 120.0f, bounds_.bottom - bottom_inset_);
     }
   } else {
     float min_bot = is_queue_mode ? std::max(card_top + 60.0f, bounds_.bottom - bottom_inset_) : (card_top + 60.0f);

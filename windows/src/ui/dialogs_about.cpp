@@ -401,7 +401,8 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
             if (st->on_live_cmd) st->on_live_cmd(hwnd, L"ignore_update:" + utf8_to_wide(st->available_update_info.latest_version));
             st->has_available_update = false; st->available_version.clear(); st->available_update_info = {};
             if (st->btn_check_update) set_text_redraw(st->btn_check_update, tr(L"检查", L"Check"), FALSE);
-            st->check_status_err = false; set_text_redraw(st->lbl_check_status, tr(L"已忽略此版本", L"Ignored"), FALSE);
+            st->check_status_err = false; set_text_redraw(st->lbl_check_status, L"", FALSE);
+            show_toast(hwnd, tr_u8("已忽略此版本更新提醒", "Ignored this version"), false);
           } else if (act == UpdateDialogAction::AppliedAndRestart) {
             st->action = AboutAction::Command; st->clicked_cmd = L"update_restarting"; st->close_now(hwnd);
           }

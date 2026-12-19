@@ -1053,8 +1053,8 @@ void MainWindow::on_command(WORD id) {
         }
         return false;
       };
-      dialogs::AboutUpdateCheckedCallback on_upd_checked = [&](bool ok, const UpdateInfo& info, const std::string& err) {
-        if (!ok) { show_toast(err.empty() ? tr_u8("检查更新失败", "Failed to check for updates") : err, true); return; }
+      dialogs::AboutUpdateCheckedCallback on_upd_checked = [&](bool ok, const UpdateInfo& info, const std::string&) {
+        if (!ok) return;
         config_.last_update_check_at = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         ConfigStore::save(config_);
         if (info.has_update && !info.latest_version.empty()) {
@@ -1062,7 +1062,6 @@ void MainWindow::on_command(WORD id) {
           if (user_store_.ignored_update_version == info.latest_version) { user_store_.ignored_update_version.clear(); user_store_.save(); }
         } else {
           available_update_.reset();
-          show_toast(tr_u8("当前已是最新版本", "You're up to date"), false);
         }
         invalidate(false);
       };

@@ -315,18 +315,22 @@ void SmtcController::update_track(const TrackItem* track, bool is_playing, const
   }
 
   if (local_art.empty()) return;
-  ComPtr<awm::ISystemMediaTransportControls> smtc_ref = impl_->smtc;
+  IStream* marshaled_smtc = nullptr;
+  if (FAILED(CoMarshalInterThreadInterfaceInStream(__uuidof(awm::ISystemMediaTransportControls), impl_->smtc.Get(), &marshaled_smtc)) || !marshaled_smtc) return;
   gate->active_workers.fetch_add(1, std::memory_order_acq_rel);
-  std::thread([gate, smtc_ref, gen, art = std::move(local_art)]() {
+  std::thread([gate, marshaled_smtc, gen, art = std::move(local_art)]() {
+    IStream* raw_stream = marshaled_smtc;
     struct Guard {
       std::shared_ptr<SmtcGate> g;
+      IStream** s;
       ~Guard() {
+        if (s && *s) { CoReleaseMarshalData(*s); (*s)->Release(); *s = nullptr; }
         if (g->active_workers.fetch_sub(1, std::memory_order_acq_rel) == 1) {
           std::lock_guard<std::mutex> lk(g->worker_mu);
           g->worker_cv.notify_all();
         }
       }
-    } guard{gate};
+    } guard{gate, &raw_stream};
     auto stale = [&] { return !gate->alive.load() || gate->thumb_gen.load(std::memory_order_acquire) != gen; };
     std::vector<uint8_t> bytes;
     std::string err;
@@ -334,13 +338,19 @@ void SmtcController::update_track(const TrackItem* track, bool is_playing, const
     HRESULT ro_hr = RoInitialize(RO_INIT_MULTITHREADED);
     struct RoGuard { bool uninit; ~RoGuard() { if (uninit) RoUninitialize(); } } ro{SUCCEEDED(ro_hr)};
     if (FAILED(ro_hr) && ro_hr != RPC_E_CHANGED_MODE) return;
-    ComPtr<aws::IRandomAccessStreamReference> thumb;
-    if (!create_stream_thumb_from_bytes(bytes, thumb) || !thumb) return;
-    std::lock_guard<std::mutex> lk(gate->updater_mu);
-    ComPtr<awm::ISystemMediaTransportControlsDisplayUpdater> updater;
-    if (!stale() && SUCCEEDED(smtc_ref->get_DisplayUpdater(updater.GetAddressOf())) && updater) {
-      updater->put_Thumbnail(thumb.Get());
-      updater->Update();
+    // 确保所有 WinRT ComPtr 在 RoGuard 析构（RoUninitialize）之前释放
+    {
+      ComPtr<awm::ISystemMediaTransportControls> smtc_ref;
+      IStream* st = raw_stream; raw_stream = nullptr;
+      if (FAILED(CoGetInterfaceAndReleaseStream(st, IID_PPV_ARGS(smtc_ref.GetAddressOf()))) || !smtc_ref) return;
+      ComPtr<aws::IRandomAccessStreamReference> thumb;
+      if (!create_stream_thumb_from_bytes(bytes, thumb) || !thumb) return;
+      std::lock_guard<std::mutex> lk(gate->updater_mu);
+      ComPtr<awm::ISystemMediaTransportControlsDisplayUpdater> updater;
+      if (!stale() && SUCCEEDED(smtc_ref->get_DisplayUpdater(updater.GetAddressOf())) && updater) {
+        updater->put_Thumbnail(thumb.Get());
+        updater->Update();
+      }
     }
   }).detach();
 }

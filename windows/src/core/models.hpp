@@ -671,7 +671,7 @@ struct ProgressEntry {
 struct UpdateInfo {
   bool has_update = false;
   int64_t asset_size = 0;
-  std::string current_version, latest_version, published_at, release_notes, release_url, download_url, sha256;
+  std::string current_version, latest_version, published_at, release_notes, release_url, download_url, asset_name, sha256;
 
   bool can_in_place_exe_update() const {
     auto path = download_url.substr(0, download_url.find_first_of("?#"));

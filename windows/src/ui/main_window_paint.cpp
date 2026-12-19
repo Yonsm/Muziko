@@ -581,7 +581,7 @@ void MainWindow::on_paint() {
     if (has_visible_update()) {
       float dx = badge_rc.right - 2.0f, dy = badge_rc.top + 2.0f;
       brush->SetColor(theme_.bg); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 5.0f, 5.0f), brush);
-      brush->SetColor(theme_.accent); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 3.8f, 3.8f), brush);
+      brush->SetColor(theme_.danger); dc->FillEllipse(D2D1::Ellipse({dx, dy}, 3.8f, 3.8f), brush);
     }
     if (overlay_ != OverlayMode::None) {
       size_t qn = user_store_.queue.size();
@@ -1263,7 +1263,7 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   upd(brand_hover_, in_rect(brand_rc_, dip_x, dip_y));
   int ov_hov = in_rect(ov_menu_rc_, dip_x, dip_y) ? 4 : 0;
   if (ov_hov == 0) {
-    if (in_rect(ov_seg_cover_rc_, dip_x, dip_y)) ov_hov = 1;
+    if (!np_is_three_col() && in_rect(ov_seg_cover_rc_, dip_x, dip_y)) ov_hov = 1;
     else if (in_rect(ov_seg_playing_rc_, dip_x, dip_y)) ov_hov = 2;
     else if (in_rect(ov_seg_queue_rc_, dip_x, dip_y)) ov_hov = 3;
   }
@@ -1333,7 +1333,7 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   upd(search_hist_hover_del_, hh.del);
   upd(search_hist_hover_clear_, hh.clear);
 
-  bool on_right_edge = (dip_x >= d2d_.dip_width() - 16.0f) && (overlay_ == OverlayMode::None || np_queue_visible());
+  bool on_right_edge = (dip_x >= d2d_.dip_width() - 16.0f) && (dip_y < dock_.bounds().top) && (overlay_ == OverlayMode::None || np_queue_visible());
   bool allow_list = (overlay_ == OverlayMode::None) || (np_queue_visible() && in_rect(list_.bounds(), dip_x, dip_y)) || on_right_edge;
   if (hh.over || (!on_right_edge && dip_y >= dock_.bounds().top) || !allow_list) {
     if (list_.on_mouse_leave()) ui_changed = true;
@@ -1607,7 +1607,7 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
         open_overlay_lyrics(false);
         return;
       case DockHitAction::ToggleLyrics:
-        if ((overlay_ == OverlayMode::Lyrics && (w >= 720.0f || lyrics_in_cover_)) || np_is_three_col()) { close_overlay(); return; }
+        if ((overlay_ == OverlayMode::Lyrics && (w >= 720.0f || lyrics_in_cover_)) || (overlay_ != OverlayMode::None && np_is_three_col())) { close_overlay(); return; }
         if (const TrackItem* tr_cur = player_.current_track(); tr_cur && tr_cur->kind != "radio" && tr_cur->kind != "podcast") {
           open_overlay_lyrics(w < 720.0f);
         }
