@@ -85,13 +85,25 @@ public struct AppleVIPSheet: View {
         }
     }
 
-    private func selectPlatform(_ pf: SourceMeta, force: Bool = false) {
-        guard force || selectedID != pf.id else { return }
+    private func selectPlatform(_ pf: SourceMeta, initial: Bool = false) {
+        guard initial || selectedID != pf.id else { return }
         stopQrPoll()
         selectedID = pf.id
-        let v = vipMap[pf.id]
-        let needsLogin = !(v?.loggedIn ?? false) || v?.tokenState == .invalid
-        applyMode((needsLogin && pf.supportsQr) ? .qr : .manual, for: pf)
+        let nextMode: Mode
+        if initial {
+            let v = vipMap[pf.id]
+            let needsLogin = !(v?.loggedIn ?? false) || v?.tokenState == .invalid
+            nextMode = (needsLogin && pf.supportsQr) ? .qr : .manual
+        } else {
+            switch mode {
+            case .qr: nextMode = pf.supportsQr ? .qr : .manual
+            #if os(iOS)
+            case .web: nextMode = pf.supportsWebLogin ? .web : .manual
+            #endif
+            case .manual: nextMode = .manual
+            }
+        }
+        applyMode(nextMode, for: pf)
     }
 
     private func startQrLogin(for pf: SourceMeta) {
@@ -206,8 +218,10 @@ public struct AppleVIPSheet: View {
             if !hadVips { await state.refreshVips() }
             if !state.features.readOnly, selectedID.isEmpty {
                 let map = vipMap
-                let target = activePlatforms.first { !(map[$0.id]?.loggedIn ?? false) || map[$0.id]?.tokenState == .invalid } ?? activePlatforms.first
-                if let target { selectPlatform(target, force: true) }
+                let target = activePlatforms.first { map[$0.id]?.loggedIn == true && map[$0.id]?.tokenState == .invalid }
+                    ?? activePlatforms.first { !(map[$0.id]?.loggedIn ?? false) }
+                    ?? activePlatforms.first
+                if let target { selectPlatform(target, initial: true) }
             }
             if hadVips { await state.refreshVips() }
         }
