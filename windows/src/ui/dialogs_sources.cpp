@@ -383,7 +383,15 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
     if (fut.wait_for(std::chrono::milliseconds(350)) == std::future_status::ready) { auto [ok, res] = fut.get(); if (ok) { st->res = std::move(res); st->loaded = true; } }
     else cancelled->store(true);
   }
-  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, 520, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, WS_EX_COMPOSITED, true);
+  RECT orc{};
+  int sh = 520;
+  if (owner && GetClientRect(owner, &orc)) {
+    UINT odpi = GetDpiForWindow(owner);
+    if (!odpi) odpi = 96;
+    int oh = MulDiv(orc.bottom - orc.top, 96, static_cast<int>(odpi));
+    sh = std::clamp(oh - 48, 520, 760);
+  }
+  run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, sh, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, WS_EX_COMPOSITED, true);
   changed_out = st->changed;
   return st->loaded;
 }

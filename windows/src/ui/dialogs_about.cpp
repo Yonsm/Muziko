@@ -401,7 +401,8 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
             if (st->on_live_cmd) st->on_live_cmd(hwnd, L"ignore_update:" + utf8_to_wide(st->available_update_info.latest_version));
             st->has_available_update = false; st->available_version.clear(); st->available_update_info = {};
             if (st->btn_check_update) set_text_redraw(st->btn_check_update, tr(L"检查", L"Check"), FALSE);
-            st->check_status_err = false; set_text_redraw(st->lbl_check_status, tr(L"已忽略此版本", L"Ignored"), FALSE);
+            st->check_status_err = false; set_text_redraw(st->lbl_check_status, L"", FALSE);
+            show_toast(hwnd, tr_u8("已忽略此版本更新提醒", "Ignored this version"), false);
           } else if (act == UpdateDialogAction::AppliedAndRestart) {
             st->action = AboutAction::Command; st->clicked_cmd = L"update_restarting"; st->close_now(hwnd);
           }
@@ -450,7 +451,10 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
             st->cur_proxy = !st->cur_proxy;
             if (st->btn_proxy) set_text_redraw(st->btn_proxy, st->cur_proxy ? tr(L"开启", L"On") : tr(L"关闭", L"Off"), FALSE);
             break;
-          case kIdAboutAutoUpdate: st->cur_auto_check_update = !st->cur_auto_check_update; break;
+          case kIdAboutAutoUpdate:
+            st->cur_auto_check_update = !st->cur_auto_check_update;
+            show_toast(hwnd, st->cur_auto_check_update ? tr_u8("已开启启动时自动检查更新", "Auto-check updates on launch enabled") : tr_u8("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"), false);
+            break;
           case kIdAboutCopyCore:
             if (st->btn_copy_core) { st->copied_core_hint = true; set_text_redraw(st->btn_copy_core, tr(L"已复制服务地址 ✓", L"Copied URL ✓"), FALSE); SetTimer(hwnd, kTimerAboutCopyReset, 1400, nullptr); }
             break;

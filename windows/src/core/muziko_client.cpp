@@ -836,7 +836,7 @@ bool MuzikoClient::check_update(bool force, UpdateInfo& out, std::string& err) {
   out = {res.boolean("hasUpdate", false), res.int64("assetSize", 0),
          res.str("currentVersion", APP_VERSION), res.str("latestVersion"),
          res.str("publishedAt"), res.str("releaseNotes"),
-         res.str("releaseUrl"), res.str("downloadUrl"), res.str("sha256")};
+         res.str("releaseUrl"), res.str("downloadUrl"), res.str("assetName"), res.str("sha256")};
   return true;
 }
 

@@ -52,6 +52,8 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int ncmdshow) {
         COPYDATASTRUCT cds{muziko::kCopyDataSchemeUrl, static_cast<DWORD>((scheme_url.size() + 1) * sizeof(wchar_t)), scheme_url.data()};
         SendMessageW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&cds));
       }
+      DWORD pid = 0;
+      if (GetWindowThreadProcessId(existing, &pid) && pid != 0) AllowSetForegroundWindow(pid);
       PostMessageW(existing, muziko::WM_APP_ACTIVATE_EXISTING, 0, 0);
     }
     CloseHandle(mutex);

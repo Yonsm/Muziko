@@ -161,8 +161,7 @@ struct UpdateDialogState : DialogBase {
     { std::lock_guard<std::mutex> lk(mu); b = busy; r = finished_restart; s = status_text; }
     set_text_redraw(lbl_status, s.c_str());
     if (btn_ignore) EnableWindow(btn_ignore, !b);
-    if (btn_action) { EnableWindow(btn_action, !b); SetWindowTextW(btn_action, b ? tr(L"更新中…", L"Updating…") : (info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now") : tr(L"前往下载", L"Download"))); }
-    if (btn_cancel) SetWindowTextW(btn_cancel, b ? tr(L"取消下载", L"Cancel") : tr(L"稍后", L"Later"));
+    if (btn_action) { EnableWindow(btn_action, TRUE); SetWindowTextW(btn_action, b ? tr(L"取消下载", L"Cancel") : (info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now") : tr(L"前往下载", L"Download"))); }
     InvalidateRect(hwnd, &prog_rc, FALSE);
     if (r) { action = UpdateDialogAction::AppliedAndRestart; close_now(hwnd); }
   }
@@ -298,27 +297,20 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       if (st->ed_notes) SetWindowTheme(st->ed_notes, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
       st->lbl_status = mk_static(hwnd, *st, L"", pad, sy, cw, sh, f3, false, true, SS_ENDELLIPSIS);
       st->prog_rc = {pad, py, pad + cw, py + ph};
-      int gap = S(8), w_ign = is_zh() ? S(92) : S(106), w_rel = w_ign, w_can = is_zh() ? S(76) : S(80), w_act = is_zh() ? S(96) : S(108);
+      int gap = S(8), w_ign = is_zh() ? S(96) : S(92), w_rel = is_zh() ? S(96) : S(112), w_act = is_zh() ? S(100) : S(114);
       HFONT bf = f2;
-      if (w_ign + w_rel + w_can + w_act + gap * 3 > cw) {
+      if (w_ign + w_rel + w_act + gap * 2 > cw) {
         bf = f3;
         gap = S(6);
-        int avail = cw - gap * 3;
-        w_can = S(60);
-        w_act = is_zh() ? S(68) : S(78);
-        int rem = avail - w_can - w_act;
-        if (rem >= S(100)) {
-          w_ign = is_zh() ? rem / 2 : (std::min)(S(56), rem * 2 / 5);
-          w_rel = rem - w_ign;
-        } else {
-          w_ign = w_rel = w_can = w_act = (std::max)(S(40), avail / 4);
-        }
+        int avail = cw - gap * 2;
+        w_ign = (std::max)(S(56), avail * 28 / 100);
+        w_rel = (std::max)(S(64), avail * 34 / 100);
+        w_act = (std::max)(S(64), avail - w_ign - w_rel);
       }
       int rx = pad + cw - w_act;
       st->btn_ignore = mk_btn(hwnd, tr(L"忽略此版本", L"Ignore"), pad, fy, w_ign, bh, kIdUpdIgnore, bf);
       HWND btn_rel = mk_btn(hwnd, tr(L"查看发布页", L"Release Page"), pad + w_ign + gap, fy, w_rel, bh, kIdUpdRelease, bf);
       if (st->info.release_url.empty()) EnableWindow(btn_rel, FALSE);
-      st->btn_cancel = mk_btn(hwnd, tr(L"稍后", L"Later"), rx - gap - w_can, fy, w_can, bh, IDCANCEL, bf);
       st->btn_action = mk_btn(hwnd, st->info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now") : tr(L"前往下载", L"Download"), rx, fy, w_act, bh, kIdUpdAction, bf);
       return 0;
     }
@@ -351,9 +343,10 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       draw_round_box(hdc, pill_rc, ph_p / 2, st->tg.accent_soft, st->tg.accent_soft, 0.0f);
       SetTextColor(hdc, st->tg.accent);
       DrawTextW(hdc, pill.c_str(), -1, &pill_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-      // Meta row: published date · asset size
+      // Meta row: published date · asset name · asset size
       std::wstring meta;
       if (!st->info.published_at.empty()) meta += tr(L"发布于 ", L"Published ") + utf8_to_wide(st->info.published_at.substr(0, 10));
+      if (!st->info.asset_name.empty()) { if (!meta.empty()) meta += L"  ·  "; meta += utf8_to_wide(st->info.asset_name); }
       if (st->info.asset_size > 0) { if (!meta.empty()) meta += L"  ·  "; meta += format_bytes_w(st->info.asset_size); }
       if (!meta.empty()) {
         SetTextColor(hdc, st->tg.text_sec);
@@ -388,6 +381,8 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       if (id == kIdUpdIgnore) { st->action = UpdateDialogAction::IgnoreVersion; st->close_now(hwnd); return 0; }
       if (id == kIdUpdRelease) { open_http_url_u8(hwnd, st->info.release_url); return 0; }
       if (id == kIdUpdAction) {
+        bool b = false; { std::lock_guard<std::mutex> lk(st->mu); b = st->busy; }
+        if (b) { st->cancel->store(true); return 0; }
         if (st->info.can_in_place_exe_update()) start_in_place_update_worker(hwnd, st);
         else { open_http_url_u8(hwnd, !st->info.download_url.empty() ? st->info.download_url : st->info.release_url); st->close_now(hwnd); }
         return 0;

@@ -154,6 +154,8 @@ LRESULT CALLBACK MainWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
+  static const UINT kWmTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+  if (kWmTaskbarCreated && msg == kWmTaskbarCreated) { setup_tray(); return 0; }
   switch (msg) {
     case WM_CREATE:
       ImmAssociateContext(hwnd_, nullptr);
@@ -1227,6 +1229,7 @@ void MainWindow::show_tray_menu() {
   AppendMenuW(menu, MF_STRING, kCmdTrayQuit, tr(L"退出众乐乐", L"Quit Muziko"));
   SetForegroundWindow(hwnd_);
   TrackPopupMenu(menu, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd_, nullptr);
+  PostMessageW(hwnd_, WM_NULL, 0, 0);
   DestroyMenu(menu);
 }
 

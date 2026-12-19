@@ -57,10 +57,10 @@ inline std::string play_mode_to_raw(PlayMode m) {
 
 inline std::string play_mode_label(PlayMode m) {
   switch (m) {
-    case PlayMode::Single: return tr_u8("单曲循环", "Repeat One");
-    case PlayMode::Shuffle: return tr_u8("随机播放", "Shuffle");
-    case PlayMode::Order: return tr_u8("顺序播放", "Sequential");
-    default: return tr_u8("列表循环", "Repeat All");
+    case PlayMode::Single: return tr_u8("单曲", "Single");
+    case PlayMode::Shuffle: return tr_u8("随机", "Shuffle");
+    case PlayMode::Order: return tr_u8("顺序", "Order");
+    default: return tr_u8("循环", "Repeat");
   }
 }
 
@@ -671,7 +671,7 @@ struct ProgressEntry {
 struct UpdateInfo {
   bool has_update = false;
   int64_t asset_size = 0;
-  std::string current_version, latest_version, published_at, release_notes, release_url, download_url, sha256;
+  std::string current_version, latest_version, published_at, release_notes, release_url, download_url, asset_name, sha256;
 
   bool can_in_place_exe_update() const {
     auto path = download_url.substr(0, download_url.find_first_of("?#"));
