@@ -98,7 +98,7 @@ internal fun PlayerActivity.pinHeaderToTop() {
 }
 
 internal fun PlayerActivity.moveFocusInGroup(items: List<View>, focused: View, forward: Boolean) {
-    val idx = items.indexOfFirst { isDescendantOf(focused, it) }
+    val idx = items.indexOf(focused).takeIf { it >= 0 } ?: items.indexOfFirst { isDescendantOf(focused, it) }
     if (idx >= 0) {
         val next = idx + (if (forward) 1 else -1)
         if (next in items.indices) items[next].requestFocus()
@@ -264,7 +264,7 @@ internal fun PlayerActivity.preserveFocusInContainer(container: ViewGroup, rebui
         }
     }
     rebuild()
-    if (hadFocus && (!rootLayout.isInTouchMode || isTv)) {
+    if (hadFocus && (!container.isInTouchMode || isTv)) {
         val items = container.collectFocusables()
         if (items.isNotEmpty()) {
             val target = savedKey?.let { k -> items.firstOrNull { it.focusKey() == k } }

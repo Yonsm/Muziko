@@ -392,8 +392,16 @@ internal class MuzikoCardDialog(
     private var autoFocusEmptyInput: Boolean = true
 ) : Dialog(host, if (fullScreen && !host.isTelevision()) android.R.style.Theme_Material_Light_NoActionBar else 0) {
     private var animatingOut = false
+    val isInteractive: Boolean get() = isShowing && !animatingOut
     private val isFullSheet: Boolean
         get() = fullScreen && !host.isTelevision()
+
+    companion object {
+        private val activeDialogs = ArrayList<MuzikoCardDialog>()
+        fun topAnchorView(activity: Activity): View? =
+            activeDialogs.lastOrNull { it.host === activity && it.isInteractive }
+                ?.window?.decorView?.takeIf { it.windowToken != null }
+    }
     private val box = object : FrameLayout(host) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             if (isFullSheet) {
@@ -534,6 +542,8 @@ internal class MuzikoCardDialog(
             (if (wantIme) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE else 0)
         window?.setSoftInputMode(softMode)
         super.show()
+        activeDialogs.removeAll { it === this || it.host.isDestroyed }
+        activeDialogs.add(this)
         if (full) {
             window?.decorView?.setPadding(0, 0, 0, 0)
             window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -589,6 +599,11 @@ internal class MuzikoCardDialog(
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onStop() {
+        activeDialogs.remove(this)
+        super.onStop()
+    }
+
     override fun dismiss() {
         pendingImeTarget = null
         val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
@@ -631,15 +646,43 @@ internal fun Activity.showCardDialog(
 
 internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
     text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; isFocusable = true
+    setSingleLine(true); ellipsize = TextUtils.TruncateAt.END
     setTextColor(if (primary) th.accentFg else th.text)
     background = if (primary) focusableBg(th.accent, dp(18), th.text, lightRipple = true) else focusableBorderBg(th.card, th.line, dp(18), th.accent)
     setPadding(dp(if (primary) 16 else 15), 0, dp(if (primary) 16 else 15), 0)
     setOnClickListener { onClick() }
 }
 
-internal fun Activity.alertBuilder(theme: MuzikoTheme? = null): android.app.AlertDialog.Builder {
-    val dark = (theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))).isDark
-    return android.app.AlertDialog.Builder(this, if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+internal fun Activity.dialogCard(
+    th: MuzikoTheme,
+    title: String,
+    message: String,
+    cancelBtn: View,
+    okBtn: View? = null,
+    neutralBtn: View? = null,
+    body: LinearLayout.() -> Unit = {}
+): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    background = cardBorderBg(th.card, th.line, dp(22))
+    setPadding(dp(20), dp(18), dp(20), dp(18))
+    addView(TextView(this@dialogCard).apply {
+        text = title; textSize = 17f; setTypeface(null, Typeface.BOLD); setTextColor(th.text)
+    })
+    if (message.isNotEmpty()) {
+        addView(TextView(this@dialogCard).apply {
+            text = message; textSize = 13.5f; setTextColor(th.text2); setLineSpacing(dp(2).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+    }
+    body()
+    addView(LinearLayout(this@dialogCard).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        if (neutralBtn != null) {
+            addView(neutralBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { rightMargin = dp(8) })
+            addView(View(this@dialogCard), LinearLayout.LayoutParams(0, 1, 1f))
+        }
+        addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { if (okBtn != null) rightMargin = dp(8) })
+        if (okBtn != null) addView(okBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
 }
 
 internal fun Activity.showConfirmDialog(
@@ -647,14 +690,18 @@ internal fun Activity.showConfirmDialog(
     message: String,
     confirmText: String,
     theme: MuzikoTheme? = null,
+    neutralText: String = "",
+    onNeutral: (() -> Unit)? = null,
     onConfirm: () -> Unit
 ) {
-    alertBuilder(theme)
-        .setTitle(title)
-        .setMessage(message)
-        .setNegativeButton(tr("取消", "Cancel"), null)
-        .setPositiveButton(confirmText) { _, _ -> onConfirm() }
-        .show()
+    val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
+    var dlgRef: MuzikoCardDialog? = null
+    fun act(fn: () -> Unit) { val d = dlgRef ?: return; if (!d.isInteractive) return; d.dismiss(); fn() }
+    val cancelBtn = dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }
+    val okBtn = dialogPill(confirmText, th, primary = true) { act(onConfirm) }
+    val neutralBtn = if (neutralText.isNotEmpty() && onNeutral != null) dialogPill(neutralText, th) { act(onNeutral) } else null
+    val card = dialogCard(th, title, message, cancelBtn, okBtn, neutralBtn)
+    dlgRef = showCardDialog(card, maxWidthDp = if (neutralBtn != null) 460 else 420, fullScreen = false, initialFocus = okBtn, autoFocusEmptyInput = false)
 }
 
 internal fun Activity.showInputDialog(
@@ -675,8 +722,12 @@ internal fun Activity.showInputDialog(
     var busy = false
     var submitted = false
     var delayRunnable: Runnable? = null
+    var dlgRef: MuzikoCardDialog? = null
 
     val input = EditText(this).apply {
+        textSize = 14f; setTextColor(th.text); setHintTextColor(th.text3)
+        background = focusableBorderBg(th.bg, th.line, dp(12), th.accent)
+        minHeight = dp(42); setPadding(dp(12), dp(8), dp(12), dp(8))
         if (hint.isNotEmpty()) this.hint = hint
         if (initial.isNotEmpty()) { setText(initial); setSelection(0, initial.length) }
         if (singleLine) {
@@ -688,32 +739,8 @@ internal fun Activity.showInputDialog(
         textSize = 12f; setTextColor(th.danger); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         visibility = View.GONE
     }
-    val box = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(24), dp(8), dp(24), dp(4))
-        if (initial.isNotEmpty()) { isFocusable = true; isFocusableInTouchMode = true }
-        addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        if (onAsyncSubmit != null) {
-            addView(errTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        }
-    }
-
-    val builder = alertBuilder(th)
-        .setTitle(title)
-        .setView(box)
-        .setNegativeButton(tr("取消", "Cancel"), null)
-        .setPositiveButton(confirmTextForInput?.invoke(initial) ?: confirmText, null)
-    if (message.isNotEmpty()) builder.setMessage(message)
-    val dlg = builder.create()
-    dlg.setCanceledOnTouchOutside(false)
-    dlg.setOnDismissListener { delayRunnable?.let { errTv.removeCallbacks(it) }; delayRunnable = null }
-    if (initial.isEmpty() && !isTelevision()) {
-        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-    }
-    dlg.show()
-
-    val okBtn = dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
-    val cancelBtn = dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)
+    lateinit var cancelBtn: TextView
+    lateinit var okBtn: TextView
     fun canSubmitText(raw: CharSequence?): Boolean {
         val v = raw?.toString().orEmpty()
         return (allowEmpty || v.isNotEmpty()) && (unchangedValue == null || v != unchangedValue)
@@ -721,15 +748,18 @@ internal fun Activity.showInputDialog(
     fun syncOkState(raw: CharSequence?) {
         val text = raw?.toString().orEmpty()
         val enabled = canSubmitText(text)
-        okBtn.isEnabled = enabled; okBtn.alpha = if (enabled) 1f else 0.38f
+        okBtn.isEnabled = enabled; okBtn.isFocusable = enabled; okBtn.alpha = if (enabled) 1f else 0.38f
         if (!busy) okBtn.text = confirmTextForInput?.invoke(text) ?: confirmText
     }
     fun trySubmit() {
-        if (submitted || busy) return
+        val dlg = dlgRef ?: return
+        if (submitted || busy || !dlg.isInteractive) return
         val v = input.text.toString()
         if (!canSubmitText(v)) return
         if (onAsyncSubmit != null) {
-            busy = true; dlg.setCancelable(false); cancelBtn.isEnabled = false; okBtn.isEnabled = false
+            busy = true; dlg.setCancelable(false)
+            cancelBtn.isEnabled = false; cancelBtn.alpha = 0.38f
+            okBtn.isEnabled = false; okBtn.alpha = 0.38f
             delayRunnable?.let { errTv.removeCallbacks(it) }
             val r = Runnable {
                 if (!busy) return@Runnable
@@ -742,7 +772,7 @@ internal fun Activity.showInputDialog(
                 delayRunnable?.let { errTv.removeCallbacks(it) }; delayRunnable = null; busy = false
                 if (!dlg.isShowing) return@onAsyncSubmit
                 if (err == null) { submitted = true; dlg.dismiss() } else {
-                    dlg.setCancelable(true); cancelBtn.isEnabled = true
+                    dlg.setCancelable(true); cancelBtn.isEnabled = true; cancelBtn.alpha = 1f
                     errTv.setTextColor(th.danger); errTv.text = err; errTv.visibility = View.VISIBLE
                     syncOkState(input.text); input.requestFocus()
                 }
@@ -751,12 +781,19 @@ internal fun Activity.showInputDialog(
         }
         submitted = true; dlg.dismiss(); onSubmit(v)
     }
-
-    cancelBtn.setOnClickListener { if (!busy) dlg.dismiss() }
-    okBtn.setOnClickListener { trySubmit() }
+    cancelBtn = dialogPill(tr("取消", "Cancel"), th) { if (!busy) dlgRef?.dismiss() }
+    okBtn = dialogPill(confirmTextForInput?.invoke(initial) ?: confirmText, th, primary = true) { trySubmit() }
+    val card = dialogCard(th, title, message, cancelBtn, okBtn) {
+        addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        if (onAsyncSubmit != null) {
+            addView(errTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
+    }
     if (singleLine) {
-        input.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { trySubmit(); true } else false
+        input.setOnEditorActionListener { _, actionId, event ->
+            val submit = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                (actionId == android.view.inputmethod.EditorInfo.IME_NULL && event?.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ENTER)
+            if (submit) { trySubmit(); true } else false
         }
     }
     syncOkState(input.text)
@@ -769,7 +806,14 @@ internal fun Activity.showInputDialog(
             }
         })
     }
-    if (initial.isEmpty() || isTelevision()) input.requestFocus() else box.requestFocus()
+    dlgRef = showCardDialog(
+        card,
+        maxWidthDp = 440,
+        canceledOnTouchOutside = false,
+        initialFocus = if (initial.isEmpty() || isTelevision()) input else okBtn,
+        fullScreen = false,
+        autoFocusEmptyInput = initial.isEmpty()
+    ) { delayRunnable?.let { errTv.removeCallbacks(it) }; delayRunnable = null }
 }
 
 internal data class DropEntry(
@@ -887,8 +931,20 @@ internal object DropdownPopup {
         val maxW = minOf(context.dp(if (matchAnchorWidth) 340 else 248), screenW - margin * 2)
         val popW = list.measuredWidth.coerceIn(minOf(minW, maxW), maxW)
         list.measure(View.MeasureSpec.makeMeasureSpec(popW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        val maxH = (screenH * (if (focusable) 0.56f else 0.40f)).toInt().coerceAtLeast(context.dp(160))
+        val segParent = (anchor.parent as? ViewGroup)?.takeIf { it.tag == "segCapsule" }
+        val hAnchor: View = if (segParent != null && segParent.childCount == 1) segParent else anchor
+        val vAnchor: View = segParent ?: anchor
+        val hLoc = IntArray(2).also { hAnchor.getLocationOnScreen(it) }
+        val vLoc = IntArray(2).also { vAnchor.getLocationOnScreen(it) }
+        val gap = context.dp(6)
+        val belowY = vLoc[1] + vAnchor.height + gap
+        val availBelow = (screenH - margin - belowY).coerceAtLeast(0)
+        val availAbove = (vLoc[1] - gap - margin).coerceAtLeast(0)
+        val maxH = (if (focusable) maxOf(availBelow, availAbove) else (screenH * 0.40f).toInt())
+            .coerceAtLeast(context.dp(160))
+            .coerceAtMost(screenH - margin * 2)
         val popH = minOf(list.measuredHeight, maxH)
+        scroll.isVerticalScrollBarEnabled = list.measuredHeight > maxH
 
         pop = PopupWindow(scroll, popW, popH, focusable).apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -903,15 +959,8 @@ internal object DropdownPopup {
                 }
             }
         }
-        val segParent = (anchor.parent as? ViewGroup)?.takeIf { it.tag == "segCapsule" }
-        val hAnchor: View = if (segParent != null && segParent.childCount == 1) segParent else anchor
-        val vAnchor: View = segParent ?: anchor
-        val hLoc = IntArray(2).also { hAnchor.getLocationOnScreen(it) }
-        val vLoc = IntArray(2).also { vAnchor.getLocationOnScreen(it) }
-        val gap = context.dp(6)
         val rawX = if (alignRight) hLoc[0] + hAnchor.width - popW else hLoc[0]
         val x = rawX.coerceIn(margin, (screenW - popW - margin).coerceAtLeast(margin))
-        val belowY = vLoc[1] + vAnchor.height + gap
         val aboveY = vLoc[1] - popH - gap
         val openAbove = focusable && belowY + popH > screenH - margin && aboveY >= margin
         val y = if (openAbove) aboveY else belowY.coerceAtMost((screenH - popH - margin).coerceAtLeast(margin))

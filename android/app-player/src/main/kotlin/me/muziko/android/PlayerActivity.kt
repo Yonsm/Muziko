@@ -255,7 +255,7 @@ class PlayerActivity : Activity() {
     internal lateinit var listCardWrap: FrameLayout
     internal lateinit var nowPlayingHost: FrameLayout
     internal lateinit var listScanBar: View
-    internal var finishPullRefresh: (() -> Unit)? = null
+    internal var finishPullRefresh: ((Boolean) -> Unit)? = null
     internal lateinit var trackListView: ListView
     internal var pendingPinHeader: Runnable? = null
     internal lateinit var emptyHintBox: LinearLayout
@@ -1316,7 +1316,7 @@ class PlayerActivity : Activity() {
         if (text.isEmpty()) return
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
         cm.setPrimaryClip(android.content.ClipData.newPlainText("muziko", text))
-        toast(tr("已复制", "Copied"))
+        if (Build.VERSION.SDK_INT < 33 || isTv) toast(tr("已复制", "Copied"))
     }
 
     internal fun openExternalUrl(url: String) {
@@ -1346,9 +1346,7 @@ class PlayerActivity : Activity() {
         if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false }
         dismissToastPopup()
         val anchor: View? = listOfNotNull(
-            vipDialog?.takeIf { it.isShowing }?.window?.decorView,
-            updateDialog?.takeIf { it.isShowing }?.window?.decorView,
-            aboutDialog?.takeIf { it.isShowing }?.window?.decorView,
+            MuzikoCardDialog.topAnchorView(this),
             window?.decorView
         ).firstOrNull { it.windowToken != null }
         if (anchor == null) {
