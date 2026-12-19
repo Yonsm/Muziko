@@ -16,10 +16,10 @@ enum class AudioQuality(val value: String, private val zhLabel: String, private 
 }
 
 enum class PlayMode(val value: String, private val zhLabel: String, private val enLabel: String, val symbol: String) {
-    LIST("list", "列表循环", "Repeat All", "↻"),
-    SINGLE("single", "单曲循环", "Repeat One", "↻1"),
-    SHUFFLE("shuffle", "随机播放", "Shuffle", "⇄"),
-    ORDER("order", "顺序播放", "Sequential", "→");
+    LIST("list", "循环", "Repeat", "↻"),
+    SINGLE("single", "单曲", "Single", "↻1"),
+    SHUFFLE("shuffle", "随机", "Shuffle", "⇄"),
+    ORDER("order", "顺序", "Order", "→");
 
     val label: String get() = tr(zhLabel, enLabel)
 
