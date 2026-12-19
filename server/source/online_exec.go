@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -971,6 +973,124 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 		return VIPInfo{}, ErrVIPRequired
 	}
 	return info, nil
+}
+
+const defaultRefreshInterval = 12 * time.Hour
+
+var requiredCookieVarRe = regexp.MustCompile(`\{cookie:([A-Za-z0-9_.-]+)(?:\|([^}]*))?\}`)
+
+func (p *OnlineProvider) refreshOp() *OpSpec {
+	if p.src.Login == nil || p.src.Login.Refresh == nil || p.src.Login.Refresh.Disabled {
+		return nil
+	}
+	return p.src.Login.Refresh
+}
+
+func (p *OnlineProvider) HasRefresh() bool {
+	op := p.refreshOp()
+	return op != nil && (op.URL != "" || len(op.Steps) > 0) && len(op.Map) > 0
+}
+
+func (p *OnlineProvider) RefreshInterval() time.Duration {
+	if op := p.refreshOp(); op != nil && op.TTL > 0 {
+		return time.Duration(op.TTL) * time.Second
+	}
+	return defaultRefreshInterval
+}
+
+func canRefreshCookie(op *OpSpec, cookie string) bool {
+	if strings.TrimSpace(cookie) == "" {
+		return false
+	}
+	if len(op.Need) > 0 {
+		return HasRequiredCookieKeys(op.Need, cookie)
+	}
+	raw, err := json.Marshal(op)
+	if err != nil {
+		return true
+	}
+	pairs := parseCookiePairs(cookie)
+	for _, m := range requiredCookieVarRe.FindAllSubmatch(raw, -1) {
+		if len(m) >= 3 && strings.Contains(string(m[2]), "or:") {
+			continue
+		}
+		if pairs[strings.ToLower(string(m[1]))] == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// RefreshCookie 按 login.refresh 声明式规则续期当前 Cookie，返回合并更新后的完整 Cookie（缺少必需刷新键跳过时返回空串）。
+func (p *OnlineProvider) RefreshCookie(ctx context.Context) (string, error) {
+	if !p.HasRefresh() {
+		return "", ErrNotFound
+	}
+	op := p.refreshOp()
+	cookie := p.getCookie()
+	if !canRefreshCookie(op, cookie) {
+		return "", nil
+	}
+	p.ensureInit(ctx)
+	vars := p.makeVars("")
+	vars["cookie"] = cookie
+	var req StepSpec
+	if len(op.Steps) > 0 {
+		if len(op.Steps) > 1 {
+			if _, err := p.execSteps(ctx, op.Steps[:len(op.Steps)-1], vars); err != nil {
+				return "", err
+			}
+		}
+		req = op.Steps[len(op.Steps)-1]
+		req.Cookie = req.Cookie || op.Cookie
+	} else {
+		req = StepSpec{
+			Method: op.Method, URL: op.URL, Query: op.Query, Body: op.Body,
+			Headers: op.Headers, OK: op.OK, Sign: op.Sign, Cookie: op.Cookie, Raw: op.Raw,
+		}
+	}
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, req.Headers)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), req.Sign), p.cli, p.src.Hosts, req.Method, req.URL, req.Query, req.Body, hdrs, cookie, req.Cookie, req.Raw, vars)
+	if err != nil {
+		return "", err
+	}
+	if !EvalOK(data, p.resolveOK(req.OK, req.Raw)) {
+		return "", ErrVIPRequired
+	}
+	pairs := parseCookiePairs(cookie)
+	updated := 0
+	for k, rule := range op.Map {
+		if val := strings.TrimSpace(EvalField(rule, vars, data)); val != "" {
+			pairs[strings.ToLower(k)] = val
+			updated++
+		}
+	}
+	if updated == 0 {
+		return "", ErrVIPRequired
+	}
+	keys := p.CookieKeys()
+	var out []string
+	if len(keys) > 0 {
+		out = make([]string, 0, len(keys))
+		for _, k := range keys {
+			if v := pairs[strings.ToLower(k)]; v != "" {
+				out = append(out, k+"="+v)
+			}
+		}
+	} else {
+		out = make([]string, 0, len(pairs))
+		for k, v := range pairs {
+			if v != "" {
+				out = append(out, k+"="+v)
+			}
+		}
+		slices.Sort(out)
+	}
+	merged := strings.Join(out, "; ")
+	if !HasRequiredCookieKeys(p.CookieNeed(), merged) {
+		return "", ErrVIPRequired
+	}
+	return merged, nil
 }
 
 func isEnLang(lang string) bool {
