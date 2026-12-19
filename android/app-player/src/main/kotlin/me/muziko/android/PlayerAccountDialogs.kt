@@ -811,81 +811,85 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         val logged = vip?.loggedIn == true
         val pfName = vip?.name ?: meta.name.ifEmpty { TrackItem.providerName(selectedPf) }
 
-        segBar.removeAllViews()
-        for (m in vipMetas) {
-            val on = m.id == selectedPf
-            val mv = vipMap[m.id]
-            val dotCol = vipDotColor(mv, th)
-            val label = m.short.ifEmpty { m.name.ifEmpty { TrackItem.providerName(m.id) } }
-            val btn = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isFocusable = true
-                background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
-                setPadding(dp(12), 0, dp(12), 0)
-                addView(View(this@showVipDialog).apply { background = roundRect(dotCol, dp(3)) },
-                    LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(6) })
-                addView(TextView(this@showVipDialog).apply {
-                    text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setSingleLine(true)
-                    setTextColor(if (on) th.text else th.text2)
-                })
-                setOnClickListener {
-                    if (selectedPf != m.id) {
-                        selectedPf = m.id
-                        mode = defaultMode(m)
-                        renderAll()
+        preserveFocusInContainer(segBar) {
+            segBar.removeAllViews()
+            for (m in vipMetas) {
+                val on = m.id == selectedPf
+                val mv = vipMap[m.id]
+                val dotCol = vipDotColor(mv, th)
+                val label = m.short.ifEmpty { m.name.ifEmpty { TrackItem.providerName(m.id) } }
+                val btn = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isFocusable = true
+                    background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
+                    setPadding(dp(12), 0, dp(12), 0)
+                    addView(View(this@showVipDialog).apply { background = roundRect(dotCol, dp(3)) },
+                        LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(6) })
+                    addView(TextView(this@showVipDialog).apply {
+                        text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setSingleLine(true)
+                        setTextColor(if (on) th.text else th.text2)
+                    })
+                    setOnClickListener {
+                        if (selectedPf != m.id) {
+                            selectedPf = m.id
+                            mode = defaultMode(m)
+                            renderAll()
+                        }
                     }
                 }
+                segBar.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
             }
-            segBar.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
         }
 
         val tint = if (logged) vipDotColor(vip, th) else th.text3
         statusDot.background = roundRect(vipDotColor(vip, th), dp(4))
         statusSummaryTv.text = vipSummaryText(vip, readOnly = false)
         statusSummaryTv.setTextColor(tint)
-        statusActions.removeAllViews()
-        if (logged) {
-            var logoutBtn: TextView? = null
-            logoutBtn = makeMiniPill(tr("退出", "Sign out"), destructive = true) {
-                logoutBtn?.isEnabled = false
-                logoutBtn?.alpha = 0.45f
-                runIo {
-                    try {
-                        val updated = client.deleteVip(selectedPf)
-                        main.post {
-                            if (!alive || !isUiAlive()) return@post
-                            applyVips(updated, refreshOnline = true)
-                            toast(tr("已退出：$pfName", "Signed out: $pfName"))
-                            renderAll()
-                        }
-                    } catch (e: Throwable) {
-                        main.post {
-                            logoutBtn?.isEnabled = true
-                            logoutBtn?.alpha = 1f
-                            toast(e.message ?: tr("退出失败", "Sign out failed"), isError = true)
+        preserveFocusInContainer(statusActions) {
+            statusActions.removeAllViews()
+            if (logged) {
+                var logoutBtn: TextView? = null
+                logoutBtn = makeMiniPill(tr("退出", "Sign out"), destructive = true) {
+                    logoutBtn?.isEnabled = false
+                    logoutBtn?.alpha = 0.45f
+                    runIo {
+                        try {
+                            val updated = client.deleteVip(selectedPf)
+                            main.post {
+                                if (!alive || !isUiAlive()) return@post
+                                applyVips(updated, refreshOnline = true)
+                                toast(tr("已退出：$pfName", "Signed out: $pfName"))
+                                renderAll()
+                            }
+                        } catch (e: Throwable) {
+                            main.post {
+                                logoutBtn?.isEnabled = true
+                                logoutBtn?.alpha = 1f
+                                toast(e.message ?: tr("退出失败", "Sign out failed"), isError = true)
+                            }
                         }
                     }
                 }
+                statusActions.addView(logoutBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(6) })
             }
-            statusActions.addView(logoutBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)).apply { rightMargin = dp(6) })
-        }
-        val segItems = buildList {
-            if (meta.supportsQr) add("qr" to tr("扫码", "Scan"))
-            if (meta.supportsWebLogin) add("web" to tr("登录", "Web"))
-            if (meta.supportsQr || meta.supportsWebLogin) add("manual" to tr("凭据", "Cookie"))
-        }
-        if (segItems.isNotEmpty()) {
-            val modeSeg = segTrack(th, padDp = 2)
-            for ((mKey, mLbl) in segItems) {
-                val active = (mode == mKey)
-                val segBtn = segTabButton(mLbl, textSp = 12f, padHDp = 10) {
-                    if (mode != mKey) { mode = mKey; renderAll() }
-                }.apply {
-                    if (active) typeface = Typeface.DEFAULT_BOLD
-                    styleSegTab(this, active, th, chipStyle = true)
+            val segItems = buildList {
+                if (meta.supportsQr) add("qr" to tr("扫码", "Scan"))
+                if (meta.supportsWebLogin) add("web" to tr("登录", "Web"))
+                if (meta.supportsQr || meta.supportsWebLogin) add("manual" to tr("凭据", "Cookie"))
+            }
+            if (segItems.isNotEmpty()) {
+                val modeSeg = segTrack(th, padDp = 2)
+                for ((mKey, mLbl) in segItems) {
+                    val active = (mode == mKey)
+                    val segBtn = segTabButton(mLbl, textSp = 12f, padHDp = 10) {
+                        if (mode != mKey) { mode = mKey; renderAll() }
+                    }.apply {
+                        if (active) typeface = Typeface.DEFAULT_BOLD
+                        styleSegTab(this, active, th, chipStyle = true)
+                    }
+                    modeSeg.addView(segBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)))
                 }
-                modeSeg.addView(segBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26)))
+                statusActions.addView(modeSeg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
             }
-            statusActions.addView(modeSeg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
         }
     }
 
