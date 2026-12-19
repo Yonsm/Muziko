@@ -1316,7 +1316,7 @@ class PlayerActivity : Activity() {
         if (text.isEmpty()) return
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
         cm.setPrimaryClip(android.content.ClipData.newPlainText("muziko", text))
-        toast(tr("已复制", "Copied"))
+        if (Build.VERSION.SDK_INT < 33 || isTv) toast(tr("已复制", "Copied"))
     }
 
     internal fun openExternalUrl(url: String) {
