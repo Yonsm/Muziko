@@ -179,7 +179,7 @@
       if (await maybeAutoImportFromServer()) return;
       applyHealth(health);
       setOffline(false);
-      void loadUpdatePrefs(); scheduleAutoUpdateCheck();
+      scheduleAutoUpdateCheck();
       applyTabVisibility();
       if (state.activeTab !== 'mine') void loadFavoritesAndHistory().then(renderAllHighlights);
       const restored = currentTrack();
@@ -574,6 +574,7 @@
 
   const API_ENDPOINTS = [
     { name: tr('服务健康状态', 'Service Health'), path: '/rpc/health' },
+    { name: tr('检查版本更新', 'Check Update'), path: '/api/update' },
     { name: tr('官方榜单列表', 'Online Charts'), path: '/rpc/boards', feature: 'online' },
     { name: tr('会员授权状态', 'VIP Accounts'), path: '/rpc/vip', feature: 'online' },
     { name: tr('精选播客频道', 'Podcast Feeds'), path: '/rpc/podcasts', feature: 'podcast' },
@@ -650,14 +651,12 @@
       chkBtn.classList.toggle('btn-secondary', !badge);
     }
   }
-  function applyUpdatePrefs(patch, persist) {
+  function applyUpdatePrefs(patch) {
     if (!patch || typeof patch !== 'object') return;
-    if (typeof patch.autoCheckUpdate === 'boolean') { state.autoCheckUpdate = patch.autoCheckUpdate; try { saveLocalValue('autoCheckUpdate', state.autoCheckUpdate ? '1' : '0'); } catch (_) {} }
+    if (typeof patch.autoCheckUpdate === 'boolean') { state.autoCheckUpdate = patch.autoCheckUpdate; try { saveLocalValue('autoCheckUpdate', state.autoCheckUpdate ? 'true' : 'false'); } catch (_) {} }
     if (typeof patch.ignoredUpdateVersion === 'string') { state.ignoredUpdateVersion = patch.ignoredUpdateVersion.trim(); try { saveLocalValue('ignoredUpdateVersion', state.ignoredUpdateVersion || undefined); } catch (_) {} }
     syncUpdateIndicators();
-    if (persist && !state.readOnly) rpc('store_set', patch, undefined, 5000).catch(() => {});
   }
-  const loadUpdatePrefs = () => rpc('store_get', undefined, undefined, 5000).then((d) => applyUpdatePrefs(d, false)).catch(() => {});
   function openUpdateModal() {
     const info = updateState.info || {};
     if (!updateState.info && !pendingSwWorker) return;

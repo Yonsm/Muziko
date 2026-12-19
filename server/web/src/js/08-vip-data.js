@@ -493,7 +493,7 @@
       const key = localStorage.key(i);
       if (isInternalKey(key)) continue;
       const raw = localStorage.getItem(key);
-      if (key === 'proxy') { out[key] = raw; continue; }
+      if (key === 'proxy' || key === 'ignoredUpdateVersion') { out[key] = raw; continue; }
       try { out[key] = JSON.parse(raw); } catch (_) { out[key] = raw; }
     }
     return out;
