@@ -134,14 +134,15 @@ private final class MainWindowFrameController {
 
     private func restore(_ win: NSWindow) {
         isRestored = false
-        win.setFrame(Self.resolvedFrame(for: win), display: true)
         DispatchQueue.main.async { [weak self, weak win] in
-            guard let self, let win, self.window === win else { return }
+            guard let self, let win, self.window === win, !self.didClose else { return }
             self.configure(win)
-            let target = Self.resolvedFrame(for: win)
-            if abs(win.frame.origin.x - target.origin.x) > 1 || abs(win.frame.origin.y - target.origin.y) > 1 ||
-               abs(win.frame.width - target.width) > 1 || abs(win.frame.height - target.height) > 1 {
-                win.setFrame(target, display: true)
+            if !win.styleMask.contains(.fullScreen) {
+                let target = Self.resolvedFrame(for: win)
+                if abs(win.frame.origin.x - target.origin.x) > 1 || abs(win.frame.origin.y - target.origin.y) > 1 ||
+                   abs(win.frame.width - target.width) > 1 || abs(win.frame.height - target.height) > 1 {
+                    win.setFrame(target, display: true)
+                }
             }
             self.isRestored = true
         }
