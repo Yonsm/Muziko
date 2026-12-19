@@ -1930,20 +1930,21 @@ void MainWindow::open_popup_menu(POINT screen_pt, bool align_right, std::vector<
   if (items.empty() || !hwnd_) { close_popup_menu(); return; }
   POINT client_pt = screen_pt; ScreenToClient(hwnd_, &client_pt);
   float scale = 96.0f / d2d_.dpi(), ax = static_cast<float>(client_pt.x) * scale, ay = static_cast<float>(client_pt.y) * scale;
-  float win_w = d2d_.dip_width(), win_h = d2d_.dip_height(), max_lbl_w = 120.0f;
+  float win_w = d2d_.dip_width(), win_h = d2d_.dip_height(), max_lbl_w = 0.0f;
   IDWriteFactory1* dw = d2d_.dwrite();
   if (dw && ensure_paint_resources() && menu_fmt_) {
     bool any_leading = std::any_of(items.begin(), items.end(), [](const auto& it) {
       return it.checked || it.icon != IconKind::Count;
     });
-    float pad_w = any_leading ? 56.0f : 36.0f;
+    float pad_l = any_leading ? 38.0f : 18.0f;
     for (const auto& it : items) {
       if (it.is_separator) continue;
-      float extra = it.badge.empty() ? 0.0f : (static_cast<float>(it.badge.size()) * 8.0f + 22.0f);
-      max_lbl_w = std::max(max_lbl_w, measure_text_w(dw, menu_fmt_.Get(), it.label, 320.0f, 32.0f, 0.0f) + pad_w + extra);
+      float pad_r = it.badge.empty() ? pad_l : (std::clamp(static_cast<float>(it.badge.size()) * 8.0f + 12.0f, 26.0f, 64.0f) + 20.0f);
+      max_lbl_w = std::max(max_lbl_w, measure_text_w(dw, menu_fmt_.Get(), it.label, 320.0f, 32.0f, 0.0f) + pad_l + pad_r);
     }
   }
-  float menu_w = std::clamp(max_lbl_w, 164.0f, std::min(300.0f, std::max(164.0f, win_w - 16.0f)));
+  float max_w = std::min(280.0f, std::max(80.0f, win_w - 20.0f));
+  float menu_w = std::min(max_lbl_w > 0.0f ? max_lbl_w : 120.0f, max_w);
   float total_h = kMenuPadY * 2.0f;
   for (const auto& it : items) total_h += it.is_separator ? kMenuSepH : kMenuItemH;
   float menu_h = std::min(total_h, std::max(120.0f, win_h - 24.0f));
@@ -2010,7 +2011,7 @@ void MainWindow::paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* 
         D2D1_RECT_F row_rc{pr.left + 6.0f, y + 1.0f, pr.right - 6.0f, y + kMenuItemH - 1.0f};
         bool hovered = (i == popup_menu_.hover_idx && !it.disabled);
         if (hovered) fill_rr(dc, brush, row_rc, 7.0f, theme_.surface_hover);
-        float text_l = row_rc.left + (any_leading ? 32.0f : 12.0f), text_r = row_rc.right - 10.0f;
+        float text_l = row_rc.left + (any_leading ? 32.0f : 12.0f), text_r = row_rc.right - (any_leading ? 32.0f : 12.0f);
         D2D1_COLOR_F fg = it.is_danger ? theme_.danger : (it.checked ? theme_.accent : theme_.text_primary);
         if (it.disabled) fg.a *= 0.38f;
         D2D1_RECT_F lead_rc{row_rc.left + 8.0f, row_rc.top, row_rc.left + 26.0f, row_rc.bottom};
