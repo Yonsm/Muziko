@@ -381,7 +381,13 @@
 
   let kbdNav = false;
   const setKbdNav = (on) => { document.documentElement.classList.toggle('kbd-nav', kbdNav = on); };
-  window.addEventListener('keydown', (e) => { if (e.key === 'Tab' || e.key.startsWith('Arrow')) setKbdNav(true); }, true);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') setKbdNav(true);
+    else if (e.key.startsWith('Arrow')) {
+      const ae = document.activeElement;
+      if (!/^(INPUT|TEXTAREA|SELECT)$/.test(ae?.tagName || '') && !ae?.isContentEditable) setKbdNav(true);
+    }
+  }, true);
   window.addEventListener('pointerdown', () => setKbdNav(false), true);
   const overlayFocus = new WeakMap();
   function topOverlay() {
