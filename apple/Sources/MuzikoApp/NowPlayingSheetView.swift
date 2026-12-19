@@ -38,6 +38,8 @@ public struct NowPlayingSheetView: View {
     private let externalLocateToken: Int
     private let externalTopToken: Int
     private let externalToggleToken: Int
+    private let externalLyricLocateToken: Int
+    private let externalCoverTopToken: Int
     private let externalPodcastUnplayedOnly: Binding<Bool>?
     @State private var queueLocateToken: Int = 0
     @State private var queueTopToken: Int = 0
@@ -56,6 +58,8 @@ public struct NowPlayingSheetView: View {
         externalLocateToken: Int = 0,
         externalTopToken: Int = 0,
         externalToggleToken: Int = 0,
+        externalLyricLocateToken: Int = 0,
+        externalCoverTopToken: Int = 0,
         externalPodcastUnplayedOnly: Binding<Bool>? = nil,
         onPanelChange: ((Int) -> Void)? = nil
     ) {
@@ -69,6 +73,8 @@ public struct NowPlayingSheetView: View {
         self.externalLocateToken = externalLocateToken
         self.externalTopToken = externalTopToken
         self.externalToggleToken = externalToggleToken
+        self.externalLyricLocateToken = externalLyricLocateToken
+        self.externalCoverTopToken = externalCoverTopToken
         self.externalPodcastUnplayedOnly = externalPodcastUnplayedOnly
         _selectedPanel = State(initialValue: initialPanel)
         self.onPanelChange = onPanelChange
@@ -231,8 +237,7 @@ public struct NowPlayingSheetView: View {
                 (tr("封面", "Cover"), !locked && selectedPanel == 0, { withAnimation(anim) { onSelect(0) } }),
                 (tr("歌词", "Lyrics"), !locked && selectedPanel == 2, { withAnimation(anim) { onSelect(2) } }),
                 (qLabel, !locked && selectedPanel == 1, { withAnimation(anim) { onSelect(1) } })
-            ], pal: pal)
-            .disabled(locked)
+            ], pal: pal, locked: locked)
         }
     }
 
@@ -292,7 +297,7 @@ public struct NowPlayingSheetView: View {
                 scrollableInfoColumn(coverSize: coverSide, usableH: usableH, compactHeight: tightH, onCoverTap: coverTap)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if cols == 3 {
-                    NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset)
+                    NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset, locateToken: externalLyricLocateToken)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     queueBody(cols: cols, inColumn: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -302,7 +307,7 @@ public struct NowPlayingSheetView: View {
                             queueBody(cols: cols, inColumn: true)
                                 .transition(.opacity)
                         } else {
-                            NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset)
+                            NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset, locateToken: externalLyricLocateToken)
                                 .transition(.opacity)
                         }
                     }
@@ -317,7 +322,7 @@ public struct NowPlayingSheetView: View {
                     queueBody(cols: cols, inColumn: false)
                         .transition(.opacity)
                 } else if selectedPanel == 2 {
-                    NowPlayingLyricsPanel(pal: pal, centered: true, bottomInset: bottomInset) {
+                    NowPlayingLyricsPanel(pal: pal, centered: true, bottomInset: bottomInset, locateToken: externalLyricLocateToken) {
                         setPanel(0)
                     }
                     .padding(.horizontal, hPad)
@@ -337,16 +342,24 @@ public struct NowPlayingSheetView: View {
 
     private func scrollableInfoColumn(coverSize: CGFloat, usableH: CGFloat, compactHeight: Bool, maxWidth: CGFloat? = nil, hPadding: CGFloat = 0, onCoverTap: (() -> Void)? = nil) -> some View {
         let topPad: CGFloat = compactHeight ? 6 : 12
-        return ScrollView(.vertical, showsIndicators: false) {
-            npInfoColumn(coverSize: coverSize, compactHeight: compactHeight, onCoverTap: onCoverTap)
-                .frame(maxWidth: maxWidth ?? .infinity)
-                .frame(maxWidth: .infinity, minHeight: max(0, usableH - topPad))
-                .padding(.top, topPad)
-                .padding(.horizontal, hPadding)
-                .padding(.bottom, bottomInset)
+        return ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                npInfoColumn(coverSize: coverSize, compactHeight: compactHeight, onCoverTap: onCoverTap)
+                    .frame(maxWidth: maxWidth ?? .infinity)
+                    .frame(maxWidth: .infinity, minHeight: max(0, usableH - topPad))
+                    .padding(.top, topPad)
+                    .padding(.horizontal, hPadding)
+                    .padding(.bottom, bottomInset)
+                    .id("__info_top__")
+            }
+            .muzikoScrollBounceBasedOnSize()
+            .muzikoScrollEdgeSoft([.top, .bottom])
+            .onValueChange(of: externalCoverTopToken) { _ in
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    proxy.scrollTo("__info_top__", anchor: .top)
+                }
+            }
         }
-        .muzikoScrollBounceBasedOnSize()
-        .muzikoScrollEdgeSoft([.top, .bottom])
     }
 
     private func npInfoColumn(coverSize: CGFloat, compactHeight: Bool = false, onCoverTap: (() -> Void)? = nil) -> some View {
@@ -661,7 +674,7 @@ public struct NowPlayingSheetView: View {
                             }
                         }
                     }
-                    .muzikoSurfaceCard(pal: pal, minHeight: player.queue.isEmpty ? 160 : nil, alignment: player.queue.isEmpty ? .center : .topLeading)
+                    .muzikoSurfaceCard(pal: pal, minHeight: max(0, geo.size.height - 12 - bottomInset), alignment: player.queue.isEmpty ? .center : .topLeading)
                     .padding(.top, 12)
                     .padding(.leading, inColumn ? 0 : hPad)
                     .padding(.trailing, hPad)
@@ -669,6 +682,7 @@ public struct NowPlayingSheetView: View {
                     .id("__top__")
                 }
                 .scrollIndicators(.automatic)
+                .muzikoScrollBounceBasedOnSize()
                 .muzikoScrollEdgeSoft([.top, .bottom])
                 .padding(.trailing, inColumn ? -hPad : 0)
                 .coordinateSpace(name: "queueViewport")
@@ -918,6 +932,7 @@ private struct NowPlayingLyricsPanel: View {
     let pal: WebPalette
     let centered: Bool
     var bottomInset: CGFloat = 0
+    var locateToken: Int = 0
     var onBackgroundTap: (() -> Void)? = nil
     @State private var lrcPauseAutoUntil: Date = .distantPast
     @State private var hoveredLyricID: Int? = nil
@@ -985,6 +1000,14 @@ private struct NowPlayingLyricsPanel: View {
                         }
                         .onValueChange(of: activeIdx) { newIdx in
                             if let i = newIdx, i < player.lyrics.count, Date() >= lrcPauseAutoUntil {
+                                withAnimation(.easeInOut(duration: 0.28)) {
+                                    proxy.scrollTo(player.lyrics[i].id, anchor: .center)
+                                }
+                            }
+                        }
+                        .onValueChange(of: locateToken) { _ in
+                            lrcPauseAutoUntil = .distantPast
+                            if let i = activeIdx, i < player.lyrics.count {
                                 withAnimation(.easeInOut(duration: 0.28)) {
                                     proxy.scrollTo(player.lyrics[i].id, anchor: .center)
                                 }
