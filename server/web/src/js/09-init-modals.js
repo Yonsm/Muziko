@@ -787,8 +787,32 @@
   }
   $('btnCoreBack').onclick = () => { if ($('aboutApiView').style.display !== 'none') setCoreApiView(false); else closeOverlay($('coreModal')); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('coreModal').classList.contains('open') && $('aboutApiView').style.display !== 'none') { setCoreApiView(false); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  const openCoreModal = async () => { setCoreApiView(false); const p = renderCoreModal(), seq = aboutSeq; if (p) await Promise.race([p, new Promise((r) => setTimeout(r, 400))]); if (seq === aboutSeq) openOverlay($('coreModal'), $('btnCoreBack')); };
-  let srcCache = null, srcEditMode = false, srcBusy = false, srcSaving = false, srcSeq = 0;
+  let aboutOpening = false;
+  const openCoreModal = async () => {
+    if (aboutOpening) return;
+    aboutOpening = true;
+    setCoreApiView(false);
+    const p = renderCoreModal(), seq = aboutSeq;
+    let timer = null;
+    try {
+      if (p) {
+        const res = await Promise.race([
+          p.then(() => true, () => false),
+          new Promise((r) => { timer = setTimeout(() => r(null), 2000); }),
+        ]);
+        if (res === null && seq === aboutSeq) {
+          ++aboutSeq;
+          const info = $('aboutInfoCard');
+          if (info && info.parentElement) info.parentElement.style.display = 'none';
+        }
+      }
+      openOverlay($('coreModal'), $('btnCoreBack'));
+    } finally {
+      clearTimeout(timer);
+      aboutOpening = false;
+    }
+  };
+  let srcCache = null, srcEditMode = false, srcBusy = false, srcSaving = false, srcSeq = 0, srcOpening = false;
   const setSrcBusy = (on) => {
     srcBusy = on;
     const dis = on || srcSaving || !srcCache;
@@ -867,15 +891,25 @@
       return true;
     }).catch((e) => { if (seq !== srcSeq) return false; if (srcCache && !srcEditMode) renderSrcModal(); showToast(e.message, true); return false; }).finally(() => { if (seq === srcSeq) setSrcBusy(false); });
   };
-  const openSrcModal = (edit) => {
-    srcCache = null; srcEditMode = !!edit; srcSaving = false;
-    if ($('srcRows')) $('srcRows').replaceChildren();
-    if ($('srcText')) $('srcText').value = '';
-    renderSrcModal(); openOverlay($('srcModal'));
-    const p = runSrcRpc({}), seq = srcSeq;
-    void p.then((ok) => { if (!ok && seq === srcSeq && !srcCache && $('srcModal').classList.contains('open')) closeOverlay($('srcModal')); });
+  const openSrcModal = async (edit) => {
+    if (srcOpening) return;
+    srcOpening = true;
+    const btn = $('btnManageSources');
+    const spinTimer = setTimeout(() => { if (btn) { btn.disabled = true; btn.classList.add('is-checking'); } }, 150);
+    try {
+      const d = await rpc('sources', {});
+      srcCache = d; srcEditMode = !!edit; srcSaving = false;
+      if ($('srcText')) $('srcText').value = d.json || '{}';
+      renderSrcModal(); setSrcBusy(false); openOverlay($('srcModal'));
+    } catch (e) {
+      showToast(e.message || tr('加载失败', 'Load failed'), true);
+    } finally {
+      clearTimeout(spinTimer);
+      if (btn) { btn.classList.remove('is-checking'); btn.disabled = !!state.readOnly; }
+      srcOpening = false;
+    }
   };
-  $('btnManageSources').onclick = () => openSrcModal(false);
+  $('btnManageSources').onclick = () => void openSrcModal(false);
   const syncSrcDraft = (afterOk) => {
     if (srcBusy || !srcCache) return;
     if (srcEditMode) {
