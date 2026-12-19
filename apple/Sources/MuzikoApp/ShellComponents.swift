@@ -1162,7 +1162,9 @@ private final class ShellDropdownPresenter {
         let container = PassthroughContainerView(frame: win.bounds)
         container.backgroundColor = .clear
         container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.onSizeChange = { [weak self] in self?.dismiss() }
+        container.onSizeChange = { [weak self] in
+            DispatchQueue.main.async { self?.dismiss() }
+        }
         let vc = UIHostingController(rootView: AnyView(overlay))
         if #available(iOS 16.4, *) { vc.safeAreaRegions = [] }
         vc.view.backgroundColor = .clear
@@ -1264,22 +1266,22 @@ private struct ShellDropdownOverlayView: View {
                                 } label: {
                                     HStack(spacing: 8) {
                                         if showFlags {
-                                            Group {
+                                            ZStack {
                                                 if let code = it.flagCode, let flag = regionFlagEmoji(code) {
                                                     Text(flag).font(.system(size: 14))
                                                 } else if it.flagCode != nil {
                                                     Image(systemName: "globe").font(.system(size: 13.5)).foregroundStyle(it.active ? pal.accent : pal.text3)
                                                 }
                                             }
-                                            .frame(width: 18, alignment: .center)
+                                            .frame(width: 18, height: 18)
                                         } else if showSymbols {
-                                            Group {
+                                            ZStack {
                                                 if let sym = it.symbol {
                                                     MuzikoSymbolView(sym, size: 13.5, weight: .medium)
                                                         .foregroundStyle(it.isDestructive ? Color.red : (it.active ? pal.accent : pal.text2))
                                                 }
                                             }
-                                            .frame(width: 18, alignment: .center)
+                                            .frame(width: 18, height: 18)
                                         }
                                         Text(it.title)
                                             .font(.system(size: 14, weight: it.active ? .semibold : .medium))

@@ -27,20 +27,38 @@ func fetchSourcesOrToast(state: AppState) async -> MuzikoClient.SourcesResult? {
     }
 }
 
+private final class AboutRowsOnceGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var resumed = false
+    private var continuation: CheckedContinuation<[[String]], Never>?
+
+    init(_ continuation: CheckedContinuation<[[String]], Never>) {
+        self.continuation = continuation
+    }
+
+    func resume(_ rows: [[String]]) {
+        let cont: CheckedContinuation<[[String]], Never>? = lock.withLock {
+            guard !resumed else { return nil }
+            resumed = true
+            let c = continuation
+            continuation = nil
+            return c
+        }
+        cont?.resume(returning: rows)
+    }
+}
+
 func fetchAboutRows(timeoutMs: UInt64 = 2000) async -> [[String]] {
-    await withTaskGroup(of: [[String]]?.self) { group in
-        group.addTask {
-            await Task.detached {
-                (try? EmbeddedCoreManager.shared.invoke("about"))?["rows"] as? [[String]] ?? []
-            }.value
+    await withCheckedContinuation { continuation in
+        let gate = AboutRowsOnceGate(continuation)
+        let delayMs = Int(min(timeoutMs, UInt64(Int.max)))
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(delayMs)) {
+            gate.resume([])
         }
-        group.addTask {
-            try? await Task.sleep(nanoseconds: timeoutMs * 1_000_000)
-            return nil
+        Task {
+            let rows = (try? await EmbeddedCoreManager.shared.invokeAsync("about"))?["rows"] as? [[String]] ?? []
+            gate.resume(rows)
         }
-        let first = await group.next() ?? nil
-        group.cancelAll()
-        return first ?? []
     }
 }
 
@@ -62,6 +80,7 @@ public struct SettingsView: View {
     @State private var updateSheetResult: UpdateCheckResult? = nil
     #endif
     @State private var aboutRows: [[String]]
+    @State private var aboutTask: Task<Void, Never>?
     #if os(macOS)
     @State private var hoveredRemoteAddr: Bool = false
     #endif
@@ -137,8 +156,17 @@ public struct SettingsView: View {
         .onAppear {
             state.activeTheme.applySystemAppearance()
         }
+        .onDisappear {
+            aboutTask?.cancel()
+            aboutTask = nil
+        }
         .onValueChange(of: "\(state.features.remoteURL)|\(state.isConnected)") { _ in
-            Task { @MainActor in aboutRows = await fetchAboutRows() }
+            aboutTask?.cancel()
+            aboutTask = Task { @MainActor in
+                let rows = await fetchAboutRows()
+                guard !Task.isCancelled else { return }
+                aboutRows = rows
+            }
         }
         #if os(iOS)
         .fullScreenCover(isPresented: $showSwitchCoreSheet) {
