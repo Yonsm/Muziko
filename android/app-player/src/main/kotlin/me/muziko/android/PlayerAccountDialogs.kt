@@ -437,12 +437,12 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
                 }
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
                 }
                 val toggleBox = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     isFocusable = true; tag = "${r.id}:sw"
-                    setPadding(dp(2), dp(2), dp(8), dp(2))
+                    setPadding(dp(2), dp(6), dp(8), dp(6))
                     background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
                     setOnClickListener {
                         if (busy || saving) return@setOnClickListener
