@@ -645,7 +645,7 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 		if isHTTPURL(u) {
 			if hasCookie && isVIPTrack && usedCookie {
 				if isTrial {
-					p.RecordTokenResult(false, "仅返回试听片段，登录态或会员可能已失效")
+					p.RecordTokenResult(false, "仅试听")
 				} else {
 					p.RecordTokenResult(true, "")
 				}
@@ -936,7 +936,7 @@ func (p *OnlineProvider) Profile(ctx context.Context) (VIPInfo, error) {
 		p.SetUserProfile(info.UserID, info.Nickname)
 		p.RecordTokenResult(true, "")
 	} else if err == ErrVIPRequired && p.HasCookie() {
-		p.RecordTokenResult(false, "登录态已失效，请重新登录")
+		p.RecordTokenResult(false, "")
 	}
 	return info, err
 }
