@@ -253,9 +253,7 @@
       const badge = opts.showBadge ? (srcNames[t.source] || (t.source ? t.source.toUpperCase() : '')) : '';
       frag.appendChild(buildTrackRow(t, startIdx + j, list, badge, opts.rowOpts));
     });
-    const banner = box.querySelector('.partial-banner');
-    if (banner) box.insertBefore(frag, banner);
-    else box.appendChild(frag);
+    box.appendChild(frag);
     return added.length;
   }
   async function loadMoreBoard() {

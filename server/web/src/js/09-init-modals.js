@@ -346,6 +346,7 @@
     if ($('sheetBackdrop').classList.contains('open') && (cols === 3 || (cols === 2 ? state.sheetMode !== 'queue' : state.sheetMode === 'lyric'))) {
       lrcUserScrollUntil = 0;
       if (state.activeLrcIdx >= 0) scrollLyricTo(state.activeLrcIdx, true);
+      else if ($('lrcWrap') && $('lrcWrap').scrollTop > 4) $('lrcWrap').scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     openSheet('lyric');
@@ -701,9 +702,14 @@
     setTimeout(() => { const last = Number(localStorage.getItem(KEY_UPDATE_CHECK_AT) || '0'); if (state.autoCheckUpdate && !(Number.isFinite(last) && last > 0 && Date.now() - last < UPDATE_COOLDOWN_MS)) void checkForUpdates({ silent: true }); }, 9000);
   }
   syncUpdateIndicators();
-  if ($('btnAutoUpdateToggle')) $('btnAutoUpdateToggle').onclick = () => { applyUpdatePrefs({ autoCheckUpdate: !state.autoCheckUpdate }, true); showToast(state.autoCheckUpdate ? tr('已开启启动时自动检查更新', 'Auto-check updates on launch enabled') : tr('已关闭启动时自动检查更新', 'Auto-check updates on launch disabled')); };
-  if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => { if (hasUpdateBadge()) openUpdateModal(); else void checkForUpdates({ force: true }); };
-  if ($('btnUpdateIgnore')) $('btnUpdateIgnore').onclick = () => { const ver = (updateState.info?.latestVersion || '').trim(); if (ver) { applyUpdatePrefs({ ignoredUpdateVersion: ver }, true); closeOverlay($('updateModal')); showToast(tr('已忽略版本 ', 'Ignored ') + ver); } };
+  if ($('btnAutoUpdateToggle')) $('btnAutoUpdateToggle').onclick = () => { applyUpdatePrefs({ autoCheckUpdate: !state.autoCheckUpdate }); showToast(state.autoCheckUpdate ? tr('已开启启动时自动检查更新', 'Auto-check updates on launch enabled') : tr('已关闭启动时自动检查更新', 'Auto-check updates on launch disabled')); };
+  if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => {
+    if (hasUpdateBadge()) {
+      openUpdateModal();
+      if (pendingSwWorker && !updateState.info) void checkForUpdates({ force: true, silent: true }).then(() => { if ($('updateModal')?.classList.contains('open')) openUpdateModal(); });
+    } else void checkForUpdates({ force: true });
+  };
+  if ($('btnUpdateIgnore')) $('btnUpdateIgnore').onclick = () => { const ver = (updateState.info?.latestVersion || '').trim(); if (ver) { applyUpdatePrefs({ ignoredUpdateVersion: ver }); closeOverlay($('updateModal')); showToast(tr('已忽略版本 ', 'Ignored ') + ver); } };
   if ($('btnUpdateSwReload')) $('btnUpdateSwReload').onclick = () => applyPendingSwUpdate(true);
   function renderCoreModal() {
     renderProxyToggle();

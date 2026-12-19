@@ -86,7 +86,6 @@
     color: var(--text);
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   }
-  .sheet-seg-btn:disabled { cursor: default; pointer-events: none; }
   .sheet-seg.is-locked,
   body.sheet-embedded header .header-inner .sheet-seg.is-locked { opacity: 0.72; }
   .sheet-body { position: relative; width: 100%; flex: 1; overflow: hidden; padding: 0 16px; display: flex; flex-direction: column; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px); mask-image: linear-gradient(to bottom, transparent, #000 12px); }
