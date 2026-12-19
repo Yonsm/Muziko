@@ -1223,8 +1223,13 @@ private struct ShellDropdownOverlayView: View {
         let estH = CGFloat(rows.count) * (rowHeight + 2) + CGFloat(items.count - rows.count) * 9 + 12
         let showFlags = rows.contains { $0.flagCode.flatMap { regionFlagEmoji($0) } != nil }
         let showSymbols = !showFlags && rows.contains { $0.symbol != nil }
-        let longest = rows.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.1 : 14.2) } }.max() ?? 100
-        let menuW = min(max(longest + (showFlags || showSymbols ? 60 : 34), 152), min(280, boundsW - 20))
+        #if os(macOS)
+        let font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+        #else
+        let font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+        #endif
+        let longest = rows.map { ceil(($0.title as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
+        let menuW = min(longest + ((showFlags || showSymbols) ? 88 : 36), min(280, max(80, boundsW - 20)))
         let below = safeBottom - (anchorRect.maxY + yGap)
         let above = (anchorRect.minY - yGap) - safeTop
         let openAbove = below < min(estH, 180) && above > below
@@ -1258,11 +1263,11 @@ private struct ShellDropdownOverlayView: View {
                                     it.action()
                                 } label: {
                                     HStack(spacing: 8) {
-                                        if showFlags, let code = it.flagCode {
+                                        if showFlags {
                                             Group {
-                                                if let flag = regionFlagEmoji(code) {
+                                                if let code = it.flagCode, let flag = regionFlagEmoji(code) {
                                                     Text(flag).font(.system(size: 14))
-                                                } else {
+                                                } else if it.flagCode != nil {
                                                     Image(systemName: "globe").font(.system(size: 13.5)).foregroundStyle(it.active ? pal.accent : pal.text3)
                                                 }
                                             }
@@ -1282,7 +1287,8 @@ private struct ShellDropdownOverlayView: View {
                                             .lineLimit(1)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 12)
+                                    .padding(.leading, 12)
+                                    .padding(.trailing, (showFlags || showSymbols) ? 38 : 12)
                                     .frame(height: rowHeight)
                                     .background(
                                         RoundedRectangle(cornerRadius: 10, style: .continuous)
