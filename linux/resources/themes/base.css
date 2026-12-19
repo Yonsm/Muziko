@@ -152,11 +152,20 @@ window.mz-modal-window .mz-card {
   box-shadow: 0 1px 4px @mz_shadow;
 }
 
+.mz-modal-seg.mz-seg-locked {
+  opacity: 0.72;
+}
+
 .mz-modal-seg.mz-seg-locked .mz-chip.active {
   background-color: transparent;
   box-shadow: none;
-  color: @mz_accent;
-  font-weight: 600;
+  color: @mz_text_2;
+  font-weight: 500;
+}
+
+.mz-modal-seg.mz-seg-locked .mz-chip:hover,
+.mz-modal-seg.mz-seg-locked .mz-chip.active:hover {
+  color: @mz_text;
 }
 
 .mz-vip-row {
