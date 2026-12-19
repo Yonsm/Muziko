@@ -724,6 +724,9 @@ internal fun PlayerActivity.buildMainLayout(): View {
         Triple("radio", tr("电台", "Radio"), MuzikoIcons.Kind.RADIO),
         Triple("mine", tr("我的", "Mine"), MuzikoIcons.Kind.MINE)
     )
+    val maxLabelPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f, resources.displayMetrics).toInt().coerceAtLeast(1)
+    val minLabelPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 9f, resources.displayMetrics).toInt().coerceAtLeast(1)
+    val labelH = (maxLabelPx * 1.4f).toInt().coerceAtLeast(dp(16))
     tabs.forEachIndexed { idx, (key, label, iconKind) ->
         val iconIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
         val labelTv = TextView(this).apply {
@@ -732,6 +735,9 @@ internal fun PlayerActivity.buildMainLayout(): View {
             typeface = MUZIKO_MEDIUM_TYPEFACE
             gravity = Gravity.CENTER
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            if (android.os.Build.VERSION.SDK_INT >= 26 && minLabelPx < maxLabelPx) {
+                setAutoSizeTextTypeUniformWithConfiguration(minLabelPx, maxLabelPx, 1, android.util.TypedValue.COMPLEX_UNIT_PX)
+            }
         }
         val itemBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -740,7 +746,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
             contentDescription = label
             setPadding(dp(2), dp(4), dp(2), dp(4))
             addView(iconIv, LinearLayout.LayoutParams(dp(20), dp(20)))
-            addView(labelTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+            addView(labelTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, labelH).apply { topMargin = dp(3) })
             setOnClickListener { switchTab(key) }
         }
         tabButtons[key] = PlayerActivity.TabButtonViews(itemBox, iconIv, labelTv, iconKind)
@@ -930,6 +936,8 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     miniInfoBox.addView(col, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     val infoSlot = FrameLayout(this).apply {
         setOnClickListener { openCurrentNowPlaying() }
+        isFocusable = false
+        isFocusableInTouchMode = false
         addView(miniInfoBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
     }
     bar.addView(infoSlot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1129,7 +1137,7 @@ internal fun PlayerActivity.syncDockLayout() {
     val lrcVis = if (screenW <= 430) View.GONE else View.VISIBLE
     if (miniLyricBtn.visibility != lrcVis) miniLyricBtn.visibility = lrcVis
     val compactWide = screenW < 1120
-    val tabDp = if (compactWide) (if (MuzikoL10n.isZh) 56 else 64) else 68
+    val tabDp = if (compactWide) 58 else 66
     val visTabs = (0 until bottomNav.childCount).count { bottomNav.getChildAt(it).visibility == View.VISIBLE }.coerceAtLeast(1)
     val playerW = if (unified) (screenW - 32 - visTabs * tabDp - (visTabs - 1) * 4 - (if (compactWide) 45 else 65)) else (screenW - (if (screenW <= 430) 46 else 54))
     var leftDp = playerW - 410
@@ -1142,7 +1150,7 @@ internal fun PlayerActivity.syncDockLayout() {
         if (v.visibility != vis) v.visibility = vis
         leftDp = if (ok) leftDp - cost else -1
     }
-    val dockStyleKey = "${screenW}|${compactH}|${unified}|${hasMini}|${visTabs}|${MuzikoL10n.isZh}|${th.id}"
+    val dockStyleKey = "${screenW}|${compactH}|${unified}|${hasMini}|${visTabs}|${th.id}"
     if (dockMainRow.tag == dockStyleKey) return
     dockMainRow.tag = dockStyleKey
     val plp = miniPlayBtn.layoutParams
