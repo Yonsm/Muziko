@@ -86,8 +86,7 @@
     color: var(--text);
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   }
-  .sheet-seg.is-locked .sheet-seg-btn { cursor: default; pointer-events: none; }
-  .sheet-seg.is-locked .sheet-seg-btn:hover { color: var(--text-2); }
+  .sheet-seg-btn:disabled { cursor: default; pointer-events: none; }
   .sheet-body { position: relative; width: 100%; flex: 1; overflow: hidden; padding: 0 16px; display: flex; flex-direction: column; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px); mask-image: linear-gradient(to bottom, transparent, #000 12px); }
   .sheet-body, .np-right, #lrcWrap, .queue-box, .acc-list, .about-scroll, .pl-pick-list, .dl-err-list, .update-notes, #accCookieInput, #srcText, #tfTextInput { overscroll-behavior: contain; }
   :is(.acc-list, .pl-pick-list, .dl-err-list, .menu-pop, .update-notes) { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
@@ -488,7 +487,7 @@
     resize: vertical; max-height: 45vh; transition: border-color 0.15s, box-shadow 0.15s;
   }
   #srcText { white-space: pre; overflow-x: auto; }
-  .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  html.kbd-nav .modal-input:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .modal-btns { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-shrink: 0; }
   .modal-btns .modal-btn-lead { margin-right: auto; }
   .modal-btns:empty { display: none; }

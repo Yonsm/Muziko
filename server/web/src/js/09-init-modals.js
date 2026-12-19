@@ -179,7 +179,7 @@
       if (await maybeAutoImportFromServer()) return;
       applyHealth(health);
       setOffline(false);
-      void loadUpdatePrefs(); scheduleAutoUpdateCheck();
+      scheduleAutoUpdateCheck();
       applyTabVisibility();
       if (state.activeTab !== 'mine') void loadFavoritesAndHistory().then(renderAllHighlights);
       const restored = currentTrack();
@@ -205,7 +205,6 @@
     const activeRow = $('queueBody') && $('queueBody').querySelector('.row.playing');
     if (activeRow) activeRow.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'instant' });
   }
-  const sheetSegEl = $('sheetSeg');
   state.sheetMode = 'cover';
   let lastDockLayoutKey = '';
   function syncDockTools() {
@@ -272,20 +271,13 @@
     const eff = (cols === 2 && state.sheetMode !== 'queue') ? 'lyric' : state.sheetMode;
     if ($('sheetLayout')) $('sheetLayout').dataset.mode = eff;
     const locked = cols === 3;
-    if (sheetSegEl) sheetSegEl.classList.toggle('is-locked', locked);
     if ($('sheetTabCover')) {
       $('sheetTabCover').style.display = cols === 2 ? 'none' : '';
       $('sheetTabCover').classList.toggle('active', !locked && eff === 'cover');
       $('sheetTabCover').disabled = locked;
     }
-    if ($('sheetTabLyric')) {
-      $('sheetTabLyric').classList.toggle('active', !locked && eff === 'lyric');
-      $('sheetTabLyric').disabled = locked;
-    }
-    if ($('sheetTabQueue')) {
-      $('sheetTabQueue').classList.toggle('active', !locked && eff === 'queue');
-      $('sheetTabQueue').disabled = locked;
-    }
+    if ($('sheetTabLyric')) $('sheetTabLyric').classList.toggle('active', !locked && eff === 'lyric');
+    if ($('sheetTabQueue')) $('sheetTabQueue').classList.toggle('active', !locked && eff === 'queue');
     syncSheetDockActive();
   }
   function openSheet(mode) {
@@ -341,17 +333,26 @@
   if ($('embFav')) $('embFav').onclick = toggleCurrentFav;
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
   if ($('sheetTabCover')) $('sheetTabCover').onclick = () => openSheet('cover');
-  if ($('sheetTabLyric')) $('sheetTabLyric').onclick = () => openSheet('lyric');
+  if ($('sheetTabLyric')) $('sheetTabLyric').onclick = () => {
+    const cols = sheetCols();
+    if ($('sheetBackdrop').classList.contains('open') && (cols === 3 || (cols === 2 ? state.sheetMode !== 'queue' : state.sheetMode === 'lyric'))) {
+      lrcUserScrollUntil = 0;
+      if (state.activeLrcIdx >= 0) scrollLyricTo(state.activeLrcIdx, true);
+      return;
+    }
+    openSheet('lyric');
+  };
   $('sheetTabQueue').onclick = () => {
-    if ($('sheetBackdrop').classList.contains('open') && state.sheetMode === 'queue') {
+    if ($('sheetBackdrop').classList.contains('open') && (sheetCols() === 3 || state.sheetMode === 'queue')) {
       const q = document.querySelector('.queue-box');
       if (q) {
-        const cur = q.querySelector('.track-row.playing');
-        const qr = q.getBoundingClientRect();
-        const cr = cur && cur.getBoundingClientRect();
-        const curVis = cr && cr.bottom > qr.top + 16 && cr.top < qr.bottom - 16;
-        if (cur && !curVis) cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        else if (q.scrollTop > 4) q.scrollTo({ top: 0, behavior: 'smooth' });
+        const cur = q.querySelector('.row.playing');
+        if (cur) {
+          const qr = q.getBoundingClientRect(), cr = cur.getBoundingClientRect();
+          const padB = parseFloat(getComputedStyle(q).paddingBottom) || 0;
+          if (cr.top < qr.top - 2 || cr.bottom > qr.bottom - padB + 2) { locatePlayingInQueue(true); return; }
+        }
+        if (q.scrollTop > 4) q.scrollTo({ top: 0, behavior: 'smooth' });
       }
       return;
     }
@@ -573,6 +574,7 @@
 
   const API_ENDPOINTS = [
     { name: tr('服务健康状态', 'Service Health'), path: '/rpc/health' },
+    { name: tr('检查版本更新', 'Check Update'), path: '/api/update' },
     { name: tr('官方榜单列表', 'Online Charts'), path: '/rpc/boards', feature: 'online' },
     { name: tr('会员授权状态', 'VIP Accounts'), path: '/rpc/vip', feature: 'online' },
     { name: tr('精选播客频道', 'Podcast Feeds'), path: '/rpc/podcasts', feature: 'podcast' },
@@ -649,14 +651,12 @@
       chkBtn.classList.toggle('btn-secondary', !badge);
     }
   }
-  function applyUpdatePrefs(patch, persist) {
+  function applyUpdatePrefs(patch) {
     if (!patch || typeof patch !== 'object') return;
-    if (typeof patch.autoCheckUpdate === 'boolean') { state.autoCheckUpdate = patch.autoCheckUpdate; try { saveLocalValue('autoCheckUpdate', state.autoCheckUpdate ? '1' : '0'); } catch (_) {} }
+    if (typeof patch.autoCheckUpdate === 'boolean') { state.autoCheckUpdate = patch.autoCheckUpdate; try { saveLocalValue('autoCheckUpdate', state.autoCheckUpdate ? 'true' : 'false'); } catch (_) {} }
     if (typeof patch.ignoredUpdateVersion === 'string') { state.ignoredUpdateVersion = patch.ignoredUpdateVersion.trim(); try { saveLocalValue('ignoredUpdateVersion', state.ignoredUpdateVersion || undefined); } catch (_) {} }
     syncUpdateIndicators();
-    if (persist && !state.readOnly) rpc('store_set', patch, undefined, 5000).catch(() => {});
   }
-  const loadUpdatePrefs = () => rpc('store_get', undefined, undefined, 5000).then((d) => applyUpdatePrefs(d, false)).catch(() => {});
   function openUpdateModal() {
     const info = updateState.info || {};
     if (!updateState.info && !pendingSwWorker) return;
