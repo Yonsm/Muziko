@@ -617,6 +617,24 @@ internal class MuzikoCardDialog(
                     if (next != null && next !== edit && next.requestFocus()) return true
                 }
             }
+            if ((event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) && event.hasNoModifiers()) {
+                val cur = currentFocus; val fwd = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                if (cur != null && (edit == null || (!fwd && edit.selectionStart <= 0) || (fwd && edit.selectionEnd >= edit.length()))) {
+                    var row: ViewGroup? = null; var sc: ScrollView? = null; var p = cur.parent as? View
+                    while (p != null && p !== box) {
+                        if (p is LinearLayout && p.orientation == LinearLayout.HORIZONTAL) row = p
+                        if (p is ScrollView && sc == null) sc = p; p = p.parent as? View
+                    }
+                    val items = row?.collectFocusables().orEmpty(); val i = items.indexOf(cur)
+                    if (i >= 0 || (sc != null && edit == null)) {
+                        val next = (if (i >= 0) items.getOrNull(i + if (fwd) 1 else -1) else null) ?: sc?.let { s ->
+                            val all = content.collectFocusables(); val si = s.collectFocusables()
+                            all.getOrNull(if (fwd) all.indexOf(si.lastOrNull()) + 1 else all.indexOf(si.firstOrNull()) - 1)
+                        }
+                        next?.requestFocus(); return true
+                    }
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -891,9 +909,9 @@ internal object DropdownPopup {
         lateinit var pop: PopupWindow
         val scroll = object : ScrollView(context) {
             override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
-                    pop.dismiss()
-                    return true
+                if (event.action == android.view.KeyEvent.ACTION_DOWN) when (event.keyCode) {
+                    android.view.KeyEvent.KEYCODE_ESCAPE -> { pop.dismiss(); return true }
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> return true
                 }
                 return super.dispatchKeyEvent(event)
             }
@@ -994,7 +1012,7 @@ internal object DropdownPopup {
             setOnDismissListener {
                 notifyDismiss()
                 if (focusable && !pickedAction && (!rootView.isInTouchMode || context.isTelevision())) {
-                    anchor.post { if (anchor.isAttachedToWindow && anchor.isShown && anchor.isFocusable) anchor.requestFocus() }
+                    anchor.post { if (anchor.isAttachedToWindow && anchor.isShown) (anchor.takeIf { it.isFocusable && it.isEnabled } ?: anchor.collectFocusables().firstOrNull())?.requestFocus() }
                 }
             }
         }

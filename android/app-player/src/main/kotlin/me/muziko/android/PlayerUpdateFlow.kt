@@ -135,6 +135,7 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> if (canScrollVertically(-1)) { smoothScrollBy(0, -dp(72)); true } else false
                     KeyEvent.KEYCODE_DPAD_DOWN -> if (canScrollVertically(1)) { smoothScrollBy(0, dp(72)); true } else false
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
                     else -> false
                 }
             }
