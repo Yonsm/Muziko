@@ -677,7 +677,7 @@ namespace Muziko {
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { halign = Gtk.Align.CENTER, margin_top = 25, margin_bottom = 25 };
-            var lbl = new Gtk.Label (msg); lbl.add_css_class ("mz-muted"); wrap.append (lbl);
+            var lbl = new Gtk.Label (msg) { wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, justify = Gtk.Justification.CENTER }; lbl.add_css_class ("mz-muted"); wrap.append (lbl);
             list_box.append (wrap);
         }
 
