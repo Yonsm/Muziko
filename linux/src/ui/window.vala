@@ -1248,6 +1248,7 @@ namespace Muziko {
                         controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
                         return Source.REMOVE;
                     }
+                    if (host != null && !host.visible) return Source.REMOVE;
                     var dlg = new SourcesDialog (host ?? this, controller, initial_edit, res);
                     dlg.sources_saved.connect ((health) => {
                         if (!alive) return;
