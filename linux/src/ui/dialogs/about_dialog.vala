@@ -110,9 +110,15 @@ namespace Muziko {
             render_remote_rows ();
             var upd_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
             var upd_lbl = new Gtk.Label (tr ("检查更新", "Check Updates")) { xalign = 0.0f, hexpand = true }; upd_lbl.add_css_class ("mz-row-sub");
-            var btn_auto = new Gtk.Button.with_label (tr ("自动", "Auto")) { valign = Gtk.Align.CENTER, tooltip_text = tr ("启动时自动检查更新", "Check for updates on startup") };
-            btn_auto.add_css_class ("mz-btn-soft"); if (controller.user_store.auto_check_update) btn_auto.add_css_class ("active");
-            btn_auto.clicked.connect (() => { bool next = !controller.user_store.auto_check_update; controller.user_store.auto_check_update = next; controller.user_store.save (); if (next) btn_auto.add_css_class ("active"); else btn_auto.remove_css_class ("active"); });
+            var btn_auto = make_toggle_btn (tr ("自动", "Auto"), controller.user_store.auto_check_update);
+            btn_auto.tooltip_text = tr ("启动时自动检查更新", "Check for updates on startup");
+            btn_auto.clicked.connect (() => {
+                bool next = !controller.user_store.auto_check_update;
+                controller.user_store.auto_check_update = next;
+                controller.user_store.save ();
+                if (next) btn_auto.add_css_class ("active"); else btn_auto.remove_css_class ("active");
+                controller.toast_requested (next ? tr ("已开启启动时自动检查更新", "Auto-check updates on launch enabled") : tr ("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"), false);
+            });
             var chk_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
             btn_check_ico = new Gtk.Image.from_icon_name ("view-refresh-symbolic") { pixel_size = SETTING_ICON_PX }; btn_check_lbl = new Gtk.Label (tr ("检查", "Check")); chk_box.append (btn_check_ico); chk_box.append (btn_check_lbl);
             btn_check_spin = new Gtk.Spinner () { spinning = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER }; btn_check_spin.set_size_request (SETTING_ICON_PX, SETTING_ICON_PX);
@@ -153,7 +159,7 @@ namespace Muziko {
             }
             inner.append (key_card);
 
-            int ph = (parent != null && parent.get_height () > 0) ? parent.get_height () : 780;
+            int ph = modal_parent_height (parent);
             var scroll = new Gtk.ScrolledWindow () {
                 hscrollbar_policy = Gtk.PolicyType.NEVER,
                 propagate_natural_height = true,
@@ -231,6 +237,18 @@ namespace Muziko {
             btn.valign = Gtk.Align.CENTER;
             btn.add_css_class ("mz-btn-soft");
             if (danger) btn.add_css_class ("mz-btn-danger");
+            return btn;
+        }
+
+        private static Gtk.Button make_toggle_btn (string label, bool active) {
+            var box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
+            var dot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { valign = Gtk.Align.CENTER };
+            dot.add_css_class ("mz-dot");
+            box.append (dot);
+            box.append (new Gtk.Label (label));
+            var btn = new Gtk.Button () { child = box, valign = Gtk.Align.CENTER };
+            btn.add_css_class ("mz-btn-soft");
+            if (active) btn.add_css_class ("active");
             return btn;
         }
 
@@ -337,8 +355,7 @@ namespace Muziko {
                 var prow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
                 var pk = new Gtk.Label (tr ("服务代理", "Server Proxy")); pk.xalign = 0.0f; pk.hexpand = true; pk.add_css_class ("mz-row-sub");
                 bool proxy_on = controller.user_store.force_proxy;
-                var btn_proxy = new Gtk.Button.with_label (proxy_on ? tr ("开启", "On") : tr ("关闭", "Off")) { valign = Gtk.Align.CENTER };
-                btn_proxy.add_css_class ("mz-btn-soft"); if (proxy_on) btn_proxy.add_css_class ("active");
+                var btn_proxy = make_toggle_btn (proxy_on ? tr ("开启", "On") : tr ("关闭", "Off"), proxy_on);
                 btn_proxy.clicked.connect (() => {
                     bool next = !controller.user_store.force_proxy;
                     controller.user_store.force_proxy = next;

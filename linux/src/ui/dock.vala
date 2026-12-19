@@ -389,9 +389,9 @@ namespace Muziko {
             margin_end = hpad;
 
             if (need_repack) {
-                container.remove (tabs_bar);
-                container.remove (sep);
-                container.remove (player_bar);
+                if (tabs_bar.get_parent () == container) container.remove (tabs_bar);
+                if (sep.get_parent () == container) container.remove (sep);
+                if (player_bar.get_parent () == container) container.remove (player_bar);
                 if (now_dual) {
                     container.orientation = Gtk.Orientation.VERTICAL;
                     container.spacing = 10;

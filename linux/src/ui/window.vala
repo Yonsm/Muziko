@@ -1165,7 +1165,7 @@ namespace Muziko {
             if (!controller.user_store.auto_check_update) return;
             int64 last = ConfigStore.last_update_check_at (); if (last > 0 && GLib.get_real_time () / 1000000 - last < 604800) return;
             if (silent_update_timer_id > 0) Source.remove (silent_update_timer_id);
-            silent_update_timer_id = Timeout.add_seconds (8, () => {
+            silent_update_timer_id = Timeout.add_seconds (9, () => {
                 silent_update_timer_id = 0; if (!alive || !controller.user_store.auto_check_update) return Source.REMOVE;
                 new Thread<void> ("muziko-update-silent", () => {
                     try {

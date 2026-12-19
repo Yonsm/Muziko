@@ -406,8 +406,10 @@ namespace Muziko {
                         list_box.append (TrackRow.make_empty_label (tr ("正在加载云端歌单…", "Loading cloud playlists…")));
                     } else {
                         var wrap = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { halign = Gtk.Align.CENTER, margin_top = 25, margin_bottom = 25 };
-                        var lbl = new Gtk.Label (filter_query.length > 0 ? tr ("没有匹配的云端歌单", "No matching cloud playlists") : tr ("暂无云端歌单", "No cloud playlists")) { wrap = true, wrap_mode = Pango.WrapMode.WORD_CHAR, justify = Gtk.Justification.CENTER };
-                        lbl.add_css_class ("mz-muted");
+                        string msg = filter_query.length > 0 ? tr ("没有匹配的云端歌单", "No matching cloud playlists") : tr ("暂无云端歌单", "No cloud playlists");
+                        var lbl = TrackRow.make_empty_label (msg, false);
+                        lbl.margin_top = 0;
+                        lbl.margin_bottom = 0;
                         wrap.append (lbl);
                         if (filter_query.length == 0) {
                             var btn_reload = new Gtk.Button.with_label (tr ("重新加载", "Reload"));

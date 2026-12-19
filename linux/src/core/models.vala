@@ -48,10 +48,10 @@ namespace Muziko {
 
         public string label () {
             switch (this) {
-                case SINGLE: return tr ("单曲循环", "Repeat One");
-                case SHUFFLE: return tr ("随机播放", "Shuffle");
-                case ORDER: return tr ("顺序播放", "Sequential");
-                default: return tr ("列表循环", "Repeat All");
+                case SINGLE: return tr ("单曲", "Single");
+                case SHUFFLE: return tr ("随机", "Shuffle");
+                case ORDER: return tr ("顺序", "Order");
+                default: return tr ("循环", "Repeat");
             }
         }
 

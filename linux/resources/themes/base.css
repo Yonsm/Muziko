@@ -510,6 +510,17 @@ scrollbar slider:hover {
   border-color: transparent;
 }
 
+.mz-dot {
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 999px;
+  background-color: alpha(@mz_text, 0.28);
+}
+
+.mz-btn-soft.active .mz-dot {
+  background-color: @mz_accent;
+}
+
 .mz-btn-soft.has-vip {
   color: @mz_accent;
 }
@@ -1288,7 +1299,7 @@ progressbar.mz-scan-bar > trough {
 }
 
 /* 更新提示点与更新对话框样式 */
-.mz-update-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background-color: @mz_accent; border: 1.5px solid @mz_bg; }
+.mz-update-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background-color: @mz_danger; border: 1.5px solid @mz_bg; }
 .mz-update-ver-pill { background-color: @mz_accent_soft; color: @mz_accent; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; }
 .mz-update-notes-card { padding: 12px 14px; }
 .mz-update-notes { font-size: 13px; line-height: 1.5; color: @mz_text; }

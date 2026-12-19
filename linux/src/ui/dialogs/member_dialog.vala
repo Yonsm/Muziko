@@ -817,7 +817,7 @@ namespace Muziko {
                         if (exp.empty || exp.tianshu.length == 0) { controller.toast_requested (tr ("当前暂无可导出内容", "Nothing to export"), true); return Source.REMOVE; }
                         var disp = Gdk.Display.get_default ();
                         if (disp != null) disp.get_clipboard ().set_text (exp.tianshu);
-                        controller.toast_requested (tr ("已复制天书", "Tianshu copied"), false);
+                        controller.toast_requested (tr ("已复制", "Copied"), false);
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
