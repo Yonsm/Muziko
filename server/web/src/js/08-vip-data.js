@@ -25,7 +25,7 @@
     if (!a || !a.loggedIn) return tr('未登录', 'Not signed in');
     const tag = vipStateText(a);
     const parts = [a.nickname, a.vipLabel, tag, a.tokenReason].filter(Boolean);
-    if (!a.nickname && !a.vipLabel) parts.unshift(tr('已登录', 'Signed in'));
+    if (!parts.length) parts.push(tr('已登录', 'Signed in'));
     return parts.join(' · ');
   }
   function vipStateClass(a) {
@@ -83,7 +83,7 @@
       btn.className = 'sheet-seg-btn st-' + vipStateClass(a) + (a.platform === selectedVipPlatform ? ' active' : '');
       btn.innerHTML = '<span class="acc-seg-dot" aria-hidden="true"></span><span></span>';
       btn.querySelector('span:last-child').textContent = vipShortLabel(a.platform);
-      btn.onclick = () => { if (a.platform !== selectedVipPlatform) selectVipPlatform(a.platform); };
+      btn.onclick = () => { if (a.platform !== selectedVipPlatform) selectVipPlatform(a.platform, vipAuthMode); };
       seg.appendChild(btn);
     });
   }
@@ -128,12 +128,12 @@
   function selectVipPlatform(platform, preferredMode) {
     const list = currentVipList();
     if (!list.length) return;
-    const pf = list.some((a) => a.platform === platform) ? platform : list[0].platform;
+    const acc = list.find((a) => a.platform === platform) || list[0];
+    const pf = acc.platform;
     selectedVipPlatform = pf;
-    const acc = list.find((a) => a.platform === pf);
     const supportsQr = !!sourceMetaMap[pf]?.supportsQr;
     const mode = preferredMode ? (preferredMode === 'qr' && supportsQr ? 'qr' : 'manual')
-      : (supportsQr && (!acc || !acc.loggedIn || acc.tokenState === 'invalid') ? 'qr' : 'manual');
+      : (supportsQr && (!acc.loggedIn || acc.tokenState === 'invalid') ? 'qr' : 'manual');
     vipAuthMode = mode;
     renderVipPlatformSeg();
     if (mode === 'qr') void showQrPanel(pf);
@@ -142,6 +142,7 @@
 
   function showVipList() {
     stopQrPoll();
+    if ($('accQrPanel')) delete $('accQrPanel').dataset.pf;
     if (state.readOnly) {
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       setVipPane('list');
@@ -152,9 +153,9 @@
     }
     const list = currentVipList();
     if (!list.length) return;
-    const target = (selectedVipPlatform && list.some((a) => a.platform === selectedVipPlatform))
-      ? selectedVipPlatform
-      : (list.find((a) => !a.loggedIn || a.tokenState === 'invalid')?.platform || list[0].platform);
+    const target = (list.find((a) => a.loggedIn && a.tokenState === 'invalid')
+      || list.find((a) => !a.loggedIn)
+      || list[0]).platform;
     selectVipPlatform(target);
   }
 
