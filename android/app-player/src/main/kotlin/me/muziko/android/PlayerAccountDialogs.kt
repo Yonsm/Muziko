@@ -479,11 +479,11 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
                 if (savedTag == toggleBox.tag) targetFocus = toggleBox
                 rowsBox.addView(row)
             }
+            val toFocus = targetFocus ?: if (focusFirst || savedTag != null) firstFocus else null
+            if (toFocus != null && (!rowsScroll.isInTouchMode || isTv)) toFocus.requestFocus()
             rowsScroll.post {
                 if (dlgRef?.isShowing != true || editMode) return@post
                 rowsScroll.scrollTo(0, prevScrollY)
-                val toFocus = targetFocus ?: if (focusFirst || savedTag != null) firstFocus else null
-                if (toFocus != null && (!rowsScroll.isInTouchMode || isTv)) toFocus.requestFocus()
             }
         }
     }
