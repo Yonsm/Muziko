@@ -109,7 +109,7 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 	}
 	for _, plat := range platforms {
 		hasProfile := s.Providers.HasVIPProfile(plat)
-		hasRefresh := s.Providers.HasVIPRefresh(plat)
+		hasRefresh := s.Providers.CanRefreshVIP(plat)
 		if plat == "" || !s.Providers.HasVIPCookie(plat) || (!hasProfile && !hasRefresh) {
 			continue
 		}
@@ -139,12 +139,14 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 		jobs = append(jobs, probeJob{plat: plat, origCookie: meta.Cookie, needRefresh: needRefresh, done: ch})
 	}
 	s.vipMu.Unlock()
-	markFail := func(plat string) {
+	markFail := func(plat, origCookie string) {
 		s.vipMu.Lock()
-		if s.vipProbeFail == nil {
-			s.vipProbeFail = make(map[string]time.Time)
+		if meta, ok := s.vipMeta[plat]; ok && meta.Cookie == origCookie {
+			if s.vipProbeFail == nil {
+				s.vipProbeFail = make(map[string]time.Time)
+			}
+			s.vipProbeFail[plat] = time.Now()
 		}
-		s.vipProbeFail[plat] = time.Now()
 		s.vipMu.Unlock()
 	}
 	applyRefreshed := func(plat, origCookie, newCookie string, hasProfile bool) string {
@@ -177,7 +179,7 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 			pCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			hasProfile := s.Providers.HasVIPProfile(j.plat)
-			hasRefresh := s.Providers.HasVIPRefresh(j.plat)
+			hasRefresh := s.Providers.CanRefreshVIP(j.plat)
 			refreshed, refreshFailed := false, false
 			if j.needRefresh {
 				refreshed = true
@@ -186,7 +188,7 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 				} else if refErr != nil {
 					refreshFailed = true
 					if !hasProfile {
-						markFail(j.plat)
+						markFail(j.plat, j.origCookie)
 						return
 					}
 				}
@@ -202,19 +204,19 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 				}
 			}
 			if err != nil {
-				markFail(j.plat)
+				markFail(j.plat, j.origCookie)
 				return
 			}
 			s.vipMu.Lock()
-			if refreshFailed {
-				if s.vipProbeFail == nil {
-					s.vipProbeFail = make(map[string]time.Time)
-				}
-				s.vipProbeFail[j.plat] = time.Now()
-			} else {
-				delete(s.vipProbeFail, j.plat)
-			}
 			if meta, ok := s.vipMeta[j.plat]; ok && meta.Cookie == j.origCookie {
+				if refreshFailed {
+					if s.vipProbeFail == nil {
+						s.vipProbeFail = make(map[string]time.Time)
+					}
+					s.vipProbeFail[j.plat] = time.Now()
+				} else {
+					delete(s.vipProbeFail, j.plat)
+				}
 				changed := false
 				setStr := func(dst *string, val string) {
 					if val != "" && *dst != val {
@@ -249,7 +251,7 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 
 // maybeRefreshVIPAsync 在播放取链时惰性检查凭据是否超过刷新周期，超时则后台单飞续期，不阻塞播放。
 func (s *Service) maybeRefreshVIPAsync(platform string) {
-	if s == nil || s.Providers == nil || platform == "" || !s.Providers.HasVIPRefresh(platform) || !s.Providers.HasVIPCookie(platform) {
+	if s == nil || s.Providers == nil || platform == "" || !s.Providers.CanRefreshVIP(platform) || !s.Providers.HasVIPCookie(platform) {
 		return
 	}
 	s.vipMu.Lock()
@@ -331,6 +333,7 @@ func (s *Service) SaveVIP(ctx context.Context, platform, cookie, nickname string
 		s.vipMeta = make(map[string]VIP)
 	}
 	s.vipMeta[platform] = vip
+	delete(s.vipProbeFail, platform)
 	saveErr := saveVIPFile(s.Cfg.DataFile, s.vipMeta)
 	s.vipMu.Unlock()
 	return vip, saveErr
@@ -344,6 +347,7 @@ func (s *Service) DeleteVIP(platform string) error {
 	s.invalidateVIPCache(platform)
 	var saveErr error
 	s.vipMu.Lock()
+	delete(s.vipProbeFail, platform)
 	if _, ok := s.vipMeta[platform]; ok {
 		delete(s.vipMeta, platform)
 		saveErr = saveVIPFile(s.Cfg.DataFile, s.vipMeta)

@@ -191,6 +191,12 @@ func (r *OnlineRegistry) HasVIPRefresh(platform string) bool {
 	return ok && p.HasRefresh()
 }
 
+// CanRefreshVIP 返回指定音源是否配置了续期规则且当前 Cookie 满足刷新所需键。
+func (r *OnlineRegistry) CanRefreshVIP(platform string) bool {
+	p, ok := r.Get(platform)
+	return ok && p.CanRefresh()
+}
+
 // VIPRefreshInterval 返回指定音源的凭据刷新周期（未配置时默认 12 小时）。
 func (r *OnlineRegistry) VIPRefreshInterval(platform string) time.Duration {
 	if p, ok := r.Get(platform); ok {

@@ -153,3 +153,36 @@ func TestVerifyVIPsEarlyInvalidRecovery(t *testing.T) {
 		t.Fatalf("expected early recovery to valid, got %+v", st)
 	}
 }
+
+func TestVerifyVIPsSkipsUnrefreshableOldCookie(t *testing.T) {
+	var refreshCalls, profileCalls atomic.Int32
+	s := newTestRefreshService(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/refresh":
+			refreshCalls.Add(1)
+		case "/profile":
+			profileCalls.Add(1)
+		}
+		return jsonHTTPResp(`{"code":0,"nick":"老用户","uid":"1003"}`), nil
+	}))
+
+	oldCookie := "uin=1003; qm_keyst=OLD_MK; qqmusic_key=OLD_MK" // 缺少 refresh_key
+	s.Providers.SetVIPCookie("TXQQ", oldCookie)
+	s.Providers.RecordVIPResult("TXQQ", true, "")
+	s.vipMeta["TXQQ"] = VIP{
+		Platform:  "TXQQ",
+		Cookie:    oldCookie,
+		UpdatedAt: time.Now().Add(-13 * time.Hour).Unix(),
+	}
+
+	if s.Providers.CanRefreshVIP("TXQQ") {
+		t.Fatal("expected CanRefreshVIP == false when refresh_key is missing")
+	}
+	s.VerifyVIPs(context.Background(), 0, "TXQQ")
+	s.maybeRefreshVIPAsync("TXQQ")
+	time.Sleep(20 * time.Millisecond)
+
+	if refreshCalls.Load() != 0 || profileCalls.Load() != 0 {
+		t.Fatalf("expected no upstream calls for unrefreshable old cookie, got refresh=%d profile=%d", refreshCalls.Load(), profileCalls.Load())
+	}
+}

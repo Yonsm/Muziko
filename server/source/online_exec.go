@@ -991,6 +991,10 @@ func (p *OnlineProvider) HasRefresh() bool {
 	return op != nil && (op.URL != "" || len(op.Steps) > 0) && len(op.Map) > 0
 }
 
+func (p *OnlineProvider) CanRefresh() bool {
+	return p.HasRefresh() && canRefreshCookie(p.refreshOp(), p.getCookie())
+}
+
 func (p *OnlineProvider) RefreshInterval() time.Duration {
 	if op := p.refreshOp(); op != nil && op.TTL > 0 {
 		return time.Duration(op.TTL) * time.Second
@@ -1011,10 +1015,19 @@ func canRefreshCookie(op *OpSpec, cookie string) bool {
 	}
 	pairs := parseCookiePairs(cookie)
 	for _, m := range requiredCookieVarRe.FindAllSubmatch(raw, -1) {
-		if len(m) >= 3 && strings.Contains(string(m[2]), "or:") {
+		if len(m) >= 3 && (strings.Contains(string(m[2]), "or:") || strings.HasPrefix(string(m[2]), "|")) {
 			continue
 		}
 		if pairs[strings.ToLower(string(m[1]))] == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidCookieValue(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] == ';' || v[i] == '\r' || v[i] == '\n' || v[i] < 0x20 {
 			return false
 		}
 	}
@@ -1060,7 +1073,7 @@ func (p *OnlineProvider) RefreshCookie(ctx context.Context) (string, error) {
 	pairs := parseCookiePairs(cookie)
 	updated := 0
 	for k, rule := range op.Map {
-		if val := strings.TrimSpace(EvalField(rule, vars, data)); val != "" {
+		if val := strings.TrimSpace(EvalField(rule, vars, data)); val != "" && isValidCookieValue(val) {
 			pairs[strings.ToLower(k)] = val
 			updated++
 		}

@@ -116,6 +116,18 @@ func TestDeclarativeRefreshCookie(t *testing.T) {
 	if _, err := p.RefreshCookie(context.Background()); !errors.Is(err, ErrVIPRequired) {
 		t.Fatalf("expected ErrVIPRequired, got %v", err)
 	}
+
+	// 5. 上游返回含分号或控制字符的脏值时拒绝写入
+	respBody = `{"code":0,"req":{"data":{"musickey":"BAD;injected=1","refresh_key":"RK\r\nX"}}}`
+	if _, err := p.RefreshCookie(context.Background()); !errors.Is(err, ErrVIPRequired) {
+		t.Fatalf("expected ErrVIPRequired for dirty cookie values, got %v", err)
+	}
+
+	// 6. 无空格备选语法 {cookie:a||cookie:b} 不强制要求 a 存在
+	altOp := &OpSpec{Body: map[string]any{"k": "{cookie:a||cookie:b}"}}
+	if !canRefreshCookie(altOp, "b=1") {
+		t.Fatal("expected canRefreshCookie == true for {cookie:a||cookie:b} when b is present")
+	}
 }
 
 func TestDeclarativeRefreshMultiStepAndDisabled(t *testing.T) {
