@@ -188,7 +188,7 @@
     if (isLocalPls) {
       const pls = sortList(filterMineList(state.playlists.filter((p) => !isBuiltinPlaylist(p.id))));
       if (!pls.length) {
-        box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无自建歌单', 'No playlists yet')) + '</div>';
+        renderListError(box, q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无自建歌单', 'No playlists yet'));
         return;
       }
       box.innerHTML = '';
@@ -214,7 +214,7 @@
       clearListLoading(box, true);
       const pls = sortList(filterMineList(raw));
       if (!pls.length) {
-        box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无云端歌单', 'No cloud playlists')) + '</div>';
+        renderListError(box, q ? tr('没有匹配的歌单', 'No matching playlists') : tr('暂无云端歌单', 'No cloud playlists'));
         return;
       }
       box.innerHTML = '';
@@ -229,7 +229,7 @@
       const subs = sortList(filterMineList(podcastSubs()).filter((it) => it && it.url));
       const podEps = list;
       if (!subs.length && !podEps.length) {
-        box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的曲目', 'No matching tracks') : tr('暂无播客收藏，订阅频道或收藏单集后会显示在这里', 'No podcasts yet — follow a show or favorite an episode')) + '</div>';
+        renderListError(box, q ? tr('没有匹配的曲目', 'No matching tracks') : tr('暂无播客收藏，订阅频道或收藏单集后会显示在这里', 'No podcasts yet — follow a show or favorite an episode'));
         return;
       }
       box.innerHTML = '';
@@ -248,7 +248,7 @@
         radio: tr('暂无电台收藏，在播放条或播放页点击爱心即可收藏', 'No favorite radio stations yet'),
         hist: tr('暂无最近播放记录', 'No recent plays'),
       };
-      box.innerHTML = '<div class="empty">' + (q ? tr('没有匹配的曲目', 'No matching tracks') : (emptyMap[state.mineId] || tr('歌单为空，在正在播放页点「加入歌单」即可添加曲目', 'Playlist is empty — add tracks from Now Playing'))) + '</div>';
+      renderListError(box, q ? tr('没有匹配的曲目', 'No matching tracks') : (emptyMap[state.mineId] || tr('歌单为空，在正在播放页点「加入歌单」即可添加曲目', 'Playlist is empty — add tracks from Now Playing')));
       return;
     }
     box.innerHTML = '';
@@ -426,7 +426,7 @@
       if (qBox) qBox.classList.add('is-single');
       renderedQueueVersion = queueVersion;
       renderedQueueCurrent = -1;
-      body.innerHTML = '<div class="empty">' + tr('播放队列为空，点击任意曲目即可加入', 'Queue is empty — pick any track to play') + '</div>';
+      renderListError(body, tr('播放队列为空，点击任意曲目即可加入', 'Queue is empty — pick any track to play'));
       return;
     }
     const applyUnheardFilter = () => {

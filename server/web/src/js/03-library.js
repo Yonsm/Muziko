@@ -133,7 +133,7 @@
     }
     if (!view.total) {
       const empty = (!view.q && !view.dir) ? tr('曲库为空，可从发现页下载', 'Library is empty — download from Discover') : tr('没有匹配的曲目', 'No matching tracks');
-      box.innerHTML = '<div class="empty">' + empty + '</div>';
+      renderListError(box, empty);
     } else {
       box.appendChild(frag);
     }

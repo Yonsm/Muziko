@@ -163,7 +163,7 @@
       const msg = state.radioList.length
         ? tr('该筛选条件下没有电台', 'No stations match this filter')
         : (state.radioListMode === 'search' ? tr('没有找到相关电台', 'No matching stations found') : tr('暂无电台', 'No stations'));
-      box.innerHTML = '<div class="empty">' + msg + '</div>';
+      renderListError(box, msg);
       return;
     }
     box.innerHTML = '';

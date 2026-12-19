@@ -274,7 +274,7 @@
     if ($('sheetTabCover')) {
       $('sheetTabCover').style.display = cols === 2 ? 'none' : '';
       $('sheetTabCover').classList.toggle('active', !locked && eff === 'cover');
-      $('sheetTabCover').disabled = locked;
+      $('sheetTabCover').parentElement?.classList.toggle('is-locked', locked);
     }
     if ($('sheetTabLyric')) $('sheetTabLyric').classList.toggle('active', !locked && eff === 'lyric');
     if ($('sheetTabQueue')) $('sheetTabQueue').classList.toggle('active', !locked && eff === 'queue');
@@ -332,7 +332,15 @@
   const toggleCurrentFav = () => { const cur = currentTrack(); if (cur) toggleFavorite(cur); };
   if ($('embFav')) $('embFav').onclick = toggleCurrentFav;
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
-  if ($('sheetTabCover')) $('sheetTabCover').onclick = () => openSheet('cover');
+  if ($('sheetTabCover')) $('sheetTabCover').onclick = () => {
+    const cols = sheetCols();
+    if ($('sheetBackdrop').classList.contains('open') && (cols === 3 || (cols === 1 && state.sheetMode === 'cover'))) {
+      const info = document.querySelector('.np-info-col');
+      if (info && info.scrollTop > 4) info.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    openSheet('cover');
+  };
   if ($('sheetTabLyric')) $('sheetTabLyric').onclick = () => {
     const cols = sheetCols();
     if ($('sheetBackdrop').classList.contains('open') && (cols === 3 || (cols === 2 ? state.sheetMode !== 'queue' : state.sheetMode === 'lyric'))) {
