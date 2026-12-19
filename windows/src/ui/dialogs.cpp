@@ -646,7 +646,7 @@ LRESULT CALLBACK multiline_edit_cue_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
   } else if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
     InvalidateRect(hwnd, nullptr, TRUE);
   }
-  if (msg == WM_PAINT || msg == WM_SIZE || msg == WM_SETTEXT || msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE) { RECT r{}; SendMessageW(hwnd, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&r)); bool need = SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0) * scale_px(17, cue->dpi) > (r.bottom - r.top); if (need != ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0)) ShowScrollBar(hwnd, SB_VERT, need); }
+  if (msg == WM_SIZE || msg == WM_SETTEXT || msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE || msg == WM_CUT || msg == WM_CLEAR || msg == WM_UNDO) { RECT r{}; SendMessageW(hwnd, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&r)); bool need = SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0) * scale_px(17, cue->dpi) > (r.bottom - r.top); if (need != ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0)) ShowScrollBar(hwnd, SB_VERT, need); }
   return res;
 }
 

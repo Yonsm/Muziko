@@ -451,7 +451,10 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
             st->cur_proxy = !st->cur_proxy;
             if (st->btn_proxy) set_text_redraw(st->btn_proxy, st->cur_proxy ? tr(L"开启", L"On") : tr(L"关闭", L"Off"), FALSE);
             break;
-          case kIdAboutAutoUpdate: st->cur_auto_check_update = !st->cur_auto_check_update; break;
+          case kIdAboutAutoUpdate:
+            st->cur_auto_check_update = !st->cur_auto_check_update;
+            show_toast(hwnd, st->cur_auto_check_update ? tr_u8("已开启启动时自动检查更新", "Auto-check updates on launch enabled") : tr_u8("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"), false);
+            break;
           case kIdAboutCopyCore:
             if (st->btn_copy_core) { st->copied_core_hint = true; set_text_redraw(st->btn_copy_core, tr(L"已复制服务地址 ✓", L"Copied URL ✓"), FALSE); SetTimer(hwnd, kTimerAboutCopyReset, 1400, nullptr); }
             break;
