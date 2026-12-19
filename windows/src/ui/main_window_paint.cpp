@@ -112,6 +112,7 @@ bool MainWindow::ensure_paint_resources() {
   uint32_t gen = d2d_.device_generation();
   if (!brush_ || paint_res_gen_ != gen) {
     brush_.Reset();
+    np_bmp_brush_.Reset();
     reset_gradient_brushes();
     if (FAILED(dc->CreateSolidColorBrush(theme_.text_primary, brush_.GetAddressOf())) || !brush_) return false;
     paint_res_gen_ = gen;
@@ -181,7 +182,7 @@ void MainWindow::ensure_chip_visible(int idx, bool animate) {
   if (animate && std::fabs(next_x - chip_scroll_x_) > 0.6f) {
     chip_scroll_target_x_ = next_x;
     chip_scroll_anim_ = true;
-    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+    start_inertia_timer();
   } else {
     chip_scroll_x_ = next_x;
     chip_scroll_target_x_ = next_x;
@@ -560,7 +561,16 @@ void MainWindow::on_paint() {
   {
     const bool show_title = (overlay_ == OverlayMode::None || w >= 580.0f);
     std::wstring brand_txt = tr(L"众乐乐", L"Muziko");
-    float txt_w = show_title ? measure_text_w(dw, title_fmt, brand_txt, 200.0f, 40.0f, 64.0f) : 0.0f;
+    float txt_w = 0.0f;
+    if (show_title) {
+      bool zh = is_zh();
+      if (cached_brand_w_ <= 0.0f || cached_brand_dpi_ != d2d_.dpi() || cached_brand_zh_ != zh) {
+        cached_brand_w_ = measure_text_w(dw, title_fmt, brand_txt, 200.0f, 40.0f, 64.0f);
+        cached_brand_dpi_ = d2d_.dpi();
+        cached_brand_zh_ = zh;
+      }
+      txt_w = cached_brand_w_;
+    }
     D2D1_RECT_F badge_rc{18.0f, 7.0f, 58.0f, 47.0f};
     brand_rc_ = D2D1::RectF(18.0f, 7.0f, show_title ? (69.0f + txt_w + 6.0f) : 58.0f, 47.0f);
     if (brand_hover_) {
@@ -791,14 +801,16 @@ void MainWindow::on_paint() {
       }
       if (bmp) {
         fill_rr(dc, brush, draw_rc, rad, theme_.surface_hover);
-        Microsoft::WRL::ComPtr<ID2D1BitmapBrush> bmp_brush;
-        if (SUCCEEDED(dc->CreateBitmapBrush(bmp, bmp_brush.GetAddressOf())) && bmp_brush) {
+        if (!np_bmp_brush_) dc->CreateBitmapBrush(bmp, np_bmp_brush_.GetAddressOf());
+        else np_bmp_brush_->SetBitmap(bmp);
+        if (np_bmp_brush_) {
           auto bsz = bmp->GetSize();
           if (bsz.width > 0.0f && bsz.height > 0.0f) {
-            bmp_brush->SetTransform(D2D1::Matrix3x2F::Scale((draw_rc.right - draw_rc.left) / bsz.width, (draw_rc.bottom - draw_rc.top) / bsz.height) *
-                                    D2D1::Matrix3x2F::Translation(draw_rc.left, draw_rc.top));
-            dc->FillRoundedRectangle(D2D1::RoundedRect(draw_rc, rad, rad), bmp_brush.Get());
+            np_bmp_brush_->SetTransform(D2D1::Matrix3x2F::Scale((draw_rc.right - draw_rc.left) / bsz.width, (draw_rc.bottom - draw_rc.top) / bsz.height) *
+                                        D2D1::Matrix3x2F::Translation(draw_rc.left, draw_rc.top));
+            dc->FillRoundedRectangle(D2D1::RoundedRect(draw_rc, rad, rad), np_bmp_brush_.Get());
           }
+          np_bmp_brush_->SetBitmap(nullptr);
         } else dc->DrawBitmap(bmp, draw_rc);
       } else {
         draw_cover_placeholder(dc, brush, dock_.icons(), draw_rc, rad, cur_tr ? cur_tr->kind : "", theme_, true);
@@ -1011,7 +1023,7 @@ void MainWindow::on_paint() {
           D2D1_COLOR_F col = hl ? theme_.lyric_active : (hov ? theme_.text_primary : theme_.text_secondary);
           if (!hl && !hov) col.a *= (cur_lrc >= 0 && (i == cur_lrc - 1 || i == cur_lrc + 1)) ? 0.7f : 0.4f;
           draw_txt(dc, brush, hl ? lrc_active_fmt_.Get() : lrc_fmt_.Get(), {area.left + 16.0f, y, area.right - 16.0f, y + 36.0f},
-                   utf8_to_wide(lrc[static_cast<size_t>(i)].text), col);
+                   lrc[static_cast<size_t>(i)].wtext, col);
           last_drawn = i;
           y += 42.0f;
         }
@@ -1336,10 +1348,10 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
   bool on_right_edge = (dip_x >= d2d_.dip_width() - 16.0f) && (dip_y < dock_.bounds().top) && (overlay_ == OverlayMode::None || np_queue_visible());
   bool allow_list = (overlay_ == OverlayMode::None) || (np_queue_visible() && in_rect(list_.bounds(), dip_x, dip_y)) || on_right_edge;
   if (hh.over || (!on_right_edge && dip_y >= dock_.bounds().top) || !allow_list) {
-    if (list_.on_mouse_leave()) ui_changed = true;
+    if (list_.on_mouse_leave()) { ui_changed = true; sync_scrollbar_timer(); }
   } else if (list_.on_mouse_move(dip_x, dip_y)) {
     ui_changed = true;
-    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+    sync_scrollbar_timer();
   }
   if (ui_changed) invalidate(false);
 }
@@ -1362,7 +1374,7 @@ void MainWindow::on_mouse_wheel(short delta) {
   if (overlay_ != OverlayMode::None) {
     if (np_queue_visible() && in_rect(list_.bounds(), last_mouse_x_, last_mouse_y_)) {
       list_.on_wheel(static_cast<float>(delta));
-      SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+      start_inertia_timer();
       return;
     }
     if (np_cover_visible()) {
@@ -1392,11 +1404,11 @@ void MainWindow::on_mouse_wheel(short delta) {
   }
   list_.on_wheel(static_cast<float>(delta));
   if (overlay_ == OverlayMode::None) sync_search_edit_layout();
-  SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  start_inertia_timer();
 }
 
 void MainWindow::on_lbutton_up() {
-  if (list_.is_scrollbar_dragging()) { list_.end_scrollbar_drag(); ReleaseCapture(); invalidate(false); return; }
+  if (list_.is_scrollbar_dragging()) { list_.end_scrollbar_drag(); sync_scrollbar_timer(); ReleaseCapture(); invalidate(false); return; }
   if (dock_drag_ != DockDragMode::None) { dock_drag_ = DockDragMode::None; ReleaseCapture(); invalidate(false); return; }
   if (!queue_drag_pending_) return;
   bool was_active = queue_drag_active_;
@@ -1567,13 +1579,13 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
       if (chip_scroll_x_ > 2.0f && in_rect({18.0f, fcy - 14.0f, 46.0f, fcy + 14.0f}, dip_x, hy)) {
         chip_scroll_target_x_ = std::clamp(base_x - 220.0f, 0.0f, chip_max_scroll_);
         chip_scroll_anim_ = true;
-        SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+        start_inertia_timer();
         return;
       }
       if (chip_scroll_x_ < chip_max_scroll_ - 2.0f && in_rect({w - 46.0f, fcy - 14.0f, w - 18.0f, fcy + 14.0f}, dip_x, hy)) {
         chip_scroll_target_x_ = std::clamp(base_x + 220.0f, 0.0f, chip_max_scroll_);
         chip_scroll_anim_ = true;
-        SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+        start_inertia_timer();
         return;
       }
     }

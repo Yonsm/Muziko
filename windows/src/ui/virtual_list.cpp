@@ -138,6 +138,14 @@ bool VirtualList::is_scrollbar_visible() const {
   return sb_active_ms_ > 0 && (GetTickCount64() - sb_active_ms_) < 1350ULL;
 }
 
+uint32_t VirtualList::scrollbar_wait_ms() const {
+  if (sb_dragging_ || sb_hover_ || sb_active_ms_ == 0 || max_scroll() <= 1.0f) return 0U;
+  uint64_t age = GetTickCount64() - sb_active_ms_;
+  if (age < 900ULL) return static_cast<uint32_t>(900ULL - age + 16ULL);
+  if (age < 1350ULL) return 16U;
+  return 0U;
+}
+
 bool VirtualList::step_inertia() {
   bool moving = false;
   if (smooth_top_) {
@@ -168,7 +176,7 @@ bool VirtualList::step_inertia() {
   } else {
     velocity_y_ = 0.0f;
   }
-  return moving || is_scrollbar_visible();
+  return moving;
 }
 
 void VirtualList::set_scroll_y(float y) {
@@ -300,6 +308,7 @@ bool VirtualList::on_mouse_move(float x, float y) {
                x >= sbr - 12.0f && x <= sbr + 6.0f &&
                y >= sb_top - 4.0f && y <= sb_top + sb_track_h + 4.0f;
   sb_hover_ = sb_dragging_ || on_sb;
+  if (prev_sb && !sb_hover_ && !sb_dragging_) sb_active_ms_ = GetTickCount64();
   if (on_sb) {
     sb_active_ms_ = GetTickCount64();
     hover_idx_ = -1;
@@ -324,10 +333,14 @@ bool VirtualList::on_mouse_move(float x, float y) {
 }
 
 bool VirtualList::on_mouse_leave() {
-  bool changed = (hover_idx_ != -1 || hover_action_ || (sb_hover_ && !sb_dragging_));
+  bool left_sb = (sb_hover_ && !sb_dragging_);
+  bool changed = (hover_idx_ != -1 || hover_action_ || left_sb);
   hover_idx_ = -1;
   hover_action_ = false;
-  if (!sb_dragging_) sb_hover_ = false;
+  if (left_sb) {
+    sb_hover_ = false;
+    sb_active_ms_ = GetTickCount64();
+  }
   return changed;
 }
 
@@ -364,6 +377,7 @@ bool VirtualList::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwri
   if (!dc || !dwrite) return false;
   if (cached_dc_ != dc || !brush_) {
     brush_.Reset();
+    bmp_brush_.Reset();
     cached_dc_ = dc;
     if (FAILED(dc->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), brush_.GetAddressOf())) || !brush_) {
       return false;
@@ -541,8 +555,9 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     D2D1_RECT_F row_rc = D2D1::RectF(cell_l, y0 + 2.0f, cell_r, y0 + rh - 2.0f);
     bool is_coll = (t.kind == "podcast_feed" || t.kind == "playlist");
     std::string coll_key = (t.kind == "podcast_feed") ? t.url : (t.kind == "playlist" ? (t.source + ":" + t.rid) : std::string());
+    std::string row_key = is_coll ? std::string() : t.canonical_key();
     bool is_active = is_coll ? (!active_coll_key.empty() && coll_key == active_coll_key)
-                             : (!active_key.empty() && t.canonical_key() == active_key);
+                             : (!active_key.empty() && row_key == active_key);
     bool is_hover = (i == hover_idx_);
     bool is_dragged = is_queue_mode && (i == drag_from_idx_);
 
@@ -585,15 +600,19 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     if (bmp) {
       brush->SetColor(theme.surface_hover);
       dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, cov_r, cov_r), brush);
-      Microsoft::WRL::ComPtr<ID2D1BitmapBrush> bmp_brush;
-      if (SUCCEEDED(dc->CreateBitmapBrush(bmp, bmp_brush.GetAddressOf())) && bmp_brush) {
+      if (!bmp_brush_) {
+        dc->CreateBitmapBrush(bmp, bmp_brush_.GetAddressOf());
+      } else {
+        bmp_brush_->SetBitmap(bmp);
+      }
+      if (bmp_brush_) {
         auto bsz = bmp->GetSize();
         if (bsz.width > 0.0f && bsz.height > 0.0f) {
-          bmp_brush->SetTransform(
+          bmp_brush_->SetTransform(
               D2D1::Matrix3x2F::Scale((cover_rc.right - cover_rc.left) / bsz.width,
                                       (cover_rc.bottom - cover_rc.top) / bsz.height) *
               D2D1::Matrix3x2F::Translation(cover_rc.left, cover_rc.top));
-          dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, cov_r, cov_r), bmp_brush.Get());
+          dc->FillRoundedRectangle(D2D1::RoundedRect(cover_rc, cov_r, cov_r), bmp_brush_.Get());
         }
       } else {
         dc->DrawBitmap(bmp, cover_rc);
@@ -702,7 +721,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     std::wstring status_badge;
     bool status_is_accent = false;
     if (!is_coll && progress) {
-      auto pit = progress->find(t.canonical_key());
+      auto pit = progress->find(row_key);
       if (pit != progress->end()) {
         if (pit->second.played && t.kind == "podcast") {
           status_badge = tr(L" · 已听", L" · Played");
@@ -736,14 +755,18 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                                                sub_fmt, sub_max_w, 20.0f, slay.GetAddressOf())) && slay) {
           DWRITE_TEXT_METRICS sm{};
           if (SUCCEEDED(slay->GetMetrics(&sm))) used_sub_w = std::min(sub_max_w, std::ceil(sm.widthIncludingTrailingWhitespace));
+          brush->SetColor(theme.text_secondary);
+          dc->DrawTextLayout(D2D1::Point2F(text_left, mid_y + 2.0f), slay.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
-        brush->SetColor(theme.text_secondary);
-        dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
-                     D2D1::RectF(text_left, mid_y + 2.0f, text_left + sub_max_w, mid_y + 22.0f), brush);
       }
       brush->SetColor(status_is_accent ? theme.accent : theme.text_secondary);
-      dc->DrawText(status_badge.c_str(), static_cast<UINT32>(status_badge.size()), sub_fmt,
-                   D2D1::RectF(text_left + used_sub_w, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
+      if (blay) {
+        blay->SetMaxWidth(std::max(0.0f, text_right - (text_left + used_sub_w)));
+        dc->DrawTextLayout(D2D1::Point2F(text_left + used_sub_w, mid_y + 2.0f), blay.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+      } else {
+        dc->DrawText(status_badge.c_str(), static_cast<UINT32>(status_badge.size()), sub_fmt,
+                     D2D1::RectF(text_left + used_sub_w, mid_y + 2.0f, text_right, mid_y + 22.0f), brush);
+      }
     } else {
       brush->SetColor(theme.text_secondary);
       dc->DrawText(tc.sub.c_str(), static_cast<UINT32>(tc.sub.size()), sub_fmt,
@@ -771,6 +794,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     brush->SetColor(act_col);
     for (float dx : {-5.0f, 0.0f, 5.0f}) dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(mx + dx, my), 1.5f, 1.5f), brush);
   }
+  if (bmp_brush_) bmp_brush_->SetBitmap(nullptr);
 
   if (is_queue_mode && drag_from_idx_ >= 0 && drag_target_idx_ >= 0 &&
       drag_target_idx_ != drag_from_idx_ && drag_target_idx_ != drag_from_idx_ + 1) {

@@ -58,7 +58,7 @@ void MainWindow::switch_tab(MainTab tab) {
     if (list_.scroll_y() > 4.0f) {
       list_.smooth_scroll_to_top();
       tab_scroll_y_[static_cast<size_t>(tab)] = 0.0f;
-      SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+      start_inertia_timer();
       invalidate(false);
     }
     return;

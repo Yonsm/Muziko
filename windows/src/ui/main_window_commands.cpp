@@ -320,6 +320,7 @@ void MainWindow::sync_search_edit_layout() {
 }
 
 void MainWindow::set_search_edit_text(const std::string& utf8) {
+  search_edit_text_ = utf8;
   if (!search_edit_) return;
   search_syncing_text_ = true;
   SetWindowTextW(search_edit_, utf8_to_wide(utf8).c_str());
@@ -328,13 +329,17 @@ void MainWindow::set_search_edit_text(const std::string& utf8) {
   invalidate(false);
 }
 
-std::string MainWindow::get_search_edit_text() const {
+std::string MainWindow::read_search_edit_text() const {
   if (!search_edit_) return search_query_;
   int len = GetWindowTextLengthW(search_edit_);
   if (len <= 0) return {};
   std::wstring buf(static_cast<size_t>(len) + 1, L'\0');
   buf.resize(static_cast<size_t>((std::max)(0, GetWindowTextW(search_edit_, buf.data(), len + 1))));
   return wide_to_utf8(buf);
+}
+
+std::string MainWindow::get_search_edit_text() const {
+  return search_edit_ ? search_edit_text_ : search_query_;
 }
 
 void MainWindow::focus_search_bar() {
@@ -364,8 +369,9 @@ void MainWindow::clear_inline_search() {
 
 void MainWindow::on_search_edit_changed() {
   if (search_syncing_text_ || search_ime_composing_) return;
+  search_edit_text_ = read_search_edit_text();
   sync_search_edit_layout();
-  std::string txt = get_search_edit_text();
+  const std::string& txt = search_edit_text_;
   tab_queries_[static_cast<size_t>(active_tab_)] = txt;
   if (!txt.empty()) search_history_open_ = false;
   else if (search_focused_ && !current_search_history().empty()) search_history_open_ = true;
@@ -714,7 +720,7 @@ void MainWindow::start_body_anim(float dur_ms, float slide_px, bool closing) {
   overlay_anim_dur_ = dur_ms;
   overlay_anim_slide_ = slide_px;
   overlay_anim_start_ms_ = GetTickCount64();
-  SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+  start_inertia_timer();
 }
 
 void MainWindow::open_overlay_lyrics(bool prefer_lyrics_in_cover) {
@@ -827,7 +833,7 @@ void MainWindow::toggle_queue_locate_or_top() {
   }
   if (list_.scroll_y() > 4.0f) {
     list_.smooth_scroll_to_top();
-    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+    start_inertia_timer();
   }
 }
 

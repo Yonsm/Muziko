@@ -1006,6 +1006,47 @@ void position_toast_window(HWND hwnd, HWND anchor, int pw, int ph) {
   SetWindowPos(hwnd, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
+struct ToastD2D {
+  Microsoft::WRL::ComPtr<IDWriteFactory> dw_fac;
+  Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> rt;
+  Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+  Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt;
+  UINT fmt_dpi = 0;
+
+  bool ensure(UINT dpi) {
+    if (!DialogD2D::get().ensure() || !DialogD2D::get().factory) return false;
+    if (!dw_fac && FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                              reinterpret_cast<IUnknown**>(dw_fac.GetAddressOf())))) {
+      return false;
+    }
+    if (!rt) {
+      D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+          D2D1_RENDER_TARGET_TYPE_DEFAULT,
+          D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+          96.0f, 96.0f);
+      if (FAILED(DialogD2D::get().factory->CreateDCRenderTarget(&props, rt.GetAddressOf())) || !rt) return false;
+    }
+    if (!br && FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), br.GetAddressOf()))) return false;
+    if (!fmt || fmt_dpi != dpi) {
+      fmt.Reset();
+      float font_sz = static_cast<float>(scale_px(13, dpi));
+      if (FAILED(dw_fac->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
+                                          DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                          font_sz, L"", fmt.GetAddressOf())) || !fmt) {
+        return false;
+      }
+      fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+      fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+      fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+      fmt_dpi = dpi;
+    }
+    return true;
+  }
+
+  void reset_target() { br.Reset(); rt.Reset(); }
+  static ToastD2D& get() { static ToastD2D inst; return inst; }
+};
+
 void render_toast_layered(GlobalToastState& ts) {
   if (!ts.hwnd || !ts.visible || ts.msg.empty()) return;
   HWND anchor = resolve_toast_anchor(ts.anchor);
@@ -1017,28 +1058,14 @@ void render_toast_layered(GlobalToastState& ts) {
   std::wstring wt = utf8_to_wide((ts.persist && ts.dismissible) ? (ts.msg + "  ×") : ts.msg);
   if (wt.empty()) return;
 
-  Microsoft::WRL::ComPtr<ID2D1Factory> d2d_fac;
-  Microsoft::WRL::ComPtr<IDWriteFactory> dw_fac;
-  if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d_fac.GetAddressOf())) ||
-      FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw_fac.GetAddressOf())))) {
-    return;
-  }
+  auto& td = ToastD2D::get();
+  if (!td.ensure(dpi)) return;
 
   float font_sz = static_cast<float>(scale_px(13, dpi));
-  Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt;
-  if (FAILED(dw_fac->CreateTextFormat(L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
-                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                      font_sz, L"", fmt.GetAddressOf())) || !fmt) {
-    return;
-  }
-  fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-  fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-  fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-
   float max_tw = static_cast<float>(scale_px(480, dpi));
   Microsoft::WRL::ComPtr<IDWriteTextLayout> lay;
   float text_w = static_cast<float>(wt.size()) * font_sz;
-  if (SUCCEEDED(dw_fac->CreateTextLayout(wt.c_str(), static_cast<UINT32>(wt.size()), fmt.Get(), max_tw, static_cast<float>(scale_px(36, dpi)), lay.GetAddressOf())) && lay) {
+  if (SUCCEEDED(td.dw_fac->CreateTextLayout(wt.c_str(), static_cast<UINT32>(wt.size()), td.fmt.Get(), max_tw, static_cast<float>(scale_px(36, dpi)), lay.GetAddressOf())) && lay) {
     DWRITE_TEXT_METRICS tm{};
     if (SUCCEEDED(lay->GetMetrics(&tm))) text_w = std::ceil(tm.widthIncludingTrailingWhitespace);
   }
@@ -1073,37 +1100,28 @@ void render_toast_layered(GlobalToastState& ts) {
   std::memset(bits, 0, static_cast<size_t>(bw) * static_cast<size_t>(bh) * 4);
   HGDIOBJ old_bmp = SelectObject(mem_dc, dib);
 
-  D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-      D2D1_RENDER_TARGET_TYPE_DEFAULT,
-      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-      96.0f, 96.0f);
-  Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> rt;
-  if (SUCCEEDED(d2d_fac->CreateDCRenderTarget(&props, rt.GetAddressOf())) && rt) {
-    RECT rc{0, 0, bw, bh};
-    if (SUCCEEDED(rt->BindDC(mem_dc, &rc))) {
-      const ThemePalette& pal = current_dialog_theme();
-      float r = static_cast<float>(pill_h) * 0.5f;
-      float l = static_cast<float>(shadow_pad);
-      float t = static_cast<float>(shadow_pad);
-      float ri = l + static_cast<float>(pill_w);
-      float b = t + static_cast<float>(pill_h);
+  RECT rc{0, 0, bw, bh};
+  if (SUCCEEDED(td.rt->BindDC(mem_dc, &rc))) {
+    const ThemePalette& pal = current_dialog_theme();
+    float r = static_cast<float>(pill_h) * 0.5f;
+    float l = static_cast<float>(shadow_pad);
+    float t = static_cast<float>(shadow_pad);
+    float ri = l + static_cast<float>(pill_w);
+    float b = t + static_cast<float>(pill_h);
 
-      rt->BeginDraw();
-      rt->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-      Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
-      if (SUCCEEDED(rt->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 0.16f), br.GetAddressOf())) && br) {
-        rt->FillRoundedRectangle(D2D1::RoundedRect({l, t + static_cast<float>(scale_px(3, dpi)), ri, b + static_cast<float>(scale_px(3, dpi))}, r, r), br.Get());
-        D2D1_COLOR_F bg = ts.is_error ? pal.danger : pal.text_primary;
-        bg.a = 0.96f;
-        br->SetColor(bg);
-        rt->FillRoundedRectangle(D2D1::RoundedRect({l, t, ri, b}, r, r), br.Get());
-        D2D1_COLOR_F fg = ts.is_error ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f) : pal.bg;
-        fg.a = 1.0f;
-        br->SetColor(fg);
-        rt->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), fmt.Get(), {l + pad_x * 0.5f, t, ri - pad_x * 0.5f, b}, br.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-      }
-      rt->EndDraw();
-    }
+    td.rt->BeginDraw();
+    td.rt->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+    td.br->SetColor(D2D1::ColorF(0, 0, 0, 0.16f));
+    td.rt->FillRoundedRectangle(D2D1::RoundedRect({l, t + static_cast<float>(scale_px(3, dpi)), ri, b + static_cast<float>(scale_px(3, dpi))}, r, r), td.br.Get());
+    D2D1_COLOR_F bg = ts.is_error ? pal.danger : pal.text_primary;
+    bg.a = 0.96f;
+    td.br->SetColor(bg);
+    td.rt->FillRoundedRectangle(D2D1::RoundedRect({l, t, ri, b}, r, r), td.br.Get());
+    D2D1_COLOR_F fg = ts.is_error ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f) : pal.bg;
+    fg.a = 1.0f;
+    td.br->SetColor(fg);
+    td.rt->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), td.fmt.Get(), {l + pad_x * 0.5f, t, ri - pad_x * 0.5f, b}, td.br.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if (td.rt->EndDraw() == D2DERR_RECREATE_TARGET) td.reset_target();
   }
 
   position_toast_window(ts.hwnd, anchor, bw, bh);

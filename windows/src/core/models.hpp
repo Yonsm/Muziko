@@ -659,6 +659,7 @@ struct LocalLibraryPage {
 struct LyricLine {
   double time_sec = 0.0;
   std::string text;
+  std::wstring wtext;
 };
 
 struct ProgressEntry {

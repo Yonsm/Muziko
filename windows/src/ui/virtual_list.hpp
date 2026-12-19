@@ -56,6 +56,7 @@ class VirtualList {
 
   void on_wheel(float delta_y);
   bool step_inertia();  // 返回 true 表示仍在惯性滑动中
+  uint32_t scrollbar_wait_ms() const;
   void scroll_to_index(int idx);
   void scroll_to_index_centered(int idx);
   bool is_index_visible(int idx) const;
@@ -92,7 +93,7 @@ class VirtualList {
     footer_loading_ = loading;
     clamp_scroll();
   }
-  void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); cached_footer_label_.clear(); }
+  void reset_device_resources() { brush_.Reset(); bmp_brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); cached_footer_label_.clear(); }
 
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
               ImageCache& img_cache, const ThemePalette& theme,
@@ -162,6 +163,7 @@ class VirtualList {
 
   ID2D1DeviceContext* cached_dc_ = nullptr;
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
+  Microsoft::WRL::ComPtr<ID2D1BitmapBrush> bmp_brush_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> title_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> title_active_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> empty_fmt_;

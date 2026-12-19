@@ -102,7 +102,7 @@ class DockBar {
   DockHitResult hit_test(float x, float y) const;
   double seek_ratio_for_x(float x) const;
   double volume_ratio_for_x(float x) const;
-  void reset_device_resources() { brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); }
+  void reset_device_resources() { brush_.Reset(); bmp_brush_.Reset(); cached_dc_ = nullptr; icons_.reset(); }
   const IconRenderer& icons() const { return icons_; }
 
   void render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
@@ -124,6 +124,7 @@ class DockBar {
       MainTab::Discover, MainTab::Library, MainTab::Podcast, MainTab::Radio, MainTab::Mine};
   mutable ID2D1DeviceContext* cached_dc_ = nullptr;
   mutable Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
+  mutable Microsoft::WRL::ComPtr<ID2D1BitmapBrush> bmp_brush_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> tab_fmt_;
   mutable Microsoft::WRL::ComPtr<IDWriteTextFormat> left_fmt_;

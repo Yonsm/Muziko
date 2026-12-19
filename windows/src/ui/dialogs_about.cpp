@@ -49,7 +49,9 @@ struct AboutDialogState : DialogBase {
   RECT theme_bar_rc{}, theme_sep_rc{};
   HWND lbl_theme_name = nullptr, btn_mode_light = nullptr, btn_mode_dark = nullptr, btn_mode_auto = nullptr, btn_copy_core = nullptr, btn_proxy = nullptr, lbl_music_dir = nullptr, btn_check_update = nullptr, lbl_check_status = nullptr;
   bool is_danger_static(HWND c) const override { return c == lbl_check_status && check_status_err; }
-  void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerAboutCopyReset); KillTimer(hwnd, kTimerAboutCheckSpin); }
+  void on_destroy(HWND hwnd) override {
+    KillTimer(hwnd, kTimerAboutCopyReset); KillTimer(hwnd, kTimerAboutCheckSpin);
+  }
 };
 
 std::string about_theme_family(const std::string& t) { return (t == "mint" || t == "forest" || t == "mint-auto") ? "green" : (t == "paper" ? "paper" : "red"); }
@@ -79,24 +81,34 @@ void about_scroll_to(HWND hwnd, AboutDialogState* st, int new_y) {
   int dy = st->scroll_y - new_y;
   if (dy == 0) return;
   st->scroll_y = new_y;
-  struct MoveCtx { HWND parent; int dy; };
-  MoveCtx ctx{hwnd, dy};
+  struct CollectCtx { HWND parent; std::vector<HWND>* list; };
+  std::vector<HWND> children;
+  children.reserve(64);
+  CollectCtx ctx{hwnd, &children};
   EnumChildWindows(hwnd, [](HWND c, LPARAM lp) -> BOOL {
-    auto* ctx = reinterpret_cast<MoveCtx*>(lp);
-    if (GetParent(c) != ctx->parent) return TRUE;
-    RECT rc{};
-    if (!GetWindowRect(c, &rc)) return TRUE;
-    MapWindowPoints(HWND_DESKTOP, ctx->parent, reinterpret_cast<POINT*>(&rc), 2);
-    SetWindowPos(c, nullptr, rc.left, rc.top + ctx->dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+    auto* ctx = reinterpret_cast<CollectCtx*>(lp);
+    if (GetParent(c) == ctx->parent) ctx->list->push_back(c);
     return TRUE;
   }, reinterpret_cast<LPARAM>(&ctx));
+  HDWP hdwp = children.empty() ? nullptr : BeginDeferWindowPos(static_cast<int>(children.size()));
+  for (HWND c : children) {
+    RECT rc{};
+    if (!GetWindowRect(c, &rc)) continue;
+    MapWindowPoints(HWND_DESKTOP, hwnd, reinterpret_cast<POINT*>(&rc), 2);
+    if (hdwp) {
+      hdwp = DeferWindowPos(hdwp, c, nullptr, rc.left, rc.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+    } else {
+      SetWindowPos(c, nullptr, rc.left, rc.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+    }
+  }
+  if (hdwp) EndDeferWindowPos(hdwp);
   for (auto& r : st->card_rects) OffsetRect(&r, 0, dy);
   for (auto& r : st->sep_rects) OffsetRect(&r, 0, dy);
   for (auto& r : st->seg_rects) OffsetRect(&r, 0, dy);
   OffsetRect(&st->theme_bar_rc, 0, dy);
   OffsetRect(&st->theme_sep_rc, 0, dy);
   st->update_overlay_sb(hwnd, st->content_h, st->view_h, st->scroll_y, 0, true);
-  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
 LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_ptr<AboutDialogState>& st) {

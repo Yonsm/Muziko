@@ -106,8 +106,15 @@ struct SourcesDialogState : DialogBase {
     update_overlay_sb(hwnd, content_h, view_h, scroll_y, list_rc.top, reveal);
     InvalidateRect(hwnd, &list_rc, FALSE);
   }
+  void invalidate_row(HWND hwnd, int idx) const {
+    if (edit_mode || !hwnd || idx < 0 || idx >= static_cast<int>(res.rows.size())) return;
+    RECT r = row_rect(idx), clip{};
+    if (IntersectRect(&clip, &r, &list_rc)) InvalidateRect(hwnd, &clip, FALSE);
+  }
   bool can_close() override { return !saving; }
-  void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerSrcCopied); }
+  void on_destroy(HWND hwnd) override {
+    KillTimer(hwnd, kTimerSrcCopied);
+  }
 };
 
 void copy_sources_tianshu(HWND hwnd, const std::shared_ptr<SourcesDialogState>& st) {
@@ -180,12 +187,84 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
         draw_round_box(hdc, st->edit_card_rc, S(12), st->tg.surface, st->tg.border, 1);
       }
       if (!st->edit_mode) {
-        draw_round_box(hdc, st->list_rc, S(16), st->tg.card, st->tg.border, 1);
-        int saved = SaveDC(hdc);
         RECT inner = st->list_rc; InflateRect(&inner, -1, -1);
+        int px = st->list_pad_x();
+        int cbsz = S(16);
+        int max_scroll = std::max<int>(0, st->content_h - std::max<int>(1, st->list_rc.bottom - st->list_rc.top));
+        float ox = -static_cast<float>(st->list_rc.left), oy = -static_cast<float>(st->list_rc.top);
+        auto to_f = [&](const RECT& r, float inset = 0.0f) {
+          return D2D1::RectF(static_cast<float>(r.left) + ox + inset, static_cast<float>(r.top) + oy + inset,
+                             static_cast<float>(r.right) + ox - inset, static_cast<float>(r.bottom) + oy - inset);
+        };
+        DialogD2D::get().run(hdc, st->list_rc, [&](ID2D1DCRenderTarget* rt, ID2D1SolidColorBrush* br, float w, float h) {
+          float rad = std::min<float>(static_cast<float>(S(16)), std::min<float>(w, h) * 0.5f);
+          D2D1_ROUNDED_RECT outer = D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), rad, rad);
+          br->SetColor(col_to_d2d(st->tg.card, 1.0f));
+          rt->FillRoundedRectangle(outer, br);
+          br->SetColor(col_to_d2d(st->tg.border, 1.0f));
+          rt->DrawRoundedRectangle(outer, br, 1.0f);
+          rt->PushAxisAlignedClip(D2D1::RectF(1.0f, 1.0f, w - 1.0f, h - 1.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+          float hov_r = static_cast<float>(S(8));
+          float cb_r = static_cast<float>(S(4));
+          float btn_r = static_cast<float>(S(6));
+          float chk_sw = std::max<float>(1.5f, 1.6f * static_cast<float>(st->dpi) / 96.0f);
+          ID2D1StrokeStyle* sst = DialogD2D::get().round_stroke.Get();
+          COLORREF cb_stroke = mix_colorref(st->tg.border, st->tg.text_sec, 0.35f);
+          for (int i = 0; i < static_cast<int>(st->res.rows.size()); ++i) {
+            RECT dr = st->row_rect(i);
+            if (dr.bottom <= inner.top || dr.top >= inner.bottom) continue;
+            const auto& row = st->res.rows[static_cast<size_t>(i)];
+            bool hg = false, up = false, dn = false, del = false;
+            st->row_caps(i, hg, up, dn, del);
+            if (i > 0) {
+              br->SetColor(col_to_d2d(st->tg.border, 1.0f));
+              rt->FillRectangle(D2D1::RectF(static_cast<float>(dr.left + px) + ox, static_cast<float>(dr.top) + oy,
+                                            static_cast<float>(dr.right - px) + ox, static_cast<float>(dr.top + 1) + oy), br);
+            }
+            if (!st->busy && st->hover_row == i && st->hover_btn == 4) {
+              RECT hrc{dr.left + S(6), dr.top + S(2), dr.right - S(6), dr.bottom - S(2)};
+              br->SetColor(col_to_d2d(st->tg.hover, 1.0f));
+              rt->FillRoundedRectangle(D2D1::RoundedRect(to_f(hrc), hov_r, hov_r), br);
+            }
+            int cby = dr.top + (dr.bottom - dr.top - cbsz) / 2;
+            RECT cb{dr.left + px, cby, dr.left + px + cbsz, cby + cbsz};
+            if (row.on) {
+              br->SetColor(col_to_d2d(st->tg.accent, 1.0f));
+              rt->FillRoundedRectangle(D2D1::RoundedRect(to_f(cb), cb_r, cb_r), br);
+              br->SetColor(col_to_d2d(st->tg.on_accent, 1.0f));
+              float cx0 = static_cast<float>(cb.left) + ox, cy0 = static_cast<float>(cb.top) + oy, cw = static_cast<float>(cbsz);
+              rt->DrawLine(D2D1::Point2F(cx0 + cw * 0.24f, cy0 + cw * 0.52f), D2D1::Point2F(cx0 + cw * 0.44f, cy0 + cw * 0.72f), br, chk_sw, sst);
+              rt->DrawLine(D2D1::Point2F(cx0 + cw * 0.44f, cy0 + cw * 0.72f), D2D1::Point2F(cx0 + cw * 0.78f, cy0 + cw * 0.30f), br, chk_sw, sst);
+            } else {
+              D2D1_ROUNDED_RECT cbr = D2D1::RoundedRect(to_f(cb, 0.5f), cb_r, cb_r);
+              br->SetColor(col_to_d2d(st->tg.card, 1.0f));
+              rt->FillRoundedRectangle(cbr, br);
+              br->SetColor(col_to_d2d(cb_stroke, 1.0f));
+              rt->DrawRoundedRectangle(cbr, br, 1.0f);
+            }
+            for (int b = 1; b <= 3; ++b) {
+              if (b < 3 && !hg) continue;
+              bool en = !st->busy && ((b == 1 && up) || (b == 2 && dn) || (b == 3 && del));
+              bool hov = en && st->hover_row == i && st->hover_btn == b;
+              RECT brc = st->row_btn_rect(dr, b);
+              COLORREF bfill = hov ? st->tg.hover : (en ? st->tg.bg : mix_colorref(st->tg.card, st->tg.bg, 0.45f));
+              COLORREF bstroke = hov ? mix_colorref(st->tg.border, st->tg.text_sec, 0.30f)
+                                     : (en ? st->tg.border : mix_colorref(st->tg.card, st->tg.border, 0.50f));
+              D2D1_ROUNDED_RECT brr = D2D1::RoundedRect(to_f(brc, 0.5f), btn_r, btn_r);
+              br->SetColor(col_to_d2d(bfill, 1.0f));
+              rt->FillRoundedRectangle(brr, br);
+              br->SetColor(col_to_d2d(bstroke, 1.0f));
+              rt->DrawRoundedRectangle(brr, br, 1.0f);
+            }
+          }
+          br->SetColor(col_to_d2d(st->tg.border, 1.0f));
+          if (st->scroll_y > 2) rt->FillRectangle(D2D1::RectF(1.0f, 1.0f, w - 1.0f, 2.0f), br);
+          if (st->scroll_y < max_scroll - 2) rt->FillRectangle(D2D1::RectF(1.0f, h - 2.0f, w - 1.0f, h - 1.0f), br);
+          rt->PopAxisAlignedClip();
+        });
+        int saved = SaveDC(hdc);
         IntersectClipRect(hdc, inner.left, inner.top, inner.right, inner.bottom);
         SetBkMode(hdc, TRANSPARENT);
-        int px = st->list_pad_x();
         static const wchar_t* kGlyphs[3] = {L"↑", L"↓", L"✕"};
         for (int i = 0; i < static_cast<int>(st->res.rows.size()); ++i) {
           RECT dr = st->row_rect(i);
@@ -193,32 +272,9 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
           const auto& row = st->res.rows[static_cast<size_t>(i)];
           bool hg = false, up = false, dn = false, del = false;
           st->row_caps(i, hg, up, dn, del);
-          if (i > 0) {
-            RECT sep{dr.left + px, dr.top, dr.right - px, dr.top + 1};
-            FillRect(hdc, &sep, st->tg.br_border);
-          }
-          if (!st->busy && st->hover_row == i && st->hover_btn == 4) {
-            RECT hrc{dr.left + S(6), dr.top + S(2), dr.right - S(6), dr.bottom - S(2)};
-            draw_round_box(hdc, hrc, S(8), st->tg.hover, st->tg.hover, 0);
-          }
-          int cbsz = S(16), cby = dr.top + (dr.bottom - dr.top - cbsz) / 2;
-          RECT cb{dr.left + px, cby, dr.left + px + cbsz, cby + cbsz};
-          if (row.on) {
-            draw_round_box(hdc, cb, S(4), st->tg.accent, st->tg.accent, 0);
-            DialogD2D::get().run(hdc, cb, [&](ID2D1DCRenderTarget* rt, ID2D1SolidColorBrush* br, float w, float h) {
-              br->SetColor(col_to_d2d(st->tg.on_accent, 1.0f));
-              float sw = std::max<float>(1.5f, 1.6f * static_cast<float>(st->dpi) / 96.0f);
-              ID2D1StrokeStyle* sst = DialogD2D::get().round_stroke.Get();
-              rt->DrawLine(D2D1::Point2F(w * 0.24f, h * 0.52f), D2D1::Point2F(w * 0.44f, h * 0.72f), br, sw, sst);
-              rt->DrawLine(D2D1::Point2F(w * 0.44f, h * 0.72f), D2D1::Point2F(w * 0.78f, h * 0.30f), br, sw, sst);
-            });
-          } else {
-            COLORREF cb_stroke = mix_colorref(st->tg.border, st->tg.text_sec, 0.35f);
-            draw_round_box(hdc, cb, S(4), st->tg.card, cb_stroke, 1);
-          }
           int level = (row.id.find('.') != std::string::npos) ? 2 : (row.id.find(':') != std::string::npos ? 1 : 0);
           int btn_left = st->row_btn_rect(dr, hg ? 1 : 3).left;
-          RECT trc{cb.right + S(8), dr.top, btn_left - S(8), dr.bottom};
+          RECT trc{dr.left + px + cbsz + S(8), dr.top, btn_left - S(8), dr.bottom};
           HGDIOBJ old_f = SelectObject(hdc, level == 0 ? st->bold_font : st->font);
           SetTextColor(hdc, level == 2 ? st->tg.text_sec : st->tg.text);
           std::wstring lbl = utf8_to_wide(row.label);
@@ -228,21 +284,14 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
             if (b < 3 && !hg) continue;
             bool en = !st->busy && ((b == 1 && up) || (b == 2 && dn) || (b == 3 && del));
             bool hov = en && st->hover_row == i && st->hover_btn == b;
-            RECT br = st->row_btn_rect(dr, b);
-            COLORREF bfill = hov ? st->tg.hover : (en ? st->tg.bg : mix_colorref(st->tg.card, st->tg.bg, 0.45f));
-            COLORREF bstroke = hov ? mix_colorref(st->tg.border, st->tg.text_sec, 0.30f)
-                                   : (en ? st->tg.border : mix_colorref(st->tg.card, st->tg.border, 0.50f));
-            draw_round_box(hdc, br, S(6), bfill, bstroke, 1);
+            RECT brc = st->row_btn_rect(dr, b);
             COLORREF fg = !en ? mix_colorref(st->tg.card, st->tg.text_sec, 0.35f)
                               : (hov ? (b == 3 ? st->tg.danger : st->tg.text) : st->tg.text_sec);
             SetTextColor(hdc, fg);
-            DrawTextW(hdc, kGlyphs[b - 1], -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            DrawTextW(hdc, kGlyphs[b - 1], -1, &brc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
           }
           SelectObject(hdc, old_f);
         }
-        int max_scroll = std::max<int>(0, st->content_h - std::max<int>(1, st->list_rc.bottom - st->list_rc.top));
-        if (st->scroll_y > 2) { RECT et{inner.left, inner.top, inner.right, inner.top + 1}; FillRect(hdc, &et, st->tg.br_border); }
-        if (st->scroll_y < max_scroll - 2) { RECT eb{inner.left, inner.bottom - 1, inner.right, inner.bottom}; FillRect(hdc, &eb, st->tg.br_border); }
         RestoreDC(hdc, saved);
       }
       return 0;
@@ -252,15 +301,18 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
         int nr = -1, nb = 0;
         st->hit_test({static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}, nr, nb);
         if (nr != st->hover_row || nb != st->hover_btn) {
+          int prev_row = st->hover_row;
           st->hover_row = nr; st->hover_btn = nb;
-          InvalidateRect(hwnd, &st->list_rc, FALSE);
+          st->invalidate_row(hwnd, prev_row);
+          if (nr != prev_row) st->invalidate_row(hwnd, nr);
         }
       }
       return 0;
     case WM_MOUSELEAVE:
       if (st->hover_row != -1 || st->hover_btn != 0) {
+        int prev_row = st->hover_row;
         st->hover_row = -1; st->hover_btn = 0;
-        if (!st->edit_mode) InvalidateRect(hwnd, &st->list_rc, FALSE);
+        st->invalidate_row(hwnd, prev_row);
       }
       return 0;
     case WM_SETCURSOR:

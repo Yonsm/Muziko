@@ -223,6 +223,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSELEAVE: {
       bool changed = list_.on_mouse_leave();
+      sync_scrollbar_timer();
       if (popup_menu_.open && popup_menu_.hover_idx != -1) {
         popup_menu_.hover_idx = -1;
         changed = true;
@@ -469,8 +470,9 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           invalidate(false);
         }
       } else if (wp == kTimerInertia) {
+        float prev_sy = list_.scroll_y();
         bool keep = list_.step_inertia();
-        if (overlay_ == OverlayMode::None) sync_search_edit_layout();
+        if (overlay_ == OverlayMode::None && std::fabs(list_.scroll_y() - prev_sy) > 0.01f) sync_search_edit_layout();
         if (chip_scroll_anim_) {
           float diff = chip_scroll_target_x_ - chip_scroll_x_;
           if (std::fabs(diff) < 0.6f) {
@@ -485,7 +487,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           float t = static_cast<float>(GetTickCount64() - overlay_anim_start_ms_) / overlay_anim_dur_;
           if (t >= 1.0f) {
             if (overlay_closing_) {
-              if (!keep) KillTimer(hwnd_, kTimerInertia);
+              if (!keep) stop_inertia_timer();
               finish_close_overlay();
               return 0;
             }
@@ -497,8 +499,15 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
             keep = true;
           }
         }
-        if (!keep) {
-          KillTimer(hwnd_, kTimerInertia);
+        if (keep) {
+          start_inertia_timer();
+        } else if (uint32_t wait_ms = list_.scrollbar_wait_ms(); wait_ms > 0U) {
+          if (inertia_timer_ms_ != wait_ms) {
+            SetTimer(hwnd_, kTimerInertia, wait_ms, nullptr);
+            inertia_timer_ms_ = wait_ms;
+          }
+        } else {
+          stop_inertia_timer();
         }
         invalidate(false);
       } else if (wp == kTimerSearchDebounce) {
@@ -919,6 +928,29 @@ void MainWindow::drain_app_messages() {
   }
 }
 
+void MainWindow::start_inertia_timer() {
+  if (hwnd_ && inertia_timer_ms_ != 16U) {
+    SetTimer(hwnd_, kTimerInertia, 16, nullptr);
+    inertia_timer_ms_ = 16U;
+  }
+}
+
+void MainWindow::stop_inertia_timer() {
+  if (hwnd_ && inertia_timer_ms_ != 0U) {
+    KillTimer(hwnd_, kTimerInertia);
+    inertia_timer_ms_ = 0U;
+  }
+}
+
+void MainWindow::sync_scrollbar_timer() {
+  if (!hwnd_ || inertia_timer_ms_ == 16U) return;
+  uint32_t wait_ms = list_.scrollbar_wait_ms();
+  if (wait_ms > 0U && inertia_timer_ms_ != wait_ms) {
+    SetTimer(hwnd_, kTimerInertia, wait_ms, nullptr);
+    inertia_timer_ms_ = wait_ms;
+  }
+}
+
 void MainWindow::on_destroy() {
   // 1. 立即关闭门控，阻止所有后台线程继续向已销毁窗口投递或回调
   ++req_gen_;
@@ -927,7 +959,7 @@ void MainWindow::on_destroy() {
   gate_->hwnd.store(nullptr);
 
   KillTimer(hwnd_, kTimerPlayback);
-  KillTimer(hwnd_, kTimerInertia);
+  stop_inertia_timer();
   KillTimer(hwnd_, kTimerRescan);
   KillTimer(hwnd_, kTimerSearchDebounce);
   KillTimer(hwnd_, kTimerUpdateCheck);

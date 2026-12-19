@@ -221,7 +221,11 @@ class MainWindow {
   bool popup_overlaps_search() const;
   void sync_search_edit_layout();
   void set_search_edit_text(const std::string& utf8);
+  std::string read_search_edit_text() const;
   std::string get_search_edit_text() const;
+  void start_inertia_timer();
+  void stop_inertia_timer();
+  void sync_scrollbar_timer();
   void focus_search_bar();
   void clear_inline_search();
   void submit_inline_search(const std::string& raw_input);
@@ -252,6 +256,7 @@ class MainWindow {
   std::shared_ptr<TaskGate> gate_;
   D2DContext d2d_;
   Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
+  Microsoft::WRL::ComPtr<ID2D1BitmapBrush> np_bmp_brush_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> title_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> btn_fmt_;
   Microsoft::WRL::ComPtr<IDWriteTextFormat> lrc_fmt_;
@@ -293,6 +298,8 @@ class MainWindow {
   WNDPROC search_edit_orig_proc_ = nullptr;
   HFONT search_edit_font_ = nullptr;
   HBRUSH search_edit_brush_ = nullptr;
+  uint32_t inertia_timer_ms_ = 0;
+  std::string search_edit_text_;
   bool search_focused_ = false;
   bool search_syncing_text_ = false;
   bool search_ime_composing_ = false;
@@ -426,6 +433,9 @@ class MainWindow {
   std::string cached_tag_key_;
   float cached_tag_dpi_ = 0.0f;
   std::vector<std::pair<std::wstring, float>> cached_tags_;
+  float cached_brand_w_ = 0.0f;
+  float cached_brand_dpi_ = 0.0f;
+  bool cached_brand_zh_ = false;
   bool tab_bar_active(uint64_t now) const { return (active_tab_ == MainTab::Library && local_scanning_) || (tab_loading_since_ms_ > 0 && active_tab_ == tab_loading_tab_) || now < scan_bar_hide_ms_; }
   void set_tab_loading(MainTab tab, bool on) {
     if (on) { tab_loading_tab_ = tab; tab_loading_since_ms_ = GetTickCount64(); sync_scan_bar(true); }

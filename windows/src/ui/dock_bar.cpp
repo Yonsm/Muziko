@@ -220,6 +220,7 @@ bool DockBar::ensure_resources(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite) 
   if (!dc || !dwrite) return false;
   if (cached_dc_ != dc || !brush_) {
     brush_.Reset();
+    bmp_brush_.Reset();
     cached_dc_ = dc;
     if (FAILED(dc->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), brush_.GetAddressOf())) || !brush_) {
       return false;
@@ -337,16 +338,18 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       if (bmp) {
         brush->SetColor(theme.surface_hover);
         dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), brush);
-        Microsoft::WRL::ComPtr<ID2D1BitmapBrush> bmp_brush;
-        if (SUCCEEDED(dc->CreateBitmapBrush(bmp, bmp_brush.GetAddressOf())) && bmp_brush) {
+        if (!bmp_brush_) dc->CreateBitmapBrush(bmp, bmp_brush_.GetAddressOf());
+        else bmp_brush_->SetBitmap(bmp);
+        if (bmp_brush_) {
           auto bsz = bmp->GetSize();
           if (bsz.width > 0.0f && bsz.height > 0.0f) {
-            bmp_brush->SetTransform(
+            bmp_brush_->SetTransform(
                 D2D1::Matrix3x2F::Scale((cov_rc.right - cov_rc.left) / bsz.width,
                                         (cov_rc.bottom - cov_rc.top) / bsz.height) *
                 D2D1::Matrix3x2F::Translation(cov_rc.left, cov_rc.top));
-            dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), bmp_brush.Get());
+            dc->FillRoundedRectangle(D2D1::RoundedRect(cov_rc, cov_r, cov_r), bmp_brush_.Get());
           }
+          bmp_brush_->SetBitmap(nullptr);
         } else {
           dc->DrawBitmap(bmp, cov_rc);
         }

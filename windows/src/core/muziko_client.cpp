@@ -598,7 +598,10 @@ bool MuzikoClient::fetch_lyric(const TrackItem& track, std::vector<LyricLine>& l
     lines_out.reserve(arr->size());
     for (const auto& item : *arr) {
       std::string text = item.str("text");
-      if (!text.empty()) lines_out.push_back(LyricLine{item.number("t", 0.0), std::move(text)});
+      if (!text.empty()) {
+        std::wstring wt = utf8_to_wide(text);
+        lines_out.push_back(LyricLine{item.number("t", 0.0), std::move(text), std::move(wt)});
+      }
     }
   }
   return true;
