@@ -226,7 +226,7 @@ flowchart LR
 | `build-apple.yml` | 构建 macOS / iOS 应用包 |
 | `build-linux.yml` | 静态链接 `libmuziko.a` 编译 GTK4 原生客户端、执行无头冒烟测试并打包 `.deb` 与 `AppImage` |
 | `build-windows.yml` | MinGW 静态链接 `libmuziko.a` 编译单文件 Win32/D2D 原生客户端并打包便携压缩包 |
-| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至 Android，0.7.0 扩展至 Apple，0.9.0 扩展至 Linux，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
+| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至 Android，0.7.0 扩展至 Apple，0.9.0 扩展至 Linux，1.0.0 扩展至 Windows 实现全平台正式发布）；传入 `release_tag` 时校验构建提交 SHA、生成 `latest.json` 并创建 GitHub Release |
 
 ### 2. 分支策略
 
@@ -238,7 +238,7 @@ server  ← 基准分支（server/、LICENSE、DISCLAIMER.md、.gitignore、vers
   ├── windows  ← 基于 server，仅包含 windows/ 与 build-windows.yml
   └── meta     ← 基于 server，仅包含 docs/、根 README.md、CHANGELOG.md、根目录辅助脚本与 release.yml（项目元信息与发布编排）
 
-main    ← 稳定发布主线：0.5.0 指向 server + meta，0.6.0 合入 android，0.7.0 合入 apple，0.9.0 合入 linux，后续逐端验收合入并打无 v 标签（0.5.0 → 0.6.0 → 0.7.0 → …）
+main    ← 稳定发布主线：0.5.0 指向 server + meta，0.6.0 合入 android，0.7.0 合入 apple，0.9.0 合入 linux，1.0.0 合入 windows 实现全平台正式发布，打无 v 标签（0.5.0 → … → 1.0.0）
 dev     ← 日常全端集成开发分支：周期内在线性历史中按功能波次交织开发（允许随时 amend / rebase / 重写），封版时拆回 6 分支并重新五路章鱼合并作为下一周期基线
 page    ← 独立产品主页分支（双语官网 / GitHub Pages）
 ```

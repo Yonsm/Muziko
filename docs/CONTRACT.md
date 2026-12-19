@@ -112,7 +112,8 @@ Web 端数据存在浏览器 `localStorage`，可通过 `/rpc/userdata_get` 和 
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`about`、`library`（含零结果后置迁移导入）、`library_delete`、`rescan`、`search`（支持 `offset` 分页与 `hasMore`）、`boards`、`board`、`playlists`、`playlist`（`offset=0 && limit>100` 自动翻页至 500 首上限）、`playlist_export*`、`url`（支持 `next` 延时 5 秒预取下一首）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`sources`、`vip*`、`transfer_*`、`userdata_get`、`userdata_put`（本机 C-ABI 另有 `cancel_downloads`） |
+| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`about`、`check_update`、`library`（含零结果后置迁移导入）、`library_delete`、`rescan`、`search`（支持 `offset` 分页与 `hasMore`）、`boards`、`board`、`playlists`、`playlist`（`offset=0 && limit>100` 自动翻页至 500 首上限）、`playlist_export*`、`url`（支持 `next` 延时 5 秒预取下一首）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`sources`、`vip*`、`transfer_*`、`userdata_get`、`userdata_put`（本机 C-ABI 另有 `cancel_downloads`） |
+| `GET /api/update` | 全端统一检查更新接口（`latest.json` + GitHub Releases 双源容错，按平台/架构/包形态匹配目标产物并返回版本号、更新日志与校验信息） |
 | `GET/POST /t/{token}` | 局域网三合一双向数据迁移临时页面（5 分钟有效，读后消费支持连续传输，不暴露永久令牌） |
 | `GET /pic?file=<rel>` | 本地曲库内嵌封面字节提取 |
 | `GET /lib/<rel>` | 本地曲库音频文件流（支持 `Range` 断点续传） |

@@ -150,7 +150,7 @@ bash server/deploy.sh root@host 密码 [音乐目录]
 | Android | 已验收 | `app-daemon`（内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](android/README.md) |
 | Apple | 已验收 | macOS 14+ / iOS 16+ / iPadOS 16+（Swift 6 + SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](apple/README.md) |
 | Linux | 已验收 | GTK4 + Vala + GStreamer + MPRIS2（`.deb` / AppImage） | 内置 C-ABI 核心 + 可连远程 Server | [linux/README.md](linux/README.md) |
-| Windows | 已对齐 | Win32 + Direct2D + Media Foundation + SMTC（x64 便携版，全面对齐 macOS 交互/主题并支持单文件原地更新） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](windows/README.md) |
+| Windows | 已验收 | Win32 + Direct2D + Media Foundation + SMTC（x64 便携版，全面对齐 macOS 交互/主题并支持单文件原地更新） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](windows/README.md) |
 
 ## 远程服务
 
