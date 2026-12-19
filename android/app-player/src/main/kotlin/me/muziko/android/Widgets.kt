@@ -87,7 +87,7 @@ internal fun Context.segTabButton(label: String, textSp: Float = 13.5f, padHDp: 
 internal fun Context.styleSegTab(btn: TextView, active: Boolean, t: MuzikoTheme, locked: Boolean = false, chipStyle: Boolean = false) {
     val fill = if (locked || !active) Color.TRANSPARENT else if (chipStyle) t.text else t.card
     btn.background = focusableBg(fill, dp(999), t.accent, ripple = false)
-    btn.setTextColor(if (locked) t.text else if (active) (if (chipStyle) t.card else t.text) else t.text2)
+    btn.setTextColor(if (locked) t.text2 else if (active) (if (chipStyle) t.card else t.text) else t.text2)
 }
 
 internal fun Context.cardBorderBg(fillColor: Int, strokeColor: Int, radius: Int) = GradientDrawable().apply {

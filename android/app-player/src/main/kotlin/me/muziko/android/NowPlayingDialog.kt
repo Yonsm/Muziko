@@ -411,10 +411,10 @@ internal class NowPlayingDialog(
 
         segWrap = ctx.segTrack()
         tabNowBtn = segButton(tr("封面", "Cover")) {
-            if (isThreeColLayout) focusLeftColumn() else switchPanel(0)
+            if (isThreeColLayout) { leftScroll?.smoothScrollTo(0, 0); focusLeftColumn() } else switchPanel(0)
         }
         tabLyricBtn = segButton(tr("歌词", "Lyrics")) {
-            if (isThreeColLayout) scrollToActiveLyric(force = true, instant = false) else switchPanel(2)
+            if (isThreeColLayout) { lyricUserScrollUntilMs = 0L; scrollToActiveLyric(force = true, instant = false) } else switchPanel(2)
         }
         tabQueueBtn = segButton(tr("队列 (0)", "Queue (0)")) {
             if (isThreeColLayout) toggleQueueLocateOrTop() else switchPanel(1)
@@ -1082,7 +1082,14 @@ internal class NowPlayingDialog(
             else -> when (idx) { 1 -> 1; 2 -> 2; else -> 0 }
         }
         val changed = clamped != activePanel
-        if (animate && !changed && clamped == 1 && !isThreeColLayout) { toggleQueueLocateOrTop(); return }
+        if (animate && !changed && !isThreeColLayout) {
+            when (clamped) {
+                0 -> leftScroll?.smoothScrollTo(0, 0)
+                1 -> toggleQueueLocateOrTop()
+                2 -> { lyricUserScrollUntilMs = 0L; scrollToActiveLyric(force = true, instant = false) }
+            }
+            return
+        }
         val prevFocus = if (::rootView.isInitialized) rootView.findFocus() else null
         val prevPanel = activePanel
         activePanel = clamped
@@ -1119,6 +1126,7 @@ internal class NowPlayingDialog(
 
     private fun updateSegTabs() {
         val t = th
+        segWrap.alpha = if (isThreeColLayout) 0.72f else 1f
         ctx.styleSegTab(tabNowBtn, !hasSplitLyrics && activePanel == 0, t, locked = isThreeColLayout)
         ctx.styleSegTab(tabLyricBtn, (hasSplitLyrics && activePanel != 1) || (!hasSplitLyrics && activePanel == 2), t, locked = isThreeColLayout)
         ctx.styleSegTab(tabQueueBtn, activePanel == 1, t, locked = isThreeColLayout)
