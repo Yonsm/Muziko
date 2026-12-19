@@ -538,8 +538,7 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       if (st->is_qr && st->cur_meta().supports_qr) {
         st->qr.paint(hdc, st->dpi, st->tg, st->f_small);
       } else if (st->edit_card_rc.right > st->edit_card_rc.left) {
-        bool focused = (GetFocus() == st->edit_cookie);
-        draw_round_box(hdc, st->edit_card_rc, st->S(12), st->tg.surface, focused ? st->tg.accent : st->tg.border, 1);
+        draw_round_box(hdc, st->edit_card_rc, st->S(12), st->tg.surface, st->tg.border, 1);
       }
       return 0;
     }
@@ -975,8 +974,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       if (st->tab == 0 && st->has_lan) {
         st->qr.paint(bp.dc(), st->dpi, st->tg, st->f_small);
       } else if (st->tab == 1 && st->edit_card_rc.right > st->edit_card_rc.left) {
-        bool focused = (GetFocus() == st->hwnd_edit);
-        draw_round_box(bp.dc(), st->edit_card_rc, st->S(12), st->tg.surface, focused ? st->tg.accent : st->tg.border, 1);
+        draw_round_box(bp.dc(), st->edit_card_rc, st->S(12), st->tg.surface, st->tg.border, 1);
       }
       return 0;
     }
