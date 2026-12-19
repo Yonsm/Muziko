@@ -174,7 +174,7 @@ func (p *OnlineProvider) doPlaylistReq(ctx context.Context, method, rawURL strin
 		data, _, err := doWithHosts(withSigner(ctx, p.src.Sign), p.cli, p.src.Hosts, method, rawURL, query, body, hdrs, ck, needCookie, raw, vars)
 		if err != nil {
 			if needCookie && ck != "" && strings.Contains(err.Error(), "状态码 401") {
-				p.RecordTokenResult(false, "登录态已失效（HTTP 401）")
+				p.RecordTokenResult(false, "HTTP 401")
 				return nil, fmt.Errorf("%s 登录态已失效，请重新登录", p.src.Name)
 			}
 			return nil, err
@@ -200,7 +200,11 @@ func (p *OnlineProvider) doPlaylistReq(ctx context.Context, method, rawURL strin
 				}
 			}
 			if needCookie && ck != "" && isAuthExpiredErr(code, msg) {
-				p.RecordTokenResult(false, "登录态已失效（"+detail+"）")
+				reason := ""
+				if code != "" {
+					reason = "code=" + code
+				}
+				p.RecordTokenResult(false, reason)
 				return nil, fmt.Errorf("%s 登录态已失效，请重新登录（%s）", p.src.Name, detail)
 			}
 			if detail != "" {
