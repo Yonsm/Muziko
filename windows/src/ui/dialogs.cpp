@@ -361,6 +361,7 @@ void draw_theme_swatch(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, COLO
   HDC hdc = buf.dc(); RECT lrc = buf.rc();
   bool disabled = (dis->itemState & ODS_DISABLED) != 0;
   bool hov = !disabled && is_btn_hovered(dis->hwndItem);
+  COLORREF host = on_card ? tg.card : tg.bg;
   FillRect(hdc, &lrc, on_card ? tg.br_card : tg.br_bg);
   DialogD2D::get().run(hdc, lrc, [&](ID2D1DCRenderTarget* rt, ID2D1SolidColorBrush* br, float fw, float fh) {
     float cx = fw * 0.5f, cy = fh * 0.5f;
@@ -370,8 +371,8 @@ void draw_theme_swatch(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, COLO
       rt->DrawEllipse(D2D1::Ellipse({cx, cy}, r + static_cast<float>(scale_px(2, dpi)), r + static_cast<float>(scale_px(2, dpi))), br,
                       std::max<float>(1.6f, static_cast<float>(scale_px(2, dpi))));
     }
-    COLORREF fc1 = disabled ? mix_colorref(tg.card, c1, 0.32f) : c1;
-    COLORREF fc2 = disabled ? mix_colorref(tg.card, c2, 0.32f) : c2;
+    COLORREF fc1 = disabled ? mix_colorref(host, c1, 0.32f) : c1;
+    COLORREF fc2 = disabled ? mix_colorref(host, c2, 0.32f) : c2;
     br->SetColor(col_to_d2d(fc1, 1.0f));
     rt->FillEllipse(D2D1::Ellipse({cx, cy}, r, r), br);
     if (fc1 != fc2) {
@@ -391,7 +392,7 @@ void draw_theme_swatch(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, COLO
         }
       }
     }
-    br->SetColor(col_to_d2d((active && !disabled) ? tg.card : tg.border, 1.0f));
+    br->SetColor(col_to_d2d((active && !disabled) ? host : tg.border, 1.0f));
     rt->DrawEllipse(D2D1::Ellipse({cx, cy}, r, r), br, 1.0f);
   });
 }
@@ -644,7 +645,6 @@ LRESULT CALLBACK multiline_edit_cue_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
   } else if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
     InvalidateRect(hwnd, nullptr, TRUE);
-    if (HWND p = GetParent(hwnd)) InvalidateRect(p, nullptr, FALSE);
   }
   if (msg == WM_PAINT || msg == WM_SIZE || msg == WM_SETTEXT || msg == WM_CHAR || msg == WM_KEYUP || msg == WM_PASTE) { RECT r{}; SendMessageW(hwnd, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&r)); bool need = SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0) * scale_px(17, cue->dpi) > (r.bottom - r.top); if (need != ((GetWindowLongW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0)) ShowScrollBar(hwnd, SB_VERT, need); }
   return res;

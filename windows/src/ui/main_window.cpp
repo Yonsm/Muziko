@@ -133,9 +133,11 @@ LRESULT CALLBACK MainWindow::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
   if (msg == WM_GETMINMAXINFO) {
     auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
     UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
-    float scale = dpi > 0 ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
-    mmi->ptMinTrackSize.x = static_cast<LONG>(360.0f * scale);
-    mmi->ptMinTrackSize.y = static_cast<LONG>(480.0f * scale);
+    if (dpi == 0) dpi = 96;
+    RECT rc{0, 0, MulDiv(360, static_cast<int>(dpi), 96), MulDiv(480, static_cast<int>(dpi), 96)};
+    AdjustWindowRectExForDpi(&rc, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
+    mmi->ptMinTrackSize.x = rc.right - rc.left;
+    mmi->ptMinTrackSize.y = rc.bottom - rc.top;
     return 0;
   }
   MainWindow* self = nullptr;

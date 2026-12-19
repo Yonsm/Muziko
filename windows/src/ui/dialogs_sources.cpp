@@ -185,8 +185,7 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       auto S = [&](int d) { return st->S(d); };
       { COLORREF tbg = seg_track_bg(st->tg, false); draw_round_box(hdc, st->tab_seg_rc, (st->tab_seg_rc.bottom - st->tab_seg_rc.top) / 2, tbg, tbg, 0); }
       if (st->edit_mode && st->edit_card_rc.right > st->edit_card_rc.left) {
-        bool focused = (GetFocus() == st->ed);
-        draw_round_box(hdc, st->edit_card_rc, S(12), st->tg.surface, focused ? st->tg.accent : st->tg.border, 1);
+        draw_round_box(hdc, st->edit_card_rc, S(12), st->tg.surface, st->tg.border, 1);
       }
       if (!st->edit_mode) {
         draw_round_box(hdc, st->list_rc, S(16), st->tg.card, st->tg.border, 1);

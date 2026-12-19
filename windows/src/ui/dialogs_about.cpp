@@ -46,7 +46,7 @@ struct AboutDialogState : DialogBase {
   std::mutex check_mu;
   UpdateInfo check_result{}, available_update_info{};
   std::vector<RECT> card_rects, sep_rects, seg_rects;
-  RECT theme_sep_rc{};
+  RECT theme_bar_rc{}, theme_sep_rc{};
   HWND lbl_theme_name = nullptr, btn_mode_light = nullptr, btn_mode_dark = nullptr, btn_mode_auto = nullptr, btn_copy_core = nullptr, btn_proxy = nullptr, lbl_music_dir = nullptr, btn_check_update = nullptr, lbl_check_status = nullptr;
   bool is_danger_static(HWND c) const override { return c == lbl_check_status && check_status_err; }
   void on_destroy(HWND hwnd) override { KillTimer(hwnd, kTimerAboutCopyReset); KillTimer(hwnd, kTimerAboutCheckSpin); }
@@ -93,6 +93,7 @@ void about_scroll_to(HWND hwnd, AboutDialogState* st, int new_y) {
   for (auto& r : st->card_rects) OffsetRect(&r, 0, dy);
   for (auto& r : st->sep_rects) OffsetRect(&r, 0, dy);
   for (auto& r : st->seg_rects) OffsetRect(&r, 0, dy);
+  OffsetRect(&st->theme_bar_rc, 0, dy);
   OffsetRect(&st->theme_sep_rc, 0, dy);
   st->update_overlay_sb(hwnd, st->content_h, st->view_h, st->scroll_y, 0, true);
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -113,7 +114,7 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       y += S(22);
 
       int card1_top = y, row_h = S(42), rx = pad + S(16), lbl_w = S(88), ctrl_x = rx + lbl_w + S(8), ctrl_right = pad + card_w - S(16), ctrl_w = ctrl_right - ctrl_x, cur_y = card1_top;
-      const int btn_h = S(28), btn_w = S(78), act_gap = S(6);
+      const int btn_h = S(32), btn_w = S(78), act_gap = S(6);
       bool first_row = true;
       auto begin_row = [&](const wchar_t* label) {
         if (!first_row) st->sep_rects.push_back({rx, cur_y, ctrl_right, cur_y + 1});
@@ -149,17 +150,19 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
         cur_y += row_h;
       };
 
-      // Row 1: 界面主题 (右侧圆点，名称在圆点左侧)
+      // Row 1: 界面主题（32px 胶囊外框 + 18px 双组圆点，对齐 DESIGN.md）
       begin_row(tr(L"界面主题", L"Theme"));
       {
-        int dot_sz = S(26), dot_gap = S(4), sep_gap_l = S(8), sep_gap_r = S(9);
+        int bar_h = S(32), bar_pad_x = S(8), dot_sz = S(26), dot_gap = S(4), sep_gap_l = S(8), sep_gap_r = S(9);
         int dots_w = 6 * dot_sz + 4 * dot_gap + sep_gap_l + 1 + sep_gap_r;
-        int dx = ctrl_right - dots_w, dy = cur_y + (row_h - dot_sz) / 2;
+        int bar_w = dots_w + bar_pad_x * 2, bar_x = ctrl_right - bar_w, bar_y = cur_y + (row_h - bar_h) / 2;
+        st->theme_bar_rc = {bar_x, bar_y, bar_x + bar_w, bar_y + bar_h};
+        int dx = bar_x + bar_pad_x, dy = bar_y + (bar_h - dot_sz) / 2;
         for (int id : {kIdAboutThemeRed, kIdAboutThemeGreen, kIdAboutThemePaper}) {
           mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, id, f_small);
           dx += dot_sz + (id == kIdAboutThemePaper ? sep_gap_l : dot_gap);
         }
-        st->theme_sep_rc = {dx, cur_y + S(11), dx + 1, cur_y + row_h - S(11)};
+        st->theme_sep_rc = {dx, bar_y + S(8), dx + 1, bar_y + bar_h - S(8)};
         dx += 1 + sep_gap_r;
         st->btn_mode_light = mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, kIdAboutThemeLight, f_small); dx += dot_sz + dot_gap;
         st->btn_mode_dark = mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, kIdAboutThemeDark, f_small); dx += dot_sz + dot_gap;
@@ -286,6 +289,7 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       for (const auto& r : st->card_rects) draw_round_box(hdc, r, st->S(16), st->tg.card, st->tg.border, 1.0f);
       for (const auto& s : st->sep_rects) FillRect(hdc, &s, st->tg.br_border);
       for (const auto& sr : st->seg_rects) { COLORREF tbg = seg_track_bg(st->tg, true); draw_round_box(hdc, sr, (sr.bottom - sr.top) / 2, tbg, tbg, 0); }
+      if (st->theme_bar_rc.right > st->theme_bar_rc.left) draw_round_box(hdc, st->theme_bar_rc, (st->theme_bar_rc.bottom - st->theme_bar_rc.top) / 2, st->tg.bg, st->tg.border, 1);
       if (st->theme_sep_rc.right > st->theme_sep_rc.left) FillRect(hdc, &st->theme_sep_rc, st->tg.br_border);
       return 0;
     }
@@ -298,7 +302,7 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
               {RGB(241, 235, 224), RGB(154, 74, 26)}, {RGB(250, 250, 252), RGB(236, 238, 242)}, {RGB(24, 24, 29), RGB(12, 12, 16)}, {RGB(248, 248, 250), RGB(24, 24, 29)}};
           int idx = id - kIdAboutThemeRed;
           bool act = (idx == 0 && fam == "red") || (idx == 1 && fam == "green") || (idx == 2 && fam == "paper") || (idx >= 3 && fam != "paper" && mode == idx - 3);
-          draw_theme_swatch(dis, st->tg, kSw[idx][0], kSw[idx][1], act, st->dpi, true); return TRUE;
+          draw_theme_swatch(dis, st->tg, kSw[idx][0], kSw[idx][1], act, st->dpi, false); return TRUE;
         }
         if (id == kIdAboutCheckUpdate) {
           if (st->checking_update) draw_themed_button_spinner(dis, st->tg, st->dpi, st->check_spin_frame, true);
