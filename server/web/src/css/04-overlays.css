@@ -397,10 +397,13 @@
 
   .menu-chev { margin-left: -1px; transition: transform .18s ease; flex-shrink: 0; }
   .src-btn.open .menu-chev { transform: rotate(180deg); }
-  .menu-pop { position: fixed; min-width: 152px; padding: 5px; display: none; flex-direction: column; gap: 1px; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow-float); z-index: 90; overflow-y: auto; overscroll-behavior: contain; }
+  .menu-pop { position: fixed; max-width: min(280px, calc(100vw - 16px)); padding: 5px; display: none; flex-direction: column; gap: 1px; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow-float); z-index: 90; overflow-y: auto; overscroll-behavior: contain; }
+  .menu-pop.is-field { max-width: none; }
   .menu-pop.open { display: flex; animation: popIn 0.14s var(--ease); }
   .menu-sep { height: 1px; background: var(--divider); margin: 4px 6px; flex-shrink: 0; }
   .menu-item { width: 100%; border: 0; background: transparent; border-radius: var(--r-sm); display: flex; align-items: center; gap: 8px; text-align: left; height: 34px; padding: 0 11px; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; flex-shrink: 0; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
+  .menu-pop.has-ico .menu-item { padding-right: 34px; }
+  .menu-item > .ico { width: 15px; flex-shrink: 0; }
   .menu-item-lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .menu-flag { width: 15px; text-align: center; flex-shrink: 0; font-size: 13.5px; line-height: 1; }
   .menu-item:hover { background: var(--card-hover); }

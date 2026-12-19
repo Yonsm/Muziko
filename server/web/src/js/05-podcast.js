@@ -39,6 +39,7 @@
 
   function placeMenuPop(pop, anchor) {
     pop.style.right = 'auto';
+    pop.classList.toggle('is-field', typeof anchor.getBoundingClientRect === 'function' && anchor.classList.contains('field-wrap'));
     if (typeof anchor.getBoundingClientRect !== 'function') {
       pop.style.width = '';
       pop.style.maxHeight = '';
@@ -106,6 +107,7 @@
       if (isAct) activeBtn = btn;
       frag.appendChild(btn);
     });
+    regionPopEl.classList.toggle('has-ico', options.some((it) => it && it[3]));
     regionPopEl.replaceChildren(frag);
     regionPopEl.classList.add('open');
     placeMenuPop(regionPopEl, anchor);
