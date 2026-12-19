@@ -515,6 +515,7 @@ namespace Muziko {
 
             queue_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             queue_box.margin_top = 8;
+            queue_box.margin_bottom = 8;
             queue_box.margin_end = 10;
             queue_scroller = new Gtk.ScrolledWindow ();
             queue_scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
@@ -974,12 +975,14 @@ namespace Muziko {
             TrackRow.clear_box (queue_box);
             if (q.length == 0) {
                 queue_box.margin_top = 0;
+                queue_box.margin_bottom = 0;
                 queue_box.margin_end = 0;
                 queue_scroller.vadjustment.value = 0.0;
                 queue_box.append (TrackRow.make_empty_label (tr ("播放队列为空，点击任意曲目即可开始播放", "Queue is empty. Click any track to start playing."), true));
                 return;
             }
             queue_box.margin_top = 8;
+            queue_box.margin_bottom = 8;
             queue_box.margin_end = 10;
             var vis_indices = new GenericArray<int> ();
             for (int i = 0; i < q.length; i++) {
@@ -1185,6 +1188,10 @@ namespace Muziko {
 
         private void locate_active_lyric () {
             lrc_pause_until_us = 0;
+            if (controller.lyrics.length > 0 && controller.active_lyric_idx < 0) {
+                lrc_scroller.vadjustment.value = 0.0;
+                return;
+            }
             scroll_to_active_lyric (controller.active_lyric_idx, (int) controller.lyrics.length);
         }
 

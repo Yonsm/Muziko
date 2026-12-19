@@ -67,7 +67,8 @@ namespace Muziko {
 
         public UpdateInfo check_update (bool force = false) throws ServiceError {
             var args = new Json.Object (); unowned string arch = BuildInfo.arch (), ver = BuildInfo.version ();
-            args.set_string_member ("platform", "linux"); args.set_string_member ("packageType", Environment.get_variable ("APPIMAGE") != null ? "appimage" : "deb");
+            var appimage = Environment.get_variable ("APPIMAGE");
+            args.set_string_member ("platform", "linux"); args.set_string_member ("packageType", (appimage != null && appimage.strip ().length > 0) ? "appimage" : "deb");
             if (arch.length > 0) args.set_string_member ("arch", arch); if (ver.length > 0) args.set_string_member ("clientVersion", ver);
             if (force) args.set_boolean_member ("force", true);
             var obj = invoke ("check_update", args); var info = new UpdateInfo ();
