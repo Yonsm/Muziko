@@ -1,8 +1,5 @@
 #include "ui/dialogs_internal.hpp"
 
-#include <chrono>
-#include <future>
-
 namespace muziko::dialogs {
 using namespace detail;
 namespace {
@@ -18,14 +15,14 @@ constexpr WORD kIdSrcCopy = 1001, kIdSrcReset = 1003, kIdSrcTabSw = 1007, kIdSrc
 struct SourcesDialogState : DialogBase {
   MuzikoClient::SourcesResult res, pending_res;
   std::string pending_err, pending_keep_id;
-  bool pending_exit_edit = false, pending_is_save = false, pending_is_init = false, pending_copy_after = false;
+  bool pending_exit_edit = false, pending_is_save = false, pending_copy_after = false;
   RECT tab_seg_rc{}, list_rc{}, edit_card_rc{};
   HWND ed_hint = nullptr, ed = nullptr;
   HWND btn_tab_sw = nullptr, btn_tab_ed = nullptr;
   HWND btn_cp = nullptr, btn_reset = nullptr, btn_save = nullptr;
   HFONT font = nullptr, bold_font = nullptr, btn_font = nullptr;
   int scroll_y = 0, content_h = 0, hover_row = -1, hover_btn = 0;
-  bool edit_mode = false, busy = false, saving = false, loaded = false, changed = false;
+  bool edit_mode = false, busy = false, saving = false, changed = false;
   std::function<void(const std::string&)> on_copy;
   std::function<void(const MuzikoClient::SourcesResult&)> on_saved;
   std::mutex mu;
@@ -82,7 +79,7 @@ struct SourcesDialogState : DialogBase {
     if (pt.x >= r.left + list_pad_x() && pt.x < btn_left - S(4)) out_btn = 4;
   }
   void set_busy(HWND hwnd, bool on) {
-    busy = on; BOOL ready = (!on && loaded) ? TRUE : FALSE;
+    busy = on; BOOL ready = !on ? TRUE : FALSE;
     for (HWND b : {btn_cp, btn_reset, btn_tab_sw, btn_tab_ed, btn_save}) if (b) EnableWindow(b, ready);
     if (ed) SendMessageW(ed, EM_SETREADONLY, on ? TRUE : FALSE, 0);
     if (!edit_mode && hwnd) InvalidateRect(hwnd, &list_rc, FALSE);
@@ -120,16 +117,16 @@ void copy_sources_tianshu(HWND hwnd, const std::shared_ptr<SourcesDialogState>& 
 }
 
 void start_sources_op(HWND hwnd, const std::shared_ptr<SourcesDialogState>& st, MuzikoClient::SourcesRequest req,
-                      const std::string& keep_id = "", bool exit_edit = false, bool is_save = false, bool is_init = false, bool copy_after = false) {
+                      const std::string& keep_id = "", bool exit_edit = false, bool is_save = false, bool copy_after = false) {
   if (st->busy) return;
   st->saving = is_save; st->set_busy(hwnd, true);
-  std::thread([hwnd, st, req = std::move(req), keep_id, exit_edit, is_save, is_init, copy_after]() {
+  std::thread([hwnd, st, req = std::move(req), keep_id, exit_edit, is_save, copy_after]() {
     MuzikoClient::SourcesResult next; std::string e; bool ok = MuzikoClient{}.manage_sources(req, next, e);
     if (!st->alive.load()) return;
     {
       std::lock_guard<std::mutex> lk(st->mu);
       st->pending_res = std::move(next); st->pending_err = std::move(e); st->pending_keep_id = keep_id;
-      st->pending_exit_edit = exit_edit; st->pending_is_save = is_save; st->pending_is_init = is_init; st->pending_copy_after = copy_after;
+      st->pending_exit_edit = exit_edit; st->pending_is_save = is_save; st->pending_copy_after = copy_after;
     }
     if (st->alive.load()) PostMessageW(hwnd, kMsgSrcOpDone, ok ? 1 : 0, 0);
   }).detach();
@@ -169,14 +166,9 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       st->btn_cp = mk_btn(hwnd, tr(L"天书", L"Tianshu"), pad, by, bw, bh, kIdSrcCopy, st->font);
       st->btn_reset = mk_btn(hwnd, tr(L"默认", L"Default"), pad + bw + gap, by, bw, bh, kIdSrcReset, st->font);
       st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), cw - pad - bw, by, bw, bh, IDOK, st->font);
-      if (st->loaded) {
-        SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str());
-        st->set_busy(hwnd, false);
-        st->sync_view(hwnd);
-      } else {
-        st->sync_view(hwnd);
-        start_sources_op(hwnd, st, {}, "", false, false, true);
-      }
+      SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str());
+      st->set_busy(hwnd, false);
+      st->sync_view(hwnd);
       return 0;
     }
     case WM_PAINT: {
@@ -234,7 +226,7 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
           SelectObject(hdc, st->btn_font);
           for (int b = 1; b <= 3; ++b) {
             if (b < 3 && !hg) continue;
-            bool en = !st->busy && st->loaded && ((b == 1 && up) || (b == 2 && dn) || (b == 3 && del));
+            bool en = !st->busy && ((b == 1 && up) || (b == 2 && dn) || (b == 3 && del));
             bool hov = en && st->hover_row == i && st->hover_btn == b;
             RECT br = st->row_btn_rect(dr, b);
             COLORREF bfill = hov ? st->tg.hover : (en ? st->tg.bg : mix_colorref(st->tg.card, st->tg.bg, 0.45f));
@@ -256,7 +248,7 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       return 0;
     }
     case WM_MOUSEMOVE:
-      if (!st->edit_mode && !st->busy && st->loaded) {
+      if (!st->edit_mode && !st->busy) {
         int nr = -1, nb = 0;
         st->hit_test({static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}, nr, nb);
         if (nr != st->hover_row || nb != st->hover_btn) {
@@ -272,7 +264,7 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       }
       return 0;
     case WM_SETCURSOR:
-      if (!st->edit_mode && !st->busy && st->loaded && LOWORD(lp) == HTCLIENT) {
+      if (!st->edit_mode && !st->busy && LOWORD(lp) == HTCLIENT) {
         POINT pt{};
         if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt)) {
           int nr = -1, nb = 0; st->hit_test(pt, nr, nb);
@@ -281,7 +273,7 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       }
       break;
     case WM_LBUTTONUP:
-      if (!st->edit_mode && !st->busy && st->loaded) {
+      if (!st->edit_mode && !st->busy) {
         int nr = -1, nb = 0;
         st->hit_test({static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}, nr, nb);
         if (nr >= 0 && nr < static_cast<int>(st->res.rows.size()) && nb > 0) {
@@ -320,23 +312,23 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
       if (wp == kTimerSrcCopied) { KillTimer(hwnd, kTimerSrcCopied); set_text_redraw(st->btn_cp, tr(L"天书", L"Tianshu"), FALSE); return 0; }
       break;
     case kMsgSrcOpDone: {
-      MuzikoClient::SourcesResult next; std::string err, keep_id; bool exit_edit = false, is_save = false, is_init = false, copy_after = false;
+      MuzikoClient::SourcesResult next; std::string err, keep_id; bool exit_edit = false, is_save = false, copy_after = false;
       {
         std::lock_guard<std::mutex> lk(st->mu);
         next = std::move(st->pending_res); err = std::move(st->pending_err); keep_id = std::move(st->pending_keep_id);
-        exit_edit = st->pending_exit_edit; is_save = st->pending_is_save; is_init = st->pending_is_init; copy_after = st->pending_copy_after;
+        exit_edit = st->pending_exit_edit; is_save = st->pending_is_save; copy_after = st->pending_copy_after;
       }
       st->saving = false;
       if (!wp) {
         st->set_busy(hwnd, false);
-        show_notice(hwnd, tr(L"动态音源", L"Sources"), utf8_to_wide(err.empty() ? (is_init ? tr_u8("加载失败", "Load failed") : tr_u8("操作失败", "Operation failed")) : err));
-        if (is_init) st->close_now(hwnd); else if (!st->edit_mode) st->sync_view(hwnd);
+        show_notice(hwnd, tr(L"动态音源", L"Sources"), utf8_to_wide(err.empty() ? tr_u8("操作失败", "Operation failed") : err));
+        if (!st->edit_mode) st->sync_view(hwnd);
         return 0;
       }
-      st->loaded = true; st->res = std::move(next);
+      st->res = std::move(next);
       if (is_save) { st->changed = true; if (st->on_saved) st->on_saved(st->res); st->close_now(hwnd); return 0; }
       if (exit_edit) st->edit_mode = false;
-      SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str());
+      if (st->edit_mode) SetWindowTextW(st->ed, utf8_to_wide(to_crlf(st->res.json)).c_str());
       st->sync_view(hwnd); st->set_busy(hwnd, false);
       if (copy_after) copy_sources_tianshu(hwnd, st);
       return 0;
@@ -344,11 +336,11 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
     case WM_COMMAND: {
       WORD id = LOWORD(wp);
       if (id == IDCANCEL) { if (!st->saving) st->close_now(hwnd); return 0; }
-      if (st->busy || !st->loaded) return 0;
+      if (st->busy) return 0;
       if (id == kIdSrcCopy) {
         if (st->edit_mode) if (std::string raw = st->read_editor_text(); raw != normalize_lf(st->res.json)) {
           MuzikoClient::SourcesRequest req; req.raw = SourcesDialogState::raw_or_empty_obj(std::move(raw)); req.preview = true;
-          start_sources_op(hwnd, st, std::move(req), "", false, false, false, true); return 0;
+          start_sources_op(hwnd, st, std::move(req), "", false, false, true); return 0;
         }
         copy_sources_tianshu(hwnd, st); return 0;
       }
@@ -374,15 +366,42 @@ LRESULT sources_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std:
 
 bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::function<void(const std::string&)> on_copy, std::function<void(const MuzikoClient::SourcesResult&)> on_saved) {
   changed_out = false;
-  auto st = std::make_shared<SourcesDialogState>();
-  st->edit_mode = initial_edit; st->on_copy = std::move(on_copy); st->on_saved = std::move(on_saved);
-  { auto prom = std::make_shared<std::promise<std::pair<bool, MuzikoClient::SourcesResult>>>();
-    auto cancelled = std::make_shared<std::atomic<bool>>(false);
-    auto fut = prom->get_future();
-    std::thread([prom, cancelled]() { MuzikoClient::SourcesResult res; std::string e; bool ok = !cancelled->load() && MuzikoClient{}.manage_sources({}, res, e); if (!cancelled->load()) prom->set_value({ok, std::move(res)}); }).detach();
-    if (fut.wait_for(std::chrono::milliseconds(350)) == std::future_status::ready) { auto [ok, res] = fut.get(); if (ok) { st->res = std::move(res); st->loaded = true; } }
-    else cancelled->store(true);
+  static bool s_opening = false;
+  if (s_opening) return false;
+  s_opening = true;
+  struct OpeningGuard { bool& f; ~OpeningGuard() { f = false; } } guard{s_opening};
+  struct InitFetch {
+    MuzikoClient::SourcesResult res;
+    std::string err;
+    bool ok = false;
+    HANDLE evt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    ~InitFetch() { if (evt) CloseHandle(evt); }
+  };
+  auto fetch = std::make_shared<InitFetch>();
+  if (!fetch->evt) {
+    fetch->ok = MuzikoClient{}.manage_sources({}, fetch->res, fetch->err);
+  } else {
+    std::thread([fetch]() {
+      fetch->ok = MuzikoClient{}.manage_sources({}, fetch->res, fetch->err);
+      SetEvent(fetch->evt);
+    }).detach();
+    for (;;) {
+      DWORD wr = MsgWaitForMultipleObjects(1, &fetch->evt, FALSE, INFINITE, QS_ALLINPUT);
+      if (wr == WAIT_OBJECT_0 || wr == WAIT_FAILED) break;
+      MSG msg{};
+      while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+      }
+    }
   }
+  if (!fetch->ok) {
+    show_notice(owner, tr(L"动态音源", L"Sources"), utf8_to_wide(fetch->err.empty() ? tr_u8("加载失败", "Load failed") : fetch->err));
+    return false;
+  }
+  auto st = std::make_shared<SourcesDialogState>();
+  st->res = std::move(fetch->res);
+  st->edit_mode = initial_edit; st->on_copy = std::move(on_copy); st->on_saved = std::move(on_saved);
   RECT orc{};
   int sh = 520;
   if (owner && GetClientRect(owner, &orc)) {
@@ -393,7 +412,7 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
   }
   run_modal_dialog(owner, L"MuzikoSourcesDlg", modal_wnd_proc<SourcesDialogState, sources_dialog_msg>, tr(L"动态音源", L"Sources"), 500, sh, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, WS_EX_COMPOSITED, true);
   changed_out = st->changed;
-  return st->loaded;
+  return true;
 }
 
 }  // namespace muziko::dialogs

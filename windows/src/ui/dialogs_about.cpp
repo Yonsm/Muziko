@@ -502,28 +502,24 @@ AboutAction show_about(HWND owner, const ServiceSummary& summary, const UserStor
   }
   st->on_live_cmd = std::move(on_live_cmd); st->on_update_checked = std::move(on_update_checked);
 
-  if (bool is_rem = summary.is_remote(); !is_rem || summary.remote_error.empty()) {
-    json::Value about_res; bool about_ok = false;
-    auto fetch_about = [](json::Value& out) { std::string err; return MuzikoClient::invoke("about", {}, out, err); };
-    if (!is_rem) about_ok = fetch_about(about_res);
-    else {
-      auto prom = std::make_shared<std::promise<std::pair<bool, json::Value>>>();
-      auto cancelled = std::make_shared<std::atomic<bool>>(false);
-      auto fut = prom->get_future();
-      std::thread([prom, cancelled, fetch_about]() {
-        json::Value res; bool ok = (!cancelled->load() && MuzikoBridge::instance().is_open()) ? fetch_about(res) : false;
-        if (!cancelled->load()) prom->set_value({ok, std::move(res)});
-      }).detach();
-      if (fut.wait_for(std::chrono::milliseconds(1200)) == std::future_status::ready) { auto [ok, res] = fut.get(); about_ok = ok; about_res = std::move(res); }
-      else cancelled->store(true);
-    }
-    if (about_ok) if (auto rows = about_res.get("rows"); rows && rows->as_array()) {
-      for (const auto& item : *rows->as_array()) {
-        auto r = item.as_array(); if (!r || r->size() < 2) continue;
-        std::string k = (*r)[0].as_string(), v = (*r)[1].as_string(), u = r->size() > 2 ? (*r)[2].as_string() : "";
-        if (k.empty()) continue;
-        st->info_rows.push_back({utf8_to_wide(k), utf8_to_wide(v), utf8_to_wide(u)});
+  if (!summary.is_remote() || summary.remote_error.empty()) {
+    auto prom = std::make_shared<std::promise<std::vector<AboutInfoRow>>>();
+    auto fut = prom->get_future();
+    std::thread([prom]() {
+      json::Value res; std::string err;
+      bool ok = MuzikoBridge::instance().is_open() ? MuzikoClient::invoke("about", {}, res, err) : false;
+      std::vector<AboutInfoRow> parsed;
+      if (ok) if (auto rows = res.get("rows"); rows && rows->as_array()) {
+        for (const auto& item : *rows->as_array()) {
+          auto r = item.as_array(); if (!r || r->size() < 2) continue;
+          std::string k = (*r)[0].as_string(), v = (*r)[1].as_string(), u = r->size() > 2 ? (*r)[2].as_string() : "";
+          if (!k.empty()) parsed.push_back({utf8_to_wide(k), utf8_to_wide(v), utf8_to_wide(u)});
+        }
       }
+      prom->set_value(std::move(parsed));
+    }).detach();
+    if (fut.wait_for(std::chrono::milliseconds(2000)) == std::future_status::ready) {
+      st->info_rows = fut.get();
     }
   }
   run_modal_dialog(owner, L"MuzikoAboutSettingsDlg", modal_wnd_proc<AboutDialogState, about_msg>, tr(L"偏好设置", L"Settings"), 600, 640, WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL, st, WS_EX_COMPOSITED);
