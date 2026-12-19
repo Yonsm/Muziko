@@ -27,7 +27,7 @@ bash apple/build.sh ios
 bash apple/build.sh all
 
 # 指定版本号或签名证书（未传时 macOS 为 ad-hoc，iOS 产出 *-unsigned.ipa）
-MUZIKO_VERSION=0.9.0 CODESIGN_IDENTITY="Apple Development: ..." bash apple/build.sh ios
+MUZIKO_VERSION=1.0.0 CODESIGN_IDENTITY="Apple Development: ..." bash apple/build.sh ios
 ```
 
 可选环境变量：`MUZIKO_VERSION`、`XCODE_DEVELOPER_DIR`、`SWIFT_PLUGIN_PATH`（仅装 Command Line Tools 编译 macOS 时，可指向含 `libSwiftUIMacros.dylib` 的目录）、`MACOS_ARCH`（默认 `arm64`）、`CODESIGN_IDENTITY`、`MACOS_NOTARY_PROFILE`。
