@@ -740,16 +740,14 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
     var sessionId = ""
     var qrLoading = false
     var webCleanup: (() -> Unit)? = null
-    fun needsLogin(m: SourceMeta): Boolean {
-        val v = vips.firstOrNull { it.platform == m.id }
-        return v == null || !v.loggedIn || v.tokenState == "invalid"
-    }
-    var selectedPf = vipMetas.firstOrNull { it.id == initialPlatform }?.id
-        ?: vipMetas.firstOrNull { needsLogin(it) }?.id
-        ?: vipMetas.first().id
-    fun defaultMode(m: SourceMeta): String =
-        if (m.supportsQr && needsLogin(m)) "qr" else "manual"
-    var mode = defaultMode(vipMetas.first { it.id == selectedPf })
+    val initVips = vips.associateBy { it.platform }
+    val initMeta = vipMetas.firstOrNull { it.id == initialPlatform }
+        ?: vipMetas.firstOrNull { initVips[it.id]?.let { v -> v.loggedIn && v.tokenState == "invalid" } == true }
+        ?: vipMetas.firstOrNull { initVips[it.id]?.loggedIn != true }
+        ?: vipMetas.first()
+    var selectedPf = initMeta.id
+    val initVip = initVips[selectedPf]
+    var mode = if (initMeta.supportsQr && (initVip?.loggedIn != true || initVip.tokenState == "invalid")) "qr" else "manual"
 
     fun stopQr() {
         gen++; sessionId = ""; qrLoading = false
@@ -834,7 +832,6 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                     setOnClickListener {
                         if (selectedPf != m.id) {
                             selectedPf = m.id
-                            mode = defaultMode(m)
                             renderAll()
                         }
                     }
