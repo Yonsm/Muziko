@@ -1627,7 +1627,7 @@ internal class NowPlayingDialog(
 
     fun handleKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_MENU -> { switchPanel(if (activePanel == 1) 0 else 1); return true }
+            KeyEvent.KEYCODE_MENU -> { if (isThreeColLayout) topMenuBtn.performClick() else switchPanel(if (activePanel == 1) 0 else 1); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { engine.togglePlayPause(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { engine.resume(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> { engine.pause(); return true }

@@ -173,8 +173,7 @@ internal fun PlayerActivity.buildDownloadStatusBar(): FrameLayout {
 
 internal fun PlayerActivity.syncNowPlayingDownloadBar() {
     val dlg = nowPlayingDialog?.takeIf { it.isShowing } ?: return
-    val hasToast = isToastReady && toastTv.visibility == View.VISIBLE
-    val show = downloadRunning && !hasToast
+    val show = downloadRunning
     val total = downloadTotal.coerceAtLeast(1)
     val idx = (downloadDone + 1).coerceIn(1, total)
     val text = tr("下载中 $idx/$total", "Downloading $idx/$total")

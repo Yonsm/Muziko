@@ -64,7 +64,6 @@ internal const val REQ_PERM_AUDIO = 4105
 internal val AUDIO_IMPORT_EXTS = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "alac", "aiff", "aif", "ape", "wv", "dsf", "dff", "webm", "mp4", "m4b", "3gp")
 
 class PlayerActivity : Activity() {
-    internal val isToastReady: Boolean get() = ::toastTv.isInitialized
     internal val isDownloadBarReady: Boolean get() = ::downloadBar.isInitialized
     internal val isSlowNoticeReady: Boolean get() = ::slowNoticeOverlay.isInitialized
     internal val isMiniPlayReady: Boolean get() = ::miniPlayBtn.isInitialized
@@ -243,14 +242,10 @@ class PlayerActivity : Activity() {
     internal lateinit var slowNoticeOverlay: LinearLayout
     internal lateinit var slowNoticeTv: TextView
     internal lateinit var slowCancelBtn: TextView
-    internal lateinit var toastTv: TextView
     internal var toastPopup: PopupWindow? = null
     internal var toastPopTv: TextView? = null
     internal var toastIsError = false
-    internal val toastHide = Runnable {
-        dismissToastPopup()
-        if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false; syncTopStatusBars() }
-    }
+    internal val toastHide = Runnable { dismissToastPopup() }
 
     internal lateinit var listCardWrap: FrameLayout
     internal lateinit var nowPlayingHost: FrameLayout
@@ -1344,7 +1339,6 @@ class PlayerActivity : Activity() {
     internal fun styleToast() {
         val bgColor = if (toastIsError) currentTheme.danger else currentTheme.text
         val fgColor = if (toastIsError) Color.WHITE else currentTheme.bg
-        if (::toastTv.isInitialized) { toastTv.background = roundRect(bgColor, dp(19)); toastTv.setTextColor(fgColor) }
         toastPopTv?.let { it.background = roundRect(bgColor, dp(19)); it.setTextColor(fgColor) }
     }
 
@@ -1353,7 +1347,6 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(toastHide)
         val dismissible = persist && !libPushing
         toastIsError = isError
-        if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false }
         dismissToastPopup()
         val anchor: View? = listOfNotNull(
             MuzikoCardDialog.topAnchorView(this),

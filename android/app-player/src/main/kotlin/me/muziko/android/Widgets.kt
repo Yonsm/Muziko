@@ -393,7 +393,14 @@ internal class MuzikoCardDialog(
     val dialogTag: String? = null
 ) : Dialog(host, if (fullScreen && !host.isTelevision()) android.R.style.Theme_Material_Light_NoActionBar else 0) {
     private var animatingOut = false
+    private var cancelableFlag = true
+    private var backInvokedCb: Any? = null
     val isInteractive: Boolean get() = isShowing && !animatingOut
+
+    override fun setCancelable(flag: Boolean) {
+        cancelableFlag = flag
+        super.setCancelable(flag)
+    }
     private val isFullSheet: Boolean
         get() = fullScreen && !host.isTelevision()
 
@@ -547,6 +554,11 @@ internal class MuzikoCardDialog(
             (if (wantIme) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE else 0)
         window?.setSoftInputMode(softMode)
         super.show()
+        if (Build.VERSION.SDK_INT >= 33 && backInvokedCb == null) {
+            val cb = android.window.OnBackInvokedCallback { if (cancelableFlag) cancel() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            backInvokedCb = cb
+        }
         activeDialogs.removeAll { it === this || it.host.isDestroyed }
         activeDialogs.add(this)
         if (full) {
@@ -582,7 +594,12 @@ internal class MuzikoCardDialog(
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             if (event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
-                onBackPressed()
+                if (Build.VERSION.SDK_INT >= 33) {
+                    if (cancelableFlag) cancel()
+                } else {
+                    @Suppress("DEPRECATION")
+                    onBackPressed()
+                }
                 return true
             }
             val edit = currentFocus as? EditText
@@ -605,6 +622,12 @@ internal class MuzikoCardDialog(
     }
 
     override fun onStop() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            (backInvokedCb as? android.window.OnBackInvokedCallback)?.let {
+                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
+            }
+            backInvokedCb = null
+        }
         activeDialogs.remove(this)
         super.onStop()
     }

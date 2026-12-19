@@ -70,7 +70,7 @@ private fun PlayerActivity.syncListLoadingVisual(loading: Boolean, hasContent: B
     trackListView.animate().alpha(if (networkTab && loading && hasContent) 0.48f else 1f).setDuration(160).start()
     if (networkTab && loading && !hasError) {
         val scheduledTab = activeTab
-        slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning && toastTv.visibility != View.VISIBLE) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
+        slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
     }
 }
 

@@ -894,7 +894,7 @@ internal fun PlayerActivity.shouldCollapsePlainSources(plainLabels: List<String>
     if (plainLabels.size <= 1) return false
     val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
     val avail = barW - dp(168)
-    val paint = android.graphics.Paint().apply { textSize = 14f * resources.displayMetrics.scaledDensity }
+    val paint = android.graphics.Paint().apply { textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f, resources.displayMetrics) }
     val plainW = plainLabels.sumOf { paint.measureText(it).toInt() + dp(20) }
     val regionW = regionLabels.sumOf { paint.measureText(it).toInt() + dp(32) }
     val expandedW = plainW + regionW + dp(10) + dp(2) * (plainLabels.size + regionLabels.size)

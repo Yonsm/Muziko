@@ -123,10 +123,23 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
         val pubDate = info.publishedAt.trim().let { if (it.length >= 10 && it[4] == '-' && it[7] == '-') it.substring(0, 10) else it }
         listOf(pubDate, formatUpdateBytes(info.assetSize), info.assetName.trim()).filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { addView(txt(it.joinToString(" · "), 12f, th.text3) { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0) }) }
     }, lp(b = dp(12)))
-    val notesTv = txt(info.releaseNotes.trim().let { if (it.isEmpty()) tr("暂无更新日志", "No release notes available.") else renderReleaseNotesMarkdown(it) }, 13f, th.text) { setLineSpacing(dp(3).toFloat(), 1f); isFocusable = isTv; if (!isTv) { linksClickable = true; movementMethod = android.text.method.LinkMovementMethod.getInstance() }; setPadding(dp(12), dp(10), dp(12), dp(10)); if (isTv) background = focusableBg(Color.TRANSPARENT, dp(10), th.accent) }
+    val notesTv = txt(info.releaseNotes.trim().let { if (it.isEmpty()) tr("暂无更新日志", "No release notes available.") else renderReleaseNotesMarkdown(it) }, 13f, th.text) { setLineSpacing(dp(3).toFloat(), 1f); isFocusable = false; if (!isTv) { linksClickable = true; movementMethod = android.text.method.LinkMovementMethod.getInstance() }; setPadding(dp(12), dp(10), dp(12), dp(10)) }
     val notesMaxH = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceIn(dp(160), dp(360))
     val notesScroll = object : ScrollView(this) { override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec(notesMaxH, MeasureSpec.AT_MOST)) }.apply {
-        isVerticalScrollBarEnabled = true; isFocusable = false; addView(notesTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        isVerticalScrollBarEnabled = true
+        isFocusable = isTv
+        if (isTv) {
+            foreground = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> if (canScrollVertically(-1)) { smoothScrollBy(0, -dp(72)); true } else false
+                    KeyEvent.KEYCODE_DPAD_DOWN -> if (canScrollVertically(1)) { smoothScrollBy(0, dp(72)); true } else false
+                    else -> false
+                }
+            }
+        }
+        addView(notesTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     card.addView(wrapScrollEdgeDividers(notesScroll, th.line).apply {
         background = cardBorderBg(th.bg, th.line, dp(14)); clipToOutline = true

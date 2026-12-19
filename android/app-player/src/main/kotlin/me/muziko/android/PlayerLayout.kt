@@ -806,12 +806,6 @@ internal fun PlayerActivity.buildMainLayout(): View {
     rootLayout.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
     downloadBar = buildDownloadStatusBar()
     rootLayout.addView(downloadBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
-    toastTv = TextView(this).apply {
-        textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        gravity = Gravity.CENTER; minHeight = dp(38); setPadding(dp(18), dp(9), dp(18), dp(9)); elevation = dp(8).toFloat()
-        visibility = View.GONE; setOnClickListener { if (!libPushing) toastHide.run() }
-    }
-    rootLayout.addView(toastTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8); leftMargin = dp(16); rightMargin = dp(16) })
 
     return rootLayout
 }
@@ -1036,7 +1030,7 @@ internal fun PlayerActivity.applyTheme() {
     downloadProgressView.setBackgroundColor(th.accent)
     downloadStatusTv.setTextColor(th.text)
     downloadCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); downloadCancelBtn.setTextColor(th.danger)
-    if (isToastReady) styleToast()
+    styleToast()
 
     listCardWrap.setBackgroundColor(Color.TRANSPARENT)
     listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
@@ -1090,9 +1084,8 @@ internal fun PlayerActivity.updateHeaderBrand() {
 }
 
 internal fun PlayerActivity.syncTopStatusBars() {
-    val hasToast = isToastReady && toastTv.visibility == View.VISIBLE
-    if (isDownloadBarReady) downloadBar.visibility = if (downloadRunning && !hasToast) View.VISIBLE else View.GONE
-    if (isSlowNoticeReady && (hasToast || downloadRunning)) slowNoticeOverlay.visibility = View.GONE
+    if (isDownloadBarReady) downloadBar.visibility = if (downloadRunning) View.VISIBLE else View.GONE
+    if (isSlowNoticeReady && downloadRunning) slowNoticeOverlay.visibility = View.GONE
     syncNowPlayingDownloadBar()
 }
 
@@ -1100,7 +1093,7 @@ internal fun PlayerActivity.applyCompactLayoutForOrientation() {
     val compact = resources.configuration.screenHeightDp in 1..480
     headerBar.setPadding(dp(2), dp(if (compact) 4 else 12), dp(2), dp(if (compact) 2 else 8))
     val barTop = dp(if (compact) 10 else 18)
-    for (v in listOf(slowNoticeOverlay, downloadBar, toastTv)) {
+    for (v in listOf(slowNoticeOverlay, downloadBar)) {
         (v.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
             if (lp.topMargin != barTop) { lp.topMargin = barTop; v.layoutParams = lp }
         }
