@@ -389,6 +389,67 @@ namespace Muziko {
         }
     }
 
+    /// 响应式根容器：允许窗口缩小至最小尺寸（360×480）而不被子控件瞬态最小宽度顶大，同时避免 ScrolledWindow(EXTERNAL) 导致 Viewport 放宽子控件自然宽度。
+    public class ResponsiveBox : Gtk.Widget {
+        private Gtk.Widget? content = null;
+        private int last_w = -1;
+        private int last_h = -1;
+
+        public signal void size_allocated ();
+
+        public ResponsiveBox (Gtk.Widget child) {
+            this.overflow = Gtk.Overflow.HIDDEN;
+            this.content = child;
+            child.set_parent (this);
+        }
+
+        public override void dispose () {
+            if (content != null) {
+                content.unparent ();
+                content = null;
+            }
+            base.dispose ();
+        }
+
+        public override Gtk.SizeRequestMode get_request_mode () {
+            return content != null ? content.get_request_mode () : Gtk.SizeRequestMode.CONSTANT_SIZE;
+        }
+
+        public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural, out int minimum_baseline, out int natural_baseline) {
+            minimum = 0;
+            natural = 0;
+            minimum_baseline = -1;
+            natural_baseline = -1;
+            if (content == null) return;
+            int fs = for_size;
+            if (orientation == Gtk.Orientation.VERTICAL && fs >= 0) {
+                int cmin_w, cnat_w, mb, nb;
+                content.measure (Gtk.Orientation.HORIZONTAL, -1, out cmin_w, out cnat_w, out mb, out nb);
+                if (fs < cmin_w) fs = cmin_w;
+            }
+            content.measure (orientation, fs, out minimum, out natural, out minimum_baseline, out natural_baseline);
+            if (orientation == Gtk.Orientation.HORIZONTAL) {
+                minimum = 0;
+            }
+        }
+
+        public override void size_allocate (int width, int height, int baseline) {
+            if (content != null) {
+                int cmin_w, cnat_w, cmin_h, cnat_h, mb, nb;
+                content.measure (Gtk.Orientation.HORIZONTAL, -1, out cmin_w, out cnat_w, out mb, out nb);
+                int alloc_w = int.max (width, cmin_w);
+                content.measure (Gtk.Orientation.VERTICAL, alloc_w, out cmin_h, out cnat_h, out mb, out nb);
+                int alloc_h = int.max (height, cmin_h);
+                content.allocate (alloc_w, alloc_h, baseline, null);
+            }
+            if (width != last_w || height != last_h) {
+                last_w = width;
+                last_h = height;
+                size_allocated ();
+            }
+        }
+    }
+
     /// 在默认浏览器中打开外部链接（优先 GTK4 UriLauncher，回退 AppInfo 与 xdg-open）。
     public void open_external_uri (Gtk.Window? parent, string uri) {
         var trimmed = uri.strip ();
