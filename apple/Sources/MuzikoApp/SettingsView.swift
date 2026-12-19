@@ -1124,7 +1124,7 @@ struct DataTransferSheet: View {
                                 state.showToast(tr("当前暂无可导出内容", "Nothing to export"), isError: true)
                             } else {
                                 copyToClipboard(res.tianshu)
-                                state.showToast(tr("已复制天书", "Tianshu copied"))
+                                state.showToast(tr("已复制", "Copied"))
                             }
                         } catch {
                             textError = error.localizedDescription

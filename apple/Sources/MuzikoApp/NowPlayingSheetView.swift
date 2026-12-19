@@ -715,17 +715,17 @@ public struct NowPlayingSheetView: View {
             }
             .onValueChange(of: queueLocateToken) { _ in
                 if player.currentIndex >= 0 && player.currentIndex < player.queue.count {
-                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
                 }
             }
             .onValueChange(of: queueTopToken) { _ in
-                withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
             }
             .onValueChange(of: queueToggleToken) { _ in
                 if visibleIndices.contains(player.currentIndex) && !visibleQueueIndices.contains(player.currentIndex) {
-                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
                 } else {
-                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
                 }
             }
         }
@@ -966,6 +966,7 @@ private struct NowPlayingProgressSection: View {
 private struct NowPlayingLyricsPanel: View {
     @EnvironmentObject private var player: PlaybackManager
     @EnvironmentObject private var timeState: PlaybackTimeState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pal: WebPalette
     let centered: Bool
     var bottomInset: CGFloat = 0
@@ -1012,7 +1013,7 @@ private struct NowPlayingLyricsPanel: View {
                                             hoveredLyricID = inside ? line.id : (hoveredLyricID == line.id ? nil : hoveredLyricID)
                                         }
                                         #endif
-                                        .animation(.easeInOut(duration: 0.24), value: activeIdx)
+                                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: activeIdx)
                                         .id(line.id)
                                 }
                             }
@@ -1037,7 +1038,7 @@ private struct NowPlayingLyricsPanel: View {
                         }
                         .onValueChange(of: activeIdx) { newIdx in
                             if let i = newIdx, i < player.lyrics.count, Date() >= lrcPauseAutoUntil {
-                                withAnimation(.easeInOut(duration: 0.28)) {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
                                     proxy.scrollTo(player.lyrics[i].id, anchor: .center)
                                 }
                             }
@@ -1045,8 +1046,12 @@ private struct NowPlayingLyricsPanel: View {
                         .onValueChange(of: locateToken) { _ in
                             lrcPauseAutoUntil = .distantPast
                             if let i = activeIdx, i < player.lyrics.count {
-                                withAnimation(.easeInOut(duration: 0.28)) {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
                                     proxy.scrollTo(player.lyrics[i].id, anchor: .center)
+                                }
+                            } else if !player.lyrics.isEmpty {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+                                    proxy.scrollTo(player.lyrics[0].id, anchor: .top)
                                 }
                             }
                         }
@@ -1135,14 +1140,16 @@ internal struct PlayPulseModifier: ViewModifier {
 
     private struct PlayPulseRing: View {
         let color: Color
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var pulse = false
         var body: some View {
             Circle()
                 .stroke(color, lineWidth: 2.5)
-                .scaleEffect(pulse ? 1.42 : 1.0)
-                .opacity(pulse ? 0 : 0.6)
+                .scaleEffect(reduceMotion ? 1.12 : (pulse ? 1.42 : 1.0))
+                .opacity(reduceMotion ? 0.45 : (pulse ? 0 : 0.6))
                 .allowsHitTesting(false)
                 .onAppear {
+                    guard !reduceMotion else { return }
                     withAnimation(.easeOut(duration: 0.95).repeatForever(autoreverses: false)) { pulse = true }
                 }
         }

@@ -69,7 +69,7 @@ struct MainShellView: View {
     @State var isImportingAudio: Bool = false
     @State var audioImportTask: Task<Void, Never>? = nil
     @State private var pendingImportAudio: Bool = false
-    @State private var ios26TabSize: CGSize = .zero
+    @State private var ios26TabSize: CGSize = UIScreen.main.bounds.size
     #endif
 
 
@@ -996,8 +996,8 @@ struct MainShellView: View {
         }
     }
 
-    private var npTransitionAnimation: Animation {
-        showNowPlaying ? .easeOut(duration: 0.24) : .easeInOut(duration: 0.17)
+    private var npTransitionAnimation: Animation? {
+        reduceMotion ? nil : (showNowPlaying ? .easeOut(duration: 0.24) : .easeInOut(duration: 0.17))
     }
 
     private var npBodyTransition: AnyTransition {
@@ -1165,15 +1165,15 @@ struct MainShellView: View {
                 .animation(npTransitionAnimation, value: showNowPlaying)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     floatingDock(winW: winW, isUnified: isUnifiedDock, playerW: playerW) {
-                        withAnimation(.easeOut(duration: 0.25)) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
                             scrollProxy.scrollTo("__top__", anchor: .top)
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, m.hPad)
                     .padding(.bottom, dockBottomInset)
-                    .animation(.snappy(duration: 0.22), value: isUnifiedDock)
-                    .animation(.snappy(duration: 0.2), value: winW < Self.dockCompactWideBreak)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: isUnifiedDock)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: winW < Self.dockCompactWideBreak)
                 }
                 .background(pal.bg.ignoresSafeArea())
                 .onValueChange(of: selectedTab) { _ in

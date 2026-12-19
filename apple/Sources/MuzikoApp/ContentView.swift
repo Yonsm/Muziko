@@ -235,17 +235,23 @@ struct MuzikoDownloadOverlay: View {
 
 struct MuzikoSweepBar: View {
     let accent: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var move = false
     var body: some View {
         GeometryReader { geo in
-            let w = max(60, geo.size.width * 0.38)
-            LinearGradient(colors: [.clear, accent, .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: w, height: 2)
-                .offset(x: move ? geo.size.width : -w)
-                .onAppear {
-                    move = false
-                    withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: false)) { move = true }
-                }
+            if reduceMotion {
+                LinearGradient(colors: [.clear, accent.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: geo.size.width, height: 2)
+            } else {
+                let w = max(60, geo.size.width * 0.38)
+                LinearGradient(colors: [.clear, accent, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: w, height: 2)
+                    .offset(x: move ? geo.size.width : -w)
+                    .onAppear {
+                        move = false
+                        withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: false)) { move = true }
+                    }
+            }
         }
         .frame(height: 2)
         .clipped()
