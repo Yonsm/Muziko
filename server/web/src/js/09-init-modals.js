@@ -334,7 +334,8 @@
   if ($('btnDockFav')) $('btnDockFav').onclick = toggleCurrentFav;
   if ($('sheetTabCover')) $('sheetTabCover').onclick = () => openSheet('cover');
   if ($('sheetTabLyric')) $('sheetTabLyric').onclick = () => {
-    if ($('sheetBackdrop').classList.contains('open') && sheetCols() === 3) {
+    const cols = sheetCols();
+    if ($('sheetBackdrop').classList.contains('open') && (cols === 3 || (cols === 2 ? state.sheetMode !== 'queue' : state.sheetMode === 'lyric'))) {
       lrcUserScrollUntil = 0;
       if (state.activeLrcIdx >= 0) scrollLyricTo(state.activeLrcIdx, true);
       return;
