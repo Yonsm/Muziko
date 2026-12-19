@@ -29,6 +29,8 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import me.muziko.core.MuzikoConfig
+import java.util.concurrent.Callable
+import java.util.concurrent.TimeUnit
 
 internal fun Context.wrapScrollEdgeDividers(scrollView: View, lineColor: Int): FrameLayout {
     val topLine = View(this).apply { setBackgroundColor(lineColor); alpha = 0f }
@@ -70,10 +72,21 @@ private fun PlayerActivity.applyRemoteServer(url: String, onDone: ((String?) -> 
     val cur = if (features.isRemote) norm(features.remoteUrl) else ""
     if (norm(trimmed) == cur) { onDone?.invoke(null); return }
     beginBootConnect()
+    val refreshAbout = aboutDialog?.isShowing == true
     runIo {
         try {
             client.setRemote(trimmed)
-            val freshAbout = if (aboutDialog?.isShowing == true) fetchAboutRowsJson() else null
+            val freshAbout = if (refreshAbout) {
+                runCatching {
+                    val fut = io.submit(Callable { fetchAboutRowsJson() })
+                    try {
+                        fut.get(2000L, TimeUnit.MILLISECONDS)
+                    } catch (_: Throwable) {
+                        fut.cancel(true)
+                        null
+                    }
+                }.getOrNull()
+            } else null
             main.post {
                 if (!isUiAlive()) return@post
                 rawLocalTracks.clear(); localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
