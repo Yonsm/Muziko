@@ -272,7 +272,7 @@ internal class NowPlayingDialog(
         }
         if (::queueEmptyTv.isInitialized) {
             (queueEmptyTv.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-                if (lp.bottomMargin != padB + dp(12)) { lp.bottomMargin = padB + dp(12); queueEmptyTv.layoutParams = lp }
+                if (lp.bottomMargin != padB + dp(10)) { lp.bottomMargin = padB + dp(10); queueEmptyTv.layoutParams = lp }
             }
         }
     }
@@ -663,7 +663,7 @@ internal class NowPlayingDialog(
                     val first = firstVisiblePosition; val last = cnt - 1
                     val r = dp(22).toFloat()
                     val top = if (first == 0) getChildAt(0).top.toFloat() - dp(6) else -r - dp(4)
-                    val bot = if (first + childCount - 1 >= last) getChildAt(childCount - 1).bottom.toFloat() + dp(6) else height + r + dp(4)
+                    val bot = if (first + childCount - 1 >= last) maxOf(getChildAt(childCount - 1).bottom.toFloat() + dp(6), (height - paddingBottom + dp(6)).toFloat()) else height + r + dp(4)
                     cardRect.set(dp(1).toFloat(), top, (width - dp(1)).toFloat(), bot)
                     cardFill.color = th.card; cardStroke.color = th.line
                     canvas.drawRoundRect(cardRect, r, r, cardFill); canvas.drawRoundRect(cardRect, r, r, cardStroke)
@@ -699,14 +699,14 @@ internal class NowPlayingDialog(
         }
         queueEmptyTv = TextView(ctx).apply {
             text = tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — tap any track to play")
-            textSize = 14.5f; gravity = Gravity.CENTER; minHeight = dp(98); setPadding(dp(20), dp(20), dp(20), dp(20)); visibility = View.GONE
+            textSize = 14.5f; gravity = Gravity.CENTER; setPadding(dp(20), dp(20), dp(20), dp(20)); visibility = View.GONE
         }
         queueDropLine = View(ctx).apply { visibility = View.GONE }
         queueDragGhost = ImageView(ctx).apply { visibility = View.GONE; clipToOutline = true; elevation = dp(10).toFloat(); alpha = 0.94f; scaleX = 1.01f; scaleY = 1.01f }
         queueCard.addView(queueList, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         queueCard.addView(queueDropLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (2.5f * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(2), Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
         queueCard.addView(queueDragGhost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
-        queueCard.addView(queueEmptyTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { bottomMargin = bottomInsetPx + dp(12) })
+        queueCard.addView(queueEmptyTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { topMargin = dp(4); bottomMargin = bottomInsetPx + dp(10) })
         panel.addView(queueCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return panel
     }

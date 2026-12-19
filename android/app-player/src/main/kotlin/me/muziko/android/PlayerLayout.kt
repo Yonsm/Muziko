@@ -462,6 +462,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
             val vis = if (pullRefreshing || shift > 1f) View.VISIBLE else View.GONE
             if (pullSpinner.visibility != vis) pullSpinner.visibility = vis
             pullIndicatorBox.translationY = ((shift - pullHoldH) * 0.5f).coerceAtLeast(0f)
+            if (emptyHintBox.visibility == View.VISIBLE || emptyHintBox.translationY != 0f) emptyHintBox.translationY = shift
             if (vis == View.VISIBLE) {
                 pullSpinner.alpha = if (pullRefreshing) 1f else (shift / (pullHoldH * 0.7f)).coerceIn(0f, 1f)
                 pullSpinner.progress = if (pullRefreshing) 0.9f else ratio
@@ -696,8 +697,14 @@ internal fun PlayerActivity.buildMainLayout(): View {
         isClickable = false
         isFocusable = false
     }
-    listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { leftMargin = dp(12); rightMargin = dp(12) })
+    listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
     listCardWrap.addView(listSkeletonBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
+    listHeaderBox.addOnLayoutChangeListener { _, _, _, _, b, _, _, _, ob ->
+        if (b != ob) {
+            if (emptyHintBox.visibility == View.VISIBLE) syncListOverlayTop(emptyHintBox)
+            if (listSkeletonBox.visibility == View.VISIBLE) syncListOverlayTop(listSkeletonBox)
+        }
+    }
 
     // 底部毛玻璃悬浮 Dock（对齐 iOS，内容穿透并实时高斯模糊）
     dockWrap = LinearLayout(this).apply {
@@ -1351,6 +1358,20 @@ internal fun PlayerActivity.rebuildListSkeletons() {
     }
 }
 
+internal fun PlayerActivity.syncListOverlayTop(view: View) {
+    fun apply() {
+        val headerBot = if (trackListView.firstVisiblePosition == 0 && trackListView.childCount > 0) {
+            trackListView.getChildAt(0).bottom.coerceAtLeast(dp(64))
+        } else dp(108)
+        (view.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            val wantTop = headerBot + dp(4)
+            if (lp.topMargin != wantTop) { lp.topMargin = wantTop; view.layoutParams = lp }
+        }
+    }
+    apply()
+    trackListView.post { if (isUiAlive() && view.visibility == View.VISIBLE) apply() }
+}
+
 internal fun PlayerActivity.syncListSkeleton(show: Boolean) {
     if (!isListSkeletonReady) return
     if (!show) {
@@ -1359,17 +1380,7 @@ internal fun PlayerActivity.syncListSkeleton(show: Boolean) {
         listSkeletonBox.alpha = 1f
         return
     }
-    fun syncTopMargin() {
-        val headerBot = if (trackListView.firstVisiblePosition == 0 && trackListView.childCount > 0) {
-            trackListView.getChildAt(0).bottom.coerceAtLeast(dp(64))
-        } else dp(108)
-        (listSkeletonBox.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            val wantTop = headerBot + dp(4)
-            if (lp.topMargin != wantTop) { lp.topMargin = wantTop; listSkeletonBox.layoutParams = lp }
-        }
-    }
-    syncTopMargin()
-    trackListView.post { if (isUiAlive() && listSkeletonBox.visibility == View.VISIBLE) syncTopMargin() }
+    syncListOverlayTop(listSkeletonBox)
     if (listSkeletonBox.childCount == 0) rebuildListSkeletons()
     listSkeletonBox.visibility = View.VISIBLE
     if (listSkeletonAnim == null) {

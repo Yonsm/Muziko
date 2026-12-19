@@ -1071,7 +1071,9 @@ private fun PlayerActivity.updateEmptyHint(
     } else {
         emptyActionBtn.visibility = View.GONE
     }
-    emptyHintBox.visibility = if (empty && (!isListSkeletonReady || listSkeletonBox.visibility != View.VISIBLE)) View.VISIBLE else View.GONE
+    val show = empty && (!isListSkeletonReady || listSkeletonBox.visibility != View.VISIBLE)
+    emptyHintBox.visibility = if (show) View.VISIBLE else View.GONE
+    if (show) syncListOverlayTop(emptyHintBox)
 }
 
 // MARK: - 独立弹窗：关于（全面对标 macOS / Web #coreModal：自动+5色主题、应用信息、服务信息 1 分钟刷新运行时长）
