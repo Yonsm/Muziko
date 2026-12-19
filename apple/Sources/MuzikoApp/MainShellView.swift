@@ -424,7 +424,7 @@ struct MainShellView: View {
                         .frame(width: muzikoNavSide, height: muzikoNavSide)
                         .overlay(alignment: .topTrailing) {
                             if state.hasAvailableUpdate {
-                                Circle().fill(pal.accent).frame(width: 8, height: 8).overlay(Circle().stroke(pal.bg, lineWidth: 1.5)).offset(x: 2, y: -2).allowsHitTesting(false)
+                                Circle().fill(pal.danger).frame(width: 8, height: 8).overlay(Circle().stroke(pal.bg, lineWidth: 1.5)).offset(x: 2, y: -2).allowsHitTesting(false)
                             }
                         }
 

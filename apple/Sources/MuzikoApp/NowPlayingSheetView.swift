@@ -44,7 +44,10 @@ public struct NowPlayingSheetView: View {
     @State private var queueLocateToken: Int = 0
     @State private var queueTopToken: Int = 0
     @State private var queueToggleToken: Int = 0
-    @State private var currentQueueRowVisible: Bool = false
+    @State private var visibleQueueIndices: Set<Int> = []
+    #if os(macOS)
+    @State private var postDragHoveredIndex: Int? = nil
+    #endif
     private let onPanelChange: ((Int) -> Void)?
 
     public init(
@@ -668,8 +671,13 @@ public struct NowPlayingSheetView: View {
                                 ForEach(Array(visibleIndices.enumerated()), id: \.element) { visIdx, idx in
                                     let item = player.queue[idx]
                                     queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportSize: geo.size)
-                                        .onAppear { if idx == player.currentIndex { currentQueueRowVisible = true } }
-                                        .onDisappear { if idx == player.currentIndex { currentQueueRowVisible = false } }
+                                        .onAppear { visibleQueueIndices.insert(idx) }
+                                        .onDisappear {
+                                            visibleQueueIndices.remove(idx)
+                                            #if os(macOS)
+                                            if postDragHoveredIndex == idx { postDragHoveredIndex = nil }
+                                            #endif
+                                        }
                                 }
                             }
                         }
@@ -687,9 +695,18 @@ public struct NowPlayingSheetView: View {
                 .padding(.trailing, inColumn ? -hPad : 0)
                 .coordinateSpace(name: "queueViewport")
             }
-            .onDisappear { resetQueueDrag() }
+            .onDisappear {
+                resetQueueDrag()
+                visibleQueueIndices.removeAll()
+                #if os(macOS)
+                postDragHoveredIndex = nil
+                #endif
+            }
             .onValueChange(of: visibleIndices.count) { _ in
                 if draggingQueueIndex != nil { resetQueueDrag() }
+                #if os(macOS)
+                postDragHoveredIndex = nil
+                #endif
             }
             .onAppear {
                 if player.currentIndex >= 0 && player.currentIndex < player.queue.count {
@@ -704,9 +721,8 @@ public struct NowPlayingSheetView: View {
             .onValueChange(of: queueTopToken) { _ in
                 withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
             }
-            .onValueChange(of: player.currentIndex) { _ in currentQueueRowVisible = false }
             .onValueChange(of: queueToggleToken) { _ in
-                if visibleIndices.contains(player.currentIndex) && !currentQueueRowVisible {
+                if visibleIndices.contains(player.currentIndex) && !visibleQueueIndices.contains(player.currentIndex) {
                     withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
                 } else {
                     withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
@@ -748,6 +764,9 @@ public struct NowPlayingSheetView: View {
             .onChanged { val in
                 if draggingQueueIndex == nil {
                     draggingQueueIndex = idx
+                    #if os(macOS)
+                    postDragHoveredIndex = nil
+                    #endif
                     muzikoHaptic(.light)
                 }
                 let maxVis = max(0, visibleIndices.count - 1)
@@ -784,12 +803,19 @@ public struct NowPlayingSheetView: View {
                     dragTargetIndex = visibleIndices[targetVis]
                 }
             }
-            .onEnded { _ in
+            .onEnded { val in
                 let from = draggingQueueIndex, to = dragTargetIndex
                 resetQueueDrag()
+                var landed = from
                 if let from, let to, from != to, from < player.queue.count, to < player.queue.count {
+                    landed = to
                     withAnimation(.easeInOut(duration: 0.16)) { player.moveQueueItem(fromIndex: from, toIndex: to) }
                 }
+                #if os(macOS)
+                let inViewport = val.location.x >= 0 && val.location.x <= viewportSize.width
+                    && val.location.y >= 0 && val.location.y <= viewportSize.height
+                postDragHoveredIndex = inViewport ? landed : nil
+                #endif
             }
 
         let cardShape = RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous)
@@ -836,7 +862,12 @@ public struct NowPlayingSheetView: View {
         playedSuffix: String, menuItems: (@MainActor () -> [MuzikoContextItem])?, isOverlay: Bool = false,
         trailing: () -> ((Bool) -> AnyView)?
     ) -> WebStyleTrackRow {
-        WebStyleTrackRow(
+        #if os(macOS)
+        let forcedHover = !isOverlay && !isDragging && postDragHoveredIndex == idx
+        #else
+        let forcedHover = false
+        #endif
+        return WebStyleTrackRow(
             pal: pal,
             track: item,
             badgeText: "",
@@ -850,6 +881,7 @@ public struct NowPlayingSheetView: View {
             isActiveOverride: active,
             subtitleSuffix: playedSuffix,
             isDragging: isDragging,
+            forceHovered: forcedHover,
             onTapOverride: isOverlay ? nil : {
                 guard draggingQueueIndex == nil else { return }
                 dismissMuzikoKeyboard()
@@ -862,6 +894,11 @@ public struct NowPlayingSheetView: View {
                 } else {
                     player.playIndex(idx)
                 }
+            },
+            onHoverChange: isOverlay ? nil : { _ in
+                #if os(macOS)
+                if postDragHoveredIndex != nil { postDragHoveredIndex = nil }
+                #endif
             },
             trailingAccessory: trailing()
         )
@@ -1271,9 +1308,6 @@ private struct MuzikoTrackModalsModifier: ViewModifier {
 
 struct AddToPlaylistModal: View {
     @EnvironmentObject private var state: AppState
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
 
     let pal: WebPalette
     let track: TrackItem?
@@ -1381,11 +1415,6 @@ struct AddToPlaylistModal: View {
                 MuzikoBtn(track == nil ? tr("创建", "Create") : tr("新建并加入", "Create & Add"), pal: pal, variant: .primary, size: .md) { createAndAdd() }
                     .disabled(!canCreate)
             }
-            #if os(iOS)
-            if horizontalSizeClass != .regular {
-                Spacer(minLength: 0)
-            }
-            #endif
         }
         .padding(.horizontal, 22)
         .padding(.top, 18)

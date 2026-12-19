@@ -1111,7 +1111,7 @@ extension View {
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)
         #else
-        self.frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .top)
+        self.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(pal.card.ignoresSafeArea())
             .preferredColorScheme(state.resolvedPreferredColorScheme)
             .tint(pal.accent)

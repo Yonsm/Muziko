@@ -35,10 +35,13 @@ struct WebStyleTrackRow: View {
     var isActiveOverride: Bool? = nil
     var subtitleSuffix: String = ""
     var isDragging: Bool = false
+    var forceHovered: Bool = false
     var onTapOverride: (() -> Void)? = nil
+    var onHoverChange: ((Bool) -> Void)? = nil
     var trailingAccessory: ((Bool) -> AnyView)? = nil
 
     @State private var isHovered: Bool = false
+    private var effectiveHovered: Bool { isHovered || forceHovered }
 
     private var isPl: Bool { track.kind == "playlist" }
     private var isFeed: Bool { track.kind == "podcast_feed" }
@@ -69,8 +72,8 @@ struct WebStyleTrackRow: View {
                     }
                     if isLoadingColl {
                         Color.black.opacity(0.44); ProgressView().controlSize(.small).tint(.white)
-                    } else if isActive || isHovered {
-                        let icon = isHovered ? (isActive && isPlaying ? "pause.fill" : "play.fill") : (isPlaying ? "waveform" : "pause.fill")
+                    } else if isActive || effectiveHovered {
+                        let icon = effectiveHovered ? (isActive && isPlaying ? "pause.fill" : "play.fill") : (isPlaying ? "waveform" : "pause.fill")
                         Color.black.opacity(0.42)
                         Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                     }
@@ -142,12 +145,12 @@ struct WebStyleTrackRow: View {
             }
 
             HStack(spacing: 0) {
-                if let trailingAccessory { trailingAccessory(isHovered) }
-                MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: isHovered) { rowMenuItems() }
+                if let trailingAccessory { trailingAccessory(effectiveHovered) }
+                MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: effectiveHovered) { rowMenuItems() }
             }
         }
         .padding(.leading, hPad).padding(.trailing, max(4, hPad - 6)).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous).fill((isActive && !isDragging) ? pal.accentSoft : ((isDragging || isHovered) ? pal.cardHover : Color.clear)))
+        .background(RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous).fill((isActive && !isDragging) ? pal.accentSoft : ((isDragging || effectiveHovered) ? pal.cardHover : Color.clear)))
         .contentShape(Rectangle())
         .onTapGesture {
             if let onTapOverride { onTapOverride(); return }
@@ -159,7 +162,10 @@ struct WebStyleTrackRow: View {
                 onPlay()
             }
         }
-        .onHover { hovering in isHovered = hovering }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverChange?(hovering)
+        }
         .muzikoContextMenu(pal: pal) { rowMenuItems() }
     }
 
@@ -195,7 +201,7 @@ struct WebStyleTrackRow: View {
     private var rowBaseFill: some View {
         if isActive {
             ZStack { pal.card; pal.accentSoft }
-        } else if isHovered {
+        } else if effectiveHovered {
             pal.cardHover
         } else {
             pal.card
