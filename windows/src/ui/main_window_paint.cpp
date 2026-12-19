@@ -595,8 +595,8 @@ void MainWindow::on_paint() {
       if (three_col) seg_track.a *= 0.72f;
       auto draw_seg = [&](D2D1_RECT_F rc, const std::wstring& lbl, bool active, bool hov, bool locked = false) {
         if (locked) {
-          D2D1_COLOR_F lc = theme_.text_secondary;
-          lc.a *= 0.62f;
+          D2D1_COLOR_F lc = hov ? theme_.text_primary : theme_.text_secondary;
+          lc.a *= 0.72f;
           draw_txt(dc, brush, btn_fmt, rc, lbl, lc);
           return;
         }
@@ -627,9 +627,9 @@ void MainWindow::on_paint() {
         ov_seg_cover_rc_ = D2D1::RectF(seg_l + 3.0f, 13.0f, seg_l + 3.0f + w1 - 1.5f, 41.0f);
         ov_seg_playing_rc_ = D2D1::RectF(seg_l + 3.0f + w1 + 1.5f, 13.0f, seg_l + 3.0f + w1 + w2 - 1.5f, 41.0f);
         ov_seg_queue_rc_ = D2D1::RectF(seg_l + 3.0f + w1 + w2 + 1.5f, 13.0f, seg_l + seg_w - 3.0f, 41.0f);
-        draw_seg(ov_seg_cover_rc_, tr(L"封面", L"Cover"), !three_col && overlay_ == OverlayMode::Lyrics && !lyrics_in_cover_, !three_col && ov_top_hover_ == 1, three_col);
-        draw_seg(ov_seg_playing_rc_, tr(L"歌词", L"Lyrics"), !three_col && overlay_ == OverlayMode::Lyrics && lyrics_in_cover_, !three_col && ov_top_hover_ == 2, three_col);
-        draw_seg(ov_seg_queue_rc_, q_lbl, !three_col && overlay_ == OverlayMode::Queue, !three_col && ov_top_hover_ == 3, three_col);
+        draw_seg(ov_seg_cover_rc_, tr(L"封面", L"Cover"), !three_col && overlay_ == OverlayMode::Lyrics && !lyrics_in_cover_, ov_top_hover_ == 1, three_col);
+        draw_seg(ov_seg_playing_rc_, tr(L"歌词", L"Lyrics"), !three_col && overlay_ == OverlayMode::Lyrics && lyrics_in_cover_, ov_top_hover_ == 2, three_col);
+        draw_seg(ov_seg_queue_rc_, q_lbl, !three_col && overlay_ == OverlayMode::Queue, ov_top_hover_ == 3, three_col);
       }
     }
     ov_menu_rc_ = D2D1::RectF(w - 54.0f, 9.0f, w - 18.0f, 45.0f);
@@ -1262,7 +1262,7 @@ void MainWindow::on_mouse_move(float dip_x, float dip_y) {
 
   upd(brand_hover_, in_rect(brand_rc_, dip_x, dip_y));
   int ov_hov = in_rect(ov_menu_rc_, dip_x, dip_y) ? 4 : 0;
-  if (ov_hov == 0 && !np_is_three_col()) {
+  if (ov_hov == 0) {
     if (in_rect(ov_seg_cover_rc_, dip_x, dip_y)) ov_hov = 1;
     else if (in_rect(ov_seg_playing_rc_, dip_x, dip_y)) ov_hov = 2;
     else if (in_rect(ov_seg_queue_rc_, dip_x, dip_y)) ov_hov = 3;
@@ -1454,18 +1454,20 @@ void MainWindow::on_lbutton_down(float dip_x, float dip_y) {
     search_history_open_ = false; if (GetFocus() == search_edit_) SetFocus(hwnd_);
     on_command(kCmdAbout); return;
   }
-  if (overlay_ != OverlayMode::None && !np_is_three_col()) {
+  if (overlay_ != OverlayMode::None) {
+    const bool three_col = np_is_three_col();
     if (in_rect(ov_seg_cover_rc_, dip_x, dip_y)) {
-      if (overlay_ != OverlayMode::Lyrics || lyrics_in_cover_) open_overlay_lyrics(false);
+      if (!three_col && (overlay_ != OverlayMode::Lyrics || lyrics_in_cover_)) open_overlay_lyrics(false);
       return;
     }
     if (in_rect(ov_seg_playing_rc_, dip_x, dip_y)) {
       bool want_lrc = (w < 720.0f);
-      if (overlay_ != OverlayMode::Lyrics || lyrics_in_cover_ != want_lrc) open_overlay_lyrics(want_lrc);
+      if (!three_col && (overlay_ != OverlayMode::Lyrics || lyrics_in_cover_ != want_lrc)) open_overlay_lyrics(want_lrc);
+      else { lyric_manual_until_ms_ = 0; invalidate(false); }
       return;
     }
     if (in_rect(ov_seg_queue_rc_, dip_x, dip_y)) {
-      if (overlay_ != OverlayMode::Queue) open_overlay_queue(true);
+      if (!three_col && overlay_ != OverlayMode::Queue) open_overlay_queue(true);
       else toggle_queue_locate_or_top();
       return;
     }
