@@ -73,6 +73,7 @@ private fun PlayerActivity.applyRemoteServer(url: String, onDone: ((String?) -> 
     runIo {
         try {
             client.setRemote(trimmed)
+            val freshAbout = if (aboutDialog?.isShowing == true) fetchAboutRowsJson() else null
             main.post {
                 if (!isUiAlive()) return@post
                 rawLocalTracks.clear(); localTracks.clear(); localDirs = emptyList(); localDirCounts = emptyMap(); localTotal = 0; selectedLocalDir = ""
@@ -80,6 +81,7 @@ private fun PlayerActivity.applyRemoteServer(url: String, onDone: ((String?) -> 
                 podcastFeeds = emptyList(); podcastListFeeds = emptyList(); podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastSearchMode = false; podcastError = null
                 radios = emptyList(); radioPublicStations = emptyList(); radioSearchMode = false; radioSearchResults = emptyList(); vips = emptyList()
                 connectAndLoad()
+                if (aboutDialog?.isShowing == true) showAboutDialog(animate = false, preloadedAbout = freshAbout, aboutReady = true)
                 toast(if (trimmed.isNotEmpty()) tr("已连接远程服务", "Connected to remote server") else tr("已切回内置核心", "Switched to built-in core"))
                 onDone?.invoke(null)
             }
@@ -110,9 +112,39 @@ private fun PlayerActivity.showRemoteServerDialog() {
     )
 }
 
-internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
+private var aboutOpening = false
+private var sourcesOpening = false
+
+private fun fetchAboutRowsJson(): org.json.JSONArray? = runCatching {
+    EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", MuzikoL10n.langCode)).optJSONArray("rows")
+}.getOrNull()
+
+internal fun PlayerActivity.showAboutDialog(animate: Boolean = true, preloadedAbout: org.json.JSONArray? = null, aboutReady: Boolean = false) {
+    val existing = aboutDialog?.takeIf { it.isShowing }
+    if (!aboutReady && existing == null) {
+        if (aboutOpening) return
+        aboutOpening = true
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val done: (org.json.JSONArray?) -> Unit = { rows ->
+            if (finished.compareAndSet(false, true)) {
+                main.post {
+                    aboutOpening = false
+                    if (isUiAlive()) showAboutDialog(animate = animate, preloadedAbout = rows, aboutReady = true)
+                }
+            }
+        }
+        val timer = Runnable { done(null) }
+        main.postDelayed(timer, 2000L)
+        runIo {
+            val arr = fetchAboutRowsJson()
+            main.removeCallbacks(timer)
+            done(arr)
+        }
+        return
+    }
+    val aboutRows = if (aboutReady) preloadedAbout else (existing?.currentContent?.tag as? org.json.JSONArray)
     val th = currentTheme
-    var dialogRef: MuzikoCardDialog? = aboutDialog?.takeIf { it.isShowing }
+    var dialogRef: MuzikoCardDialog? = existing
     val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = sheetCardBg(th); setPadding(dp(18), dp(16), dp(18), dp(16)) }
     card.addView(dialogHeader(tr("偏好设置", "Settings"), th, bottomPadDp = 10) { dialogRef?.dismiss() })
 
@@ -253,26 +285,20 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
     })
     card.addView(settingsCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-    // Section 2: 应用信息（本机同步零闪烁，远程异步避免阻塞主线程）
-    fun appendAboutInfo(arr: org.json.JSONArray?) {
+    // Section 2: 应用信息（打开前已完成 2s 超时预取，无后置异步回填）
+    if (aboutRows != null && aboutRows.length() > 0) {
         card.addView(sectionTitle(tr("应用信息", "App Info")))
         val infoCard = groupCard()
-        for (i in 0 until (arr?.length() ?: 0)) {
-            val r = arr?.optJSONArray(i) ?: continue; val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
+        for (i in 0 until aboutRows.length()) {
+            val r = aboutRows.optJSONArray(i) ?: continue
+            val k = r.optString(0); val v = r.optString(1); val url = r.optString(2)
             if (k.isNotEmpty()) infoCard.addView(aboutInfoRow(k, if (url.isNotEmpty()) "$v ↗" else v, th, first = infoCard.childCount == 0, mono = true, linkUrl = url.ifEmpty { null }))
         }
-        if (infoCard.childCount == 0) infoCard.addView(aboutInfoRow(tr("程序版本", "Version"), BuildConfig.VERSION_NAME, th, first = true, mono = true))
-        card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
-    fun fetchAboutRows() = runCatching { EmbeddedCore.invoke("about", org.json.JSONObject().put("lang", MuzikoL10n.langCode)).optJSONArray("rows") }.getOrNull()
-    when {
-        !features.isRemote -> appendAboutInfo(fetchAboutRows())
-        features.remoteError.isEmpty() -> runIo { val arr = fetchAboutRows(); main.post { if (isUiAlive() && dialogRef?.isShowing == true) appendAboutInfo(arr) } }
-        else -> appendAboutInfo(null)
+        if (infoCard.childCount > 0) card.addView(infoCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; isFillViewport = true; addView(card) }
-    val scrollWrap = wrapScrollEdgeDividers(scroll, th.line)
+    val scrollWrap = wrapScrollEdgeDividers(scroll, th.line).apply { tag = aboutRows }
     val reuse = dialogRef
     if (reuse != null) {
         val prevScrollY = ((reuse.currentContent as? ViewGroup)?.getChildAt(0) as? ScrollView ?: reuse.currentContent as? ScrollView)?.scrollY ?: 0
@@ -285,11 +311,29 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
     }
 }
 
-internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
+internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean, preloaded: MuzikoClient.SourcesResult? = null) {
     val dedupTag = "sources"
     if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
+    if (preloaded == null) {
+        if (sourcesOpening) return
+        sourcesOpening = true
+        runIo {
+            runCatching { client.manageSources() }.onSuccess { res ->
+                main.post {
+                    sourcesOpening = false
+                    if (isUiAlive()) showSourcesDialog(initialEdit, preloaded = res)
+                }
+            }.onFailure { e ->
+                main.post {
+                    sourcesOpening = false
+                    if (isUiAlive()) toast(e.message ?: tr("加载失败", "Load failed"), isError = true)
+                }
+            }
+        }
+        return
+    }
     val th = currentTheme
-    var cur: MuzikoClient.SourcesResult? = null
+    var cur: MuzikoClient.SourcesResult = preloaded
     var editMode = initialEdit
     var busy = false
     var saving = false
@@ -318,13 +362,13 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     var backBtn: View? = null
 
     fun syncActions() {
-        val ready = cur != null && !saving
-        val dimUi = cur == null || dimmed
+        val ready = !saving
+        val dimUi = dimmed
         for (b in arrayOf(btnCp, btnReset, segSwitch, segEdit, btnSave)) {
             b.isEnabled = ready; b.isFocusable = ready
             b.alpha = if (dimUi) 0.38f else 1f
         }
-        rowsBox.alpha = if (cur != null && dimmed) 0.55f else 1f
+        rowsBox.alpha = if (dimmed) 0.55f else 1f
         et.isEnabled = ready
         backBtn?.let { it.isEnabled = !saving; it.isFocusable = !saving; it.alpha = if (saving && dimmed) 0.38f else 1f }
         dlgRef?.setCancelable(!saving)
@@ -365,7 +409,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         focusTag: String? = null
     ) {
         if (busy || saving) return
-        val payload = raw ?: (cur?.json?.ifBlank { "{}" } ?: "{}")
+        val payload = raw ?: cur.json.ifBlank { "{}" }
         fun exec() = runCatching {
             client.manageSources(
                 raw = if (useDefault) "" else payload,
@@ -412,7 +456,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         styleSegTab(segEdit, editMode, th)
         syncActions()
         val c = cur
-        if (c != null && !editMode) {
+        if (!editMode) {
             val prevScrollY = rowsScroll.scrollY
             val savedTag = focusTag ?: (rowsBox.findFocus()?.tag as? String)
             rowsBox.removeAllViews()
@@ -489,14 +533,13 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     }
 
     segSwitch = segTabButton(tr("开关", "Switches")) {
-        val c = cur ?: return@segTabButton
         if (!editMode || busy || saving) return@segTabButton
         val raw = et.text.toString()
-        if (raw == c.json) { editMode = false; render(null, false) }
+        if (raw == cur.json) { editMode = false; render(null, false) }
         else runOp(raw = raw.ifBlank { "{}" }, exitEdit = true)
     }
     segEdit = segTabButton(tr("编辑", "Edit")) {
-        if (editMode || cur == null || busy || saving) return@segTabButton
+        if (editMode || busy || saving) return@segTabButton
         editMode = true; render(null, false)
     }
     val modeSeg = segTrack(th).apply {
@@ -506,26 +549,23 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     val btnBar = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0)
         btnCp = dialogPill(tr("天书", "Tianshu"), th) {
-            val c = cur ?: return@dialogPill
             if (busy || saving) return@dialogPill
             if (editMode) {
                 val raw = et.text.toString()
-                if (raw != c.json) { runOp(raw = raw.ifBlank { "{}" }, copyAfter = true); return@dialogPill }
+                if (raw != cur.json) { runOp(raw = raw.ifBlank { "{}" }, copyAfter = true); return@dialogPill }
             }
-            copyToClipboard(c.tianshu.ifEmpty { "{}" })
+            copyToClipboard(cur.tianshu.ifEmpty { "{}" })
         }
         btnReset = dialogPill(tr("默认", "Default"), th) {
-            if (cur == null) return@dialogPill
             runOp(raw = "", useDefault = true)
         }
         addView(btnCp, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { rightMargin = dp(8) })
         addView(btnReset, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         addView(View(this@showSourcesDialog), LinearLayout.LayoutParams(0, 0, 1f))
         btnSave = dialogPill(tr("保存", "Save"), th, primary = true) {
-            val c = cur ?: return@dialogPill
             if (busy || saving) return@dialogPill
             saving = true; syncActions(); scheduleDim()
-            val raw = (if (editMode) et.text.toString() else c.json).ifBlank { "{}" }
+            val raw = (if (editMode) et.text.toString() else cur.json).ifBlank { "{}" }
             runIo {
                 runCatching {
                     val r = client.manageSources(raw = raw)
@@ -563,25 +603,10 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(btnBar)
     }
-    render(null, cur != null && !editMode)
+    et.setText(cur.json)
+    render(null, !editMode)
     dlgRef = showCardDialog(root, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false, dedupTag = dedupTag) {
         cancelDim()
-    }
-    if (cur == null) {
-        runIo {
-            runCatching { client.manageSources() }.onSuccess { res ->
-                main.post {
-                    if (dlgRef?.isShowing != true) return@post
-                    cur = res; et.setText(res.json); render(null, !editMode)
-                }
-            }.onFailure { e ->
-                main.post {
-                    if (dlgRef?.isShowing != true) return@post
-                    toast(e.message ?: tr("加载失败", "Load failed"), isError = true)
-                    dlgRef?.dismiss()
-                }
-            }
-        }
     }
 }
 
