@@ -41,16 +41,16 @@ Muziko 不提供、不托管、不分发任何音视频内容：在线地址由�
 - **三类统一数据迁移**：用户数据（`muziko.json`）、平台账号（`muziko.vip`）与动态音源（`muziko.src`）彻底解耦独立收口，统一支持天书/JSON、局域网三合一双向扫码页（`/t/{token}`）、原生端 `muziko://` 一键拉起自动导入，以及在「曲库」或「我的」搜索框直接粘贴三类数据或链接导入。
 - **直连优先 + 自动代理**：音频和封面默认客户端直连，失败自动回退服务端流式转发。
 - **Web PWA 与协议插件**：双色系自动外观 + 5 套主题（瓷白 / 暗夜 / 翠微 / 森夜 / 素笺）、中英双语、离线外壳与键盘快捷键（`Space`、`←/→`、`Shift+←/→`、`Ctrl/⌘+↑/↓`、`M`、`L/Q`、`F`、`/`、`Esc`）；内置按需启用的 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱兼容插件（`-r1`）与 MCP 协议插件（`-mcp`）。
-- **全端统一检查更新**：服务端提供统一 `GET /api/update` 与 C-ABI `check_update` 接口（`latest.json` + GitHub Releases 双源容错与按平台/架构产物匹配），覆盖 Web、Android（含 TV）、Apple（macOS / iOS）、Linux 与 Windows 六端统一入口、静默红点轻提示与更新弹窗，支持 Android APK 校验拉起安装及 Windows 单文件 `.exe` SHA-256 校验原地替换更新。
-- **多端统一极简交互**：
+- **全端检查更新**：服务端提供 `GET /api/update` 与 C-ABI `check_update`（`latest.json` 与 GitHub Releases 双源容错，按平台/架构/包形态匹配产物）；Web、Android（含 TV）、Apple、Linux、Windows 均有静默红点提示与更新弹窗，Android 支持 APK 校验安装，Windows 支持单文件 `.exe` 经 SHA-256 校验原地替换。
+- **多端统一交互**：
   - **点击曲目行**：榜单、曲库、歌单、收藏、历史与播客单集直接替换队列从第 N 首连播；在线搜索结果单曲插播（保原队列，插到下一位立即播放）；电台仅播放当前单台；点击正在播放的行进入播放页，暂停态直接恢复播放。
-  - **顶栏三横菜单与行尾 `…`**：顶栏与队列收口为三横（`☰`）菜单（统一刷新列表、播客/电台随机播放与中英文拼音升降序排序），内容行统一行尾 `…` 更多菜单与双层叠卡视觉。
+  - **顶栏三横菜单与行尾 `…`**：顶栏与队列收口为三横（`☰`）菜单（刷新列表、播客/电台随机播放、中英文拼音升降序），内容行统一行尾 `…` 更多菜单与双层叠卡样式。
   - **播客频道 `▶`**：进入频道并优先从上次播放且未听完的单集续播，否则播放最新未听一集。
-  - **底部播放条**：曲目信息右侧常驻 `♡` 收藏（单曲下载与删除收口至「正在播放」页），按播放条自身可用宽度以 `♡ / ▶ / ⏭ / 队列` 4 键为基线依次按优先级自适应展开 `歌词 → ⏮ → 循环 → 倍速 → 睡眠定时 → 音量条`（仅支持软件音量的平台显示音量条）；空队列时点击 `▶` 自动播放当前页面内容（电台播首台，播客频道页自动进入首频道续播），仅列表为空时置灰禁用。
+  - **底部播放条**：按钮顺序固定为 `歌词 | 队列 | ⏮ | ▶ | ⏭ | ♡ | 循环 | 倍速 | 定时 | 静音 | 音量`（仅桌面端显示静音与音量），按可用宽度依次收起 `音量 → 定时 → 倍速 → 循环 → 收藏 → 歌词`，保底保留 `队列 + 3 键主播控`；空队列时点击 `▶` 自动播放当前页内容（电台播首台，播客频道页进入首频道续播），仅列表为空时置灰禁用。
 
 ## 快速开始
 
-在 **[最新版下载页](https://github.com/Yonsm/Muziko/releases/latest)** 的 **Assets** 中直接下载对应平台单二进制（附 `SHA256SUMS.txt` 校验）：
+在 **[最新版下载页](https://github.com/Yonsm/Muziko/releases/latest)** 的 **Assets** 中可直接下载各端安装包或服务端单二进制（附 `SHA256SUMS.txt` 校验），服务端二进制包括：
 
 - Linux：`muziko-server-linux-amd64`、`muziko-server-linux-arm64`、`muziko-server-linux-armv7`、`muziko-server-linux-mipsle`（OpenWrt / 小米路由器等软浮点 MIPS）
 - macOS / Windows：`muziko-server-macos-arm64`、`muziko-server-macos-amd64`、`muziko-server-windows-amd64.exe`
@@ -147,7 +147,7 @@ bash server/deploy.sh root@host 密码 [音乐目录]
 | 平台 | 状态 | 形态与技术栈 | 核心运行模式 | 文档 |
 | --- | --- | --- | --- | --- |
 | Server | 已验收 | 纯 Go 静态单二进制（CLI + 内嵌 Web PWA） | 独立 HTTP(S) 服务端（`-tags no_store`） | [server/README.md](server/README.md) |
-| Android | 已验收 | `app-daemon`（内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](android/README.md) |
+| Android | 已验收 | `app-daemon`（众乐源 / Muzikon 内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](android/README.md) |
 | Apple | 已验收 | macOS 14+ / iOS 16+ / iPadOS 16+（Swift 6 + SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](apple/README.md) |
 | Linux | 已验收 | GTK4 + Vala + GStreamer + MPRIS2（`.deb` / AppImage） | 内置 C-ABI 核心 + 可连远程 Server | [linux/README.md](linux/README.md) |
 | Windows | 已验收 | Win32 + Direct2D + Media Foundation + SMTC（x64 便携版，全面对齐 macOS 交互/主题并支持单文件原地更新） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](windows/README.md) |
