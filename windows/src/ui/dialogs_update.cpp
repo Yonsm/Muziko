@@ -298,18 +298,28 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       if (st->ed_notes) SetWindowTheme(st->ed_notes, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
       st->lbl_status = mk_static(hwnd, *st, L"", pad, sy, cw, sh, f3, false, true, SS_ENDELLIPSIS);
       st->prog_rc = {pad, py, pad + cw, py + ph};
-      int gap = S(8), w_ign = is_zh() ? S(92) : S(106), w_can = is_zh() ? S(76) : S(80), w_act = is_zh() ? S(96) : S(108);
-      if (w_ign * 2 + w_can + w_act + gap * 3 > cw) {
+      int gap = S(8), w_ign = is_zh() ? S(92) : S(106), w_rel = w_ign, w_can = is_zh() ? S(76) : S(80), w_act = is_zh() ? S(96) : S(108);
+      HFONT bf = f2;
+      if (w_ign + w_rel + w_can + w_act + gap * 3 > cw) {
+        bf = f3;
         gap = S(6);
-        int bw = (std::max)(S(56), (cw - gap * 3) / 4);
-        w_ign = w_can = w_act = bw;
+        int avail = cw - gap * 3;
+        w_can = S(60);
+        w_act = is_zh() ? S(68) : S(78);
+        int rem = avail - w_can - w_act;
+        if (rem >= S(100)) {
+          w_ign = is_zh() ? rem / 2 : (std::min)(S(56), rem * 2 / 5);
+          w_rel = rem - w_ign;
+        } else {
+          w_ign = w_rel = w_can = w_act = (std::max)(S(40), avail / 4);
+        }
       }
       int rx = pad + cw - w_act;
-      st->btn_ignore = mk_btn(hwnd, tr(L"忽略此版本", L"Ignore"), pad, fy, w_ign, bh, kIdUpdIgnore, f2);
-      HWND btn_rel = mk_btn(hwnd, tr(L"查看发布页", L"Release Page"), pad + w_ign + gap, fy, w_ign, bh, kIdUpdRelease, f2);
+      st->btn_ignore = mk_btn(hwnd, tr(L"忽略此版本", L"Ignore"), pad, fy, w_ign, bh, kIdUpdIgnore, bf);
+      HWND btn_rel = mk_btn(hwnd, tr(L"查看发布页", L"Release Page"), pad + w_ign + gap, fy, w_rel, bh, kIdUpdRelease, bf);
       if (st->info.release_url.empty()) EnableWindow(btn_rel, FALSE);
-      st->btn_cancel = mk_btn(hwnd, tr(L"稍后", L"Later"), rx - gap - w_can, fy, w_can, bh, IDCANCEL, f2);
-      st->btn_action = mk_btn(hwnd, st->info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now") : tr(L"前往下载", L"Download"), rx, fy, w_act, bh, kIdUpdAction, f2);
+      st->btn_cancel = mk_btn(hwnd, tr(L"稍后", L"Later"), rx - gap - w_can, fy, w_can, bh, IDCANCEL, bf);
+      st->btn_action = mk_btn(hwnd, st->info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now") : tr(L"前往下载", L"Download"), rx, fy, w_act, bh, kIdUpdAction, bf);
       return 0;
     }
     case WM_APP_UPD_STATE: st->sync_ui(hwnd); return 0;
