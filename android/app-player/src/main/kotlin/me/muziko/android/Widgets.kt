@@ -922,6 +922,12 @@ internal object DropdownPopup {
             clipToOutline = true
             addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
+        val hasLeading = entries.any { !it.isDivider && (it.icon != null || it.leadingText != null) }
+        val padL = context.dp(12)
+        val padR = context.dp(if (hasLeading) 38 else 12)
+        val padV = context.dp(8)
+        val leadSz = context.dp(18)
+        val leadGap = context.dp(8)
         var firstRow: View? = null
         var selectedRow: View? = null
         var pickedAction = false
@@ -945,21 +951,24 @@ internal object DropdownPopup {
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = context.dp(40)
                 isFocusable = focusable
-                setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
+                setPadding(padL, padV, padR, padV)
                 background = context.focusableBg(if (e.selected) theme.accentSoft else Color.TRANSPARENT, context.dp(10), theme.accent)
+                val leadLp = LinearLayout.LayoutParams(leadSz, leadSz).apply { rightMargin = leadGap }
                 e.leadingText?.let { txt ->
                     addView(TextView(context).apply {
                         text = txt
                         textSize = 14f
                         gravity = Gravity.CENTER
                         includeFontPadding = false
-                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { rightMargin = context.dp(8) })
+                    }, leadLp)
                 } ?: e.icon?.let { kind ->
                     addView(ImageView(context).apply {
                         scaleType = ImageView.ScaleType.CENTER
                         setImageDrawable(MuzikoIcons.drawable(kind, iconTint, context.dp(15)))
-                    }, LinearLayout.LayoutParams(context.dp(18), context.dp(18)).apply { rightMargin = context.dp(8) })
-                }
+                    }, leadLp)
+                } ?: if (hasLeading) {
+                    addView(View(context), leadLp)
+                } else Unit
                 addView(TextView(context).apply {
                     text = e.label
                     textSize = 14f
@@ -984,9 +993,12 @@ internal object DropdownPopup {
         val screenH = dm.heightPixels
         val margin = context.dp(10)
         list.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val minW = if (matchAnchorWidth) maxOf(anchor.width, context.dp(180)) else context.dp(152)
-        val maxW = minOf(context.dp(if (matchAnchorWidth) 340 else 248), screenW - margin * 2)
-        val popW = list.measuredWidth.coerceIn(minOf(minW, maxW), maxW)
+        val maxW = minOf(context.dp(if (matchAnchorWidth) 340 else 280), screenW - margin * 2)
+        val popW = if (matchAnchorWidth) {
+            list.measuredWidth.coerceIn(minOf(maxOf(anchor.width, context.dp(180)), maxW), maxW)
+        } else {
+            list.measuredWidth.coerceAtMost(maxW)
+        }
         list.measure(View.MeasureSpec.makeMeasureSpec(popW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         val segParent = (anchor.parent as? ViewGroup)?.takeIf { it.tag == "segCapsule" }
         val hAnchor: View = if (segParent != null && segParent.childCount == 1) segParent else anchor
