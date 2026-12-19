@@ -392,13 +392,14 @@ internal class MuzikoCardDialog(
     private var autoFocusEmptyInput: Boolean = true
 ) : Dialog(host, if (fullScreen && !host.isTelevision()) android.R.style.Theme_Material_Light_NoActionBar else 0) {
     private var animatingOut = false
+    val isInteractive: Boolean get() = isShowing && !animatingOut
     private val isFullSheet: Boolean
         get() = fullScreen && !host.isTelevision()
 
     companion object {
         private val activeDialogs = ArrayList<MuzikoCardDialog>()
         fun topAnchorView(activity: Activity): View? =
-            activeDialogs.lastOrNull { it.host === activity && it.isShowing && !it.animatingOut }
+            activeDialogs.lastOrNull { it.host === activity && it.isInteractive }
                 ?.window?.decorView?.takeIf { it.windowToken != null }
     }
     private val box = object : FrameLayout(host) {
@@ -645,6 +646,7 @@ internal fun Activity.showCardDialog(
 
 internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
     text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; gravity = Gravity.CENTER; isFocusable = true
+    setSingleLine(true); ellipsize = TextUtils.TruncateAt.END
     setTextColor(if (primary) th.accentFg else th.text)
     background = if (primary) focusableBg(th.accent, dp(18), th.text, lightRipple = true) else focusableBorderBg(th.card, th.line, dp(18), th.accent)
     setPadding(dp(if (primary) 16 else 15), 0, dp(if (primary) 16 else 15), 0)
@@ -675,7 +677,7 @@ internal fun Activity.dialogCard(
     addView(LinearLayout(this@dialogCard).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL
         if (neutralBtn != null) {
-            addView(neutralBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+            addView(neutralBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { rightMargin = dp(8) })
             addView(View(this@dialogCard), LinearLayout.LayoutParams(0, 1, 1f))
         }
         addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { if (okBtn != null) rightMargin = dp(8) })
@@ -694,11 +696,12 @@ internal fun Activity.showConfirmDialog(
 ) {
     val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
     var dlgRef: MuzikoCardDialog? = null
+    fun act(fn: () -> Unit) { val d = dlgRef ?: return; if (!d.isInteractive) return; d.dismiss(); fn() }
     val cancelBtn = dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }
-    val okBtn = dialogPill(confirmText, th, primary = true) { dlgRef?.dismiss(); onConfirm() }
-    val neutralBtn = if (neutralText.isNotEmpty() && onNeutral != null) dialogPill(neutralText, th) { dlgRef?.dismiss(); onNeutral() } else null
+    val okBtn = dialogPill(confirmText, th, primary = true) { act(onConfirm) }
+    val neutralBtn = if (neutralText.isNotEmpty() && onNeutral != null) dialogPill(neutralText, th) { act(onNeutral) } else null
     val card = dialogCard(th, title, message, cancelBtn, okBtn, neutralBtn)
-    dlgRef = showCardDialog(card, maxWidthDp = 420, fullScreen = false, initialFocus = okBtn, autoFocusEmptyInput = false)
+    dlgRef = showCardDialog(card, maxWidthDp = if (neutralBtn != null) 460 else 420, fullScreen = false, initialFocus = okBtn, autoFocusEmptyInput = false)
 }
 
 internal fun Activity.showInputDialog(
@@ -750,7 +753,7 @@ internal fun Activity.showInputDialog(
     }
     fun trySubmit() {
         val dlg = dlgRef ?: return
-        if (submitted || busy) return
+        if (submitted || busy || !dlg.isInteractive) return
         val v = input.text.toString()
         if (!canSubmitText(v)) return
         if (onAsyncSubmit != null) {

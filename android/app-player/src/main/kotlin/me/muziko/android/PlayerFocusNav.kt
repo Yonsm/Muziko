@@ -98,7 +98,7 @@ internal fun PlayerActivity.pinHeaderToTop() {
 }
 
 internal fun PlayerActivity.moveFocusInGroup(items: List<View>, focused: View, forward: Boolean) {
-    val idx = items.indexOfFirst { isDescendantOf(focused, it) }
+    val idx = items.indexOf(focused).takeIf { it >= 0 } ?: items.indexOfFirst { isDescendantOf(focused, it) }
     if (idx >= 0) {
         val next = idx + (if (forward) 1 else -1)
         if (next in items.indices) items[next].requestFocus()

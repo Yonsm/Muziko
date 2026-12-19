@@ -315,8 +315,10 @@ internal class NowPlayingDialog(
 
     fun handleBack(): Boolean {
         if (keyDragVisPos >= 0) {
+            val prev = keyDragVisPos
             keyDragVisPos = -1
             queueAdapter.notifyDataSetChanged()
+            focusQueueChildBeforeDraw(prev, 2)
             return true
         }
         dismiss()
@@ -471,7 +473,7 @@ internal class NowPlayingDialog(
             orientation = LinearLayout.VERTICAL
             visibility = if (isLyricsVisible) View.VISIBLE else View.GONE
             setPadding(dp(8), 0, dp(8), 0)
-            if (!hasSplitLyrics) setOnClickListener { switchPanel(0) }
+            if (!hasSplitLyrics) { setOnClickListener { switchPanel(0) }; isFocusable = false; isFocusableInTouchMode = false }
         }
         lyricList = ListView(ctx).apply {
             divider = null
@@ -511,7 +513,7 @@ internal class NowPlayingDialog(
             gravity = Gravity.CENTER
             visibility = View.GONE
             setPadding(dp(20), dp(20), dp(20), dp(20) + bottomInsetPx / 2)
-            if (!hasSplitLyrics) setOnClickListener { switchPanel(0) }
+            if (!hasSplitLyrics) { setOnClickListener { switchPanel(0) }; isFocusable = false; isFocusableInTouchMode = false }
         }
         lyricEmptyTitle = TextView(ctx).apply { textSize = 16f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
         lyricEmptySub = TextView(ctx).apply { textSize = 13f; gravity = Gravity.CENTER }

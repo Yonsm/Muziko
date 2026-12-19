@@ -40,7 +40,9 @@ internal fun PlayerActivity.showPickOrCreatePlaylistDialog(track: TrackItem) {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 background = focusableBg(android.graphics.Color.TRANSPARENT, dp(10), th.accent)
                 setOnClickListener {
-                    dlgRef?.dismiss()
+                    val d = dlgRef ?: return@setOnClickListener
+                    if (!d.isInteractive) return@setOnClickListener
+                    d.dismiss()
                     runIo {
                         val res = userStore.addToPlaylist(pl.id, track)
                         main.post {
@@ -55,7 +57,7 @@ internal fun PlayerActivity.showPickOrCreatePlaylistDialog(track: TrackItem) {
         }
     }
     val cancelBtn = dialogPill(tr("取消", "Cancel"), th) { dlgRef?.dismiss() }
-    val newBtn = dialogPill(tr("+ 新建歌单", "+ New Playlist"), th) { dlgRef?.dismiss(); showCreateAndAddPlaylistDialog(track) }
+    val newBtn = dialogPill(tr("+ 新建歌单", "+ New Playlist"), th) { val d = dlgRef ?: return@dialogPill; if (d.isInteractive) { d.dismiss(); showCreateAndAddPlaylistDialog(track) } }
     val card = dialogCard(th, tr("加入歌单", "Add to Playlist"), "", cancelBtn, neutralBtn = newBtn) {
         addView(android.widget.ScrollView(this@showPickOrCreatePlaylistDialog).apply {
             isFocusable = false; addView(list)

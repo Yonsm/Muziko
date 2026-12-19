@@ -273,6 +273,7 @@ internal fun PlayerActivity.switchTab(tab: String) {
     activeTab = tab
     slowLoadRunnable?.let(main::removeCallbacks); slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
     sweepPending?.let(main::removeCallbacks); sweepPending = null; sweepShownAt = 0L; sweepBarActive = false
+    finishPullRefresh?.invoke()
     updateScanBarVisibility()
     if (tab == "library" && localScanning) syncSweepBar(true)
     if (tab == "mine") {
