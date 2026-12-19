@@ -686,6 +686,7 @@
       const res = await apiReq('/api/update?platform=web&force=' + (force ? '1' : '0') + '&lang=' + (IS_ZH ? 'zh' : 'en'), 'GET', undefined, undefined, getApiTimeoutMs());
       updateState.info = res && typeof res === 'object' ? res : null;
       try { localStorage.setItem(KEY_UPDATE_CHECK_AT, String(Date.now())); } catch (_) {}
+      if (!silent && updateState.info?.hasUpdate && updateState.info.latestVersion && state.ignoredUpdateVersion === updateState.info.latestVersion) applyUpdatePrefs({ ignoredUpdateVersion: '' });
       syncUpdateIndicators();
       if (!silent) (updateState.info?.hasUpdate && updateState.info.latestVersion) ? openUpdateModal() : showToast(tr('当前已是最新版本', 'You\'re up to date'));
       return updateState.info;
