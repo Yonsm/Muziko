@@ -389,10 +389,18 @@ internal class MuzikoCardDialog(
     private val initialFocus: View? = null,
     private val fullScreen: Boolean = true,
     private var sheetBgColor: Int = Color.TRANSPARENT,
-    private var autoFocusEmptyInput: Boolean = true
+    private var autoFocusEmptyInput: Boolean = true,
+    val dialogTag: String? = null
 ) : Dialog(host, if (fullScreen && !host.isTelevision()) android.R.style.Theme_Material_Light_NoActionBar else 0) {
     private var animatingOut = false
+    private var cancelableFlag = true
+    private var backInvokedCb: Any? = null
     val isInteractive: Boolean get() = isShowing && !animatingOut
+
+    override fun setCancelable(flag: Boolean) {
+        cancelableFlag = flag
+        super.setCancelable(flag)
+    }
     private val isFullSheet: Boolean
         get() = fullScreen && !host.isTelevision()
 
@@ -401,6 +409,10 @@ internal class MuzikoCardDialog(
         fun topAnchorView(activity: Activity): View? =
             activeDialogs.lastOrNull { it.host === activity && it.isInteractive }
                 ?.window?.decorView?.takeIf { it.windowToken != null }
+        fun findInteractiveByTag(activity: Activity, tag: String): MuzikoCardDialog? =
+            activeDialogs.lastOrNull { it.host === activity && it.isInteractive && it.dialogTag == tag }
+        fun isTagShowing(activity: Activity, tag: String): Boolean =
+            findInteractiveByTag(activity, tag) != null
     }
     private val box = object : FrameLayout(host) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -542,6 +554,11 @@ internal class MuzikoCardDialog(
             (if (wantIme) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE else 0)
         window?.setSoftInputMode(softMode)
         super.show()
+        if (Build.VERSION.SDK_INT >= 33 && backInvokedCb == null) {
+            val cb = android.window.OnBackInvokedCallback { if (cancelableFlag) cancel() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            backInvokedCb = cb
+        }
         activeDialogs.removeAll { it === this || it.host.isDestroyed }
         activeDialogs.add(this)
         if (full) {
@@ -577,7 +594,12 @@ internal class MuzikoCardDialog(
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             if (event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
-                onBackPressed()
+                if (Build.VERSION.SDK_INT >= 33) {
+                    if (cancelableFlag) cancel()
+                } else {
+                    @Suppress("DEPRECATION")
+                    onBackPressed()
+                }
                 return true
             }
             val edit = currentFocus as? EditText
@@ -595,11 +617,35 @@ internal class MuzikoCardDialog(
                     if (next != null && next !== edit && next.requestFocus()) return true
                 }
             }
+            if ((event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) && event.hasNoModifiers()) {
+                val cur = currentFocus; val fwd = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+                if (cur != null && (edit == null || (!fwd && edit.selectionStart <= 0) || (fwd && edit.selectionEnd >= edit.length()))) {
+                    var row: ViewGroup? = null; var sc: ScrollView? = null; var p = cur.parent as? View
+                    while (p != null && p !== box) {
+                        if (p is LinearLayout && p.orientation == LinearLayout.HORIZONTAL) row = p
+                        if (p is ScrollView && sc == null) sc = p; p = p.parent as? View
+                    }
+                    val items = row?.collectFocusables().orEmpty(); val i = items.indexOf(cur)
+                    if (i >= 0 || (sc != null && edit == null)) {
+                        val next = (if (i >= 0) items.getOrNull(i + if (fwd) 1 else -1) else null) ?: sc?.let { s ->
+                            val all = content.collectFocusables(); val si = s.collectFocusables()
+                            all.getOrNull(if (fwd) all.indexOf(si.lastOrNull()) + 1 else all.indexOf(si.firstOrNull()) - 1)
+                        }
+                        next?.requestFocus(); return true
+                    }
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
 
     override fun onStop() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            (backInvokedCb as? android.window.OnBackInvokedCallback)?.let {
+                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
+            }
+            backInvokedCb = null
+        }
         activeDialogs.remove(this)
         super.onStop()
     }
@@ -636,12 +682,18 @@ internal fun Activity.showCardDialog(
     fullScreen: Boolean = true,
     sheetBgColor: Int = Color.TRANSPARENT,
     autoFocusEmptyInput: Boolean = true,
+    dedupTag: String? = null,
     onDismiss: (() -> Unit)? = null
-): MuzikoCardDialog = MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate, initialFocus, fullScreen, sheetBgColor, autoFocusEmptyInput).apply {
-    setCancelable(true)
-    setCanceledOnTouchOutside(canceledOnTouchOutside)
-    if (onDismiss != null) setOnDismissListener { onDismiss() }
-    show()
+): MuzikoCardDialog {
+    if (dedupTag != null) {
+        MuzikoCardDialog.findInteractiveByTag(this, dedupTag)?.let { return it }
+    }
+    return MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate, initialFocus, fullScreen, sheetBgColor, autoFocusEmptyInput, dedupTag).apply {
+        setCancelable(true)
+        setCanceledOnTouchOutside(canceledOnTouchOutside)
+        if (onDismiss != null) setOnDismissListener { onDismiss() }
+        show()
+    }
 }
 
 internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
@@ -694,6 +746,8 @@ internal fun Activity.showConfirmDialog(
     onNeutral: (() -> Unit)? = null,
     onConfirm: () -> Unit
 ) {
+    val dedupTag = "confirm:$title"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
     var dlgRef: MuzikoCardDialog? = null
     fun act(fn: () -> Unit) { val d = dlgRef ?: return; if (!d.isInteractive) return; d.dismiss(); fn() }
@@ -701,7 +755,7 @@ internal fun Activity.showConfirmDialog(
     val okBtn = dialogPill(confirmText, th, primary = true) { act(onConfirm) }
     val neutralBtn = if (neutralText.isNotEmpty() && onNeutral != null) dialogPill(neutralText, th) { act(onNeutral) } else null
     val card = dialogCard(th, title, message, cancelBtn, okBtn, neutralBtn)
-    dlgRef = showCardDialog(card, maxWidthDp = if (neutralBtn != null) 460 else 420, fullScreen = false, initialFocus = okBtn, autoFocusEmptyInput = false)
+    dlgRef = showCardDialog(card, maxWidthDp = if (neutralBtn != null) 460 else 420, fullScreen = false, initialFocus = okBtn, autoFocusEmptyInput = false, dedupTag = dedupTag)
 }
 
 internal fun Activity.showInputDialog(
@@ -718,6 +772,8 @@ internal fun Activity.showInputDialog(
     onAsyncSubmit: ((String, (String?) -> Unit) -> Unit)? = null,
     onSubmit: (String) -> Unit = {}
 ) {
+    val dedupTag = "input:$title"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
     var busy = false
     var submitted = false
@@ -812,7 +868,8 @@ internal fun Activity.showInputDialog(
         canceledOnTouchOutside = false,
         initialFocus = if (initial.isEmpty() || isTelevision()) input else okBtn,
         fullScreen = false,
-        autoFocusEmptyInput = initial.isEmpty()
+        autoFocusEmptyInput = initial.isEmpty(),
+        dedupTag = dedupTag
     ) { delayRunnable?.let { errTv.removeCallbacks(it) }; delayRunnable = null }
 }
 
@@ -852,9 +909,9 @@ internal object DropdownPopup {
         lateinit var pop: PopupWindow
         val scroll = object : ScrollView(context) {
             override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-                if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
-                    pop.dismiss()
-                    return true
+                if (event.action == android.view.KeyEvent.ACTION_DOWN) when (event.keyCode) {
+                    android.view.KeyEvent.KEYCODE_ESCAPE -> { pop.dismiss(); return true }
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> return true
                 }
                 return super.dispatchKeyEvent(event)
             }
@@ -955,7 +1012,7 @@ internal object DropdownPopup {
             setOnDismissListener {
                 notifyDismiss()
                 if (focusable && !pickedAction && (!rootView.isInTouchMode || context.isTelevision())) {
-                    anchor.post { if (anchor.isAttachedToWindow && anchor.isShown && anchor.isFocusable) anchor.requestFocus() }
+                    anchor.post { if (anchor.isAttachedToWindow && anchor.isShown) (anchor.takeIf { it.isFocusable && it.isEnabled } ?: anchor.collectFocusables().firstOrNull())?.requestFocus() }
                 }
             }
         }

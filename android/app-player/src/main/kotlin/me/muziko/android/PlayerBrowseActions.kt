@@ -894,7 +894,7 @@ internal fun PlayerActivity.shouldCollapsePlainSources(plainLabels: List<String>
     if (plainLabels.size <= 1) return false
     val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
     val avail = barW - dp(168)
-    val paint = android.graphics.Paint().apply { textSize = 14f * resources.displayMetrics.scaledDensity }
+    val paint = android.graphics.Paint().apply { textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f, resources.displayMetrics) }
     val plainW = plainLabels.sumOf { paint.measureText(it).toInt() + dp(20) }
     val regionW = regionLabels.sumOf { paint.measureText(it).toInt() + dp(32) }
     val expandedW = plainW + regionW + dp(10) + dp(2) * (plainLabels.size + regionLabels.size)
@@ -905,7 +905,7 @@ internal fun PlayerActivity.renderSearchLeftCapsule(block: (LinearLayout) -> Uni
     val hadFocus = searchLeftSlot.hasFocus()
     val host = prepareSearchLeftCapsule()
     block(host)
-    if (hadFocus) (host.getChildAt(0) ?: host).requestFocus()
+    if (hadFocus && !preservingBarFocus) (host.getChildAt(0) ?: host).requestFocus()
 }
 
 private fun PlayerActivity.prepareSearchLeftCapsule(): LinearLayout {
@@ -1147,6 +1147,8 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
 }
 
 private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
+    val dedupTag = "track_info"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = currentTheme
     val eng = playerService?.engine
     val isCur = eng?.currentTrack?.key == track.key
@@ -1220,7 +1222,7 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
         copyToClipboard(rows.joinToString("\n") { (l, v, _) -> "$l: $v" })
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
-    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card)
+    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, dedupTag = dedupTag)
     if (isCur && eng?.isProxied == true && track.kind == "online" && track.source.isNotEmpty() && track.rid.isNotEmpty()) {
         val qVal = eng.audioQuality.value
         runIo {

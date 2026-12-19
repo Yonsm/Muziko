@@ -547,7 +547,7 @@ internal class NowPlayingDialog(
     }
 
     private fun buildActionDeck(target: LinearLayout) {
-        val (favBox, favIcon, favLbl) = createToolTile(tr("收藏", "Fav")) { engine.currentTrack?.let { onToggleFavorite(it); refresh() } }
+        val (favBox, favIcon, favLbl) = createToolTile(tr("收藏", "Like")) { engine.currentTrack?.let { onToggleFavorite(it); refresh() } }
         tileFav = favBox; tileFavIcon = favIcon; tileFavLabel = favLbl
 
         val (plBox, plIcon, plLbl) = createToolTile(tr("歌单", "Playlist")) {
@@ -1290,7 +1290,7 @@ internal class NowPlayingDialog(
         }
         val themeSig = "${th.accent}|${th.card}|${th.line}|${th.text2}|${th.danger}"
         ifChanged("fav", "$fav|$themeSig") {
-            tileFavLabel.text = tr(if (fav) "已收藏" else "收藏", if (fav) "Saved" else "Fav")
+            tileFavLabel.text = tr("收藏", if (fav) "Unlike" else "Like")
             styleTile(tileFav, tileFavIcon, if (fav) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE, tileFavLabel, fav)
         }
         ifChanged("dl", themeSig) { styleTile(tileDownload, tileDownloadIcon, MuzikoIcons.Kind.DOWNLOAD, tileDownloadLabel, false) }
@@ -1627,7 +1627,7 @@ internal class NowPlayingDialog(
 
     fun handleKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_MENU -> { switchPanel(if (activePanel == 1) 0 else 1); return true }
+            KeyEvent.KEYCODE_MENU -> { if (isThreeColLayout) topMenuBtn.performClick() else switchPanel(if (activePanel == 1) 0 else 1); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { engine.togglePlayPause(); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { engine.resume(); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> { engine.pause(); return true }

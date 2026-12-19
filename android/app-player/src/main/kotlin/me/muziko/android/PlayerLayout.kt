@@ -699,10 +699,14 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
     listCardWrap.addView(listSkeletonBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
-    listHeaderBox.addOnLayoutChangeListener { _, _, _, _, b, _, _, _, ob ->
+    val syncOverlayRunnable = Runnable {
+        if (emptyHintBox.visibility == View.VISIBLE) syncListOverlayTop(emptyHintBox)
+        if (listSkeletonBox.visibility == View.VISIBLE) syncListOverlayTop(listSkeletonBox)
+    }
+    listHeaderBox.addOnLayoutChangeListener { v, _, _, _, b, _, _, _, ob ->
         if (b != ob) {
-            if (emptyHintBox.visibility == View.VISIBLE) syncListOverlayTop(emptyHintBox)
-            if (listSkeletonBox.visibility == View.VISIBLE) syncListOverlayTop(listSkeletonBox)
+            v.removeCallbacks(syncOverlayRunnable)
+            v.post(syncOverlayRunnable)
         }
     }
 
@@ -770,11 +774,17 @@ internal fun PlayerActivity.buildMainLayout(): View {
     rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     rootLayout.addView(nowPlayingHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-    dockWrap.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
-        if (b - t != ob - ot) {
-            val h = b - t
+    val syncDockInsetRunnable = Runnable {
+        val h = dockWrap.height
+        if (trackListView.paddingBottom != h + dp(8)) {
             trackListView.setPadding(dp(12), dp(4), dp(12), h + dp(8))
-            nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(h)
+        }
+        nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(h)
+    }
+    dockWrap.addOnLayoutChangeListener { v, _, t, _, b, _, ot, _, ob ->
+        if (b - t != ob - ot) {
+            v.removeCallbacks(syncDockInsetRunnable)
+            v.post(syncDockInsetRunnable)
         }
     }
 
@@ -796,12 +806,6 @@ internal fun PlayerActivity.buildMainLayout(): View {
     rootLayout.addView(slowNoticeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
     downloadBar = buildDownloadStatusBar()
     rootLayout.addView(downloadBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
-    toastTv = TextView(this).apply {
-        textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        gravity = Gravity.CENTER; minHeight = dp(38); setPadding(dp(18), dp(9), dp(18), dp(9)); elevation = dp(8).toFloat()
-        visibility = View.GONE; setOnClickListener { if (!libPushing) toastHide.run() }
-    }
-    rootLayout.addView(toastTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8); leftMargin = dp(16); rightMargin = dp(16) })
 
     return rootLayout
 }
@@ -1026,7 +1030,7 @@ internal fun PlayerActivity.applyTheme() {
     downloadProgressView.setBackgroundColor(th.accent)
     downloadStatusTv.setTextColor(th.text)
     downloadCancelBtn.background = focusableBorderBg(th.card, th.line, dp(999), th.accent); downloadCancelBtn.setTextColor(th.danger)
-    if (isToastReady) styleToast()
+    styleToast()
 
     listCardWrap.setBackgroundColor(Color.TRANSPARENT)
     listScanBar.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, th.accent, Color.TRANSPARENT))
@@ -1074,15 +1078,14 @@ internal fun PlayerActivity.alphaColor(color: Int, alpha: Float): Int =
 internal fun PlayerActivity.updateHeaderBrand() {
     val th = currentTheme
     logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(26)))
-    brandUpdateDot?.apply { background = roundRect(th.accent, dp(4)); visibility = if (hasVisibleUpdateBadge()) View.VISIBLE else View.GONE }
+    brandUpdateDot?.apply { background = roundRect(th.danger, dp(4)); visibility = if (hasVisibleUpdateBadge()) View.VISIBLE else View.GONE }
     headerTitleTv.text = tr("众乐乐", "Muziko")
     brandBox.setOnClickListener { showAboutDialog() }
 }
 
 internal fun PlayerActivity.syncTopStatusBars() {
-    val hasToast = isToastReady && toastTv.visibility == View.VISIBLE
-    if (isDownloadBarReady) downloadBar.visibility = if (downloadRunning && !hasToast) View.VISIBLE else View.GONE
-    if (isSlowNoticeReady && (hasToast || downloadRunning)) slowNoticeOverlay.visibility = View.GONE
+    if (isDownloadBarReady) downloadBar.visibility = if (downloadRunning) View.VISIBLE else View.GONE
+    if (isSlowNoticeReady && downloadRunning) slowNoticeOverlay.visibility = View.GONE
     syncNowPlayingDownloadBar()
 }
 
@@ -1090,7 +1093,7 @@ internal fun PlayerActivity.applyCompactLayoutForOrientation() {
     val compact = resources.configuration.screenHeightDp in 1..480
     headerBar.setPadding(dp(2), dp(if (compact) 4 else 12), dp(2), dp(if (compact) 2 else 8))
     val barTop = dp(if (compact) 10 else 18)
-    for (v in listOf(slowNoticeOverlay, downloadBar, toastTv)) {
+    for (v in listOf(slowNoticeOverlay, downloadBar)) {
         (v.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
             if (lp.topMargin != barTop) { lp.topMargin = barTop; v.layoutParams = lp }
         }
@@ -1460,6 +1463,7 @@ internal fun PlayerActivity.updateMiniPlayer() {
         miniQueueBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.QUEUE, if (queueActive) th.accent else th.text2, dp(18)))
         miniQueueBtn.background = focusableBg(if (queueActive) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
     }
+    fun setMiniEnabled(v: View, on: Boolean) { if (!on && v.hasFocus()) miniPlayBtn.requestFocus(); v.isEnabled = on; v.isFocusable = on; v.alpha = if (on) 1f else 0.38f }
     if (track == null) {
         val idleSig = "idle|${th.id}|$mode|$sleepMins|$isNpOpen|$activePanel"
         if (idleSig != lastMiniVisualSig) {
@@ -1474,7 +1478,7 @@ internal fun PlayerActivity.updateMiniPlayer() {
             miniDurationTv.text = "00:00"
             miniProgress.progress = 0
             bindHeartIcon(miniFavBtn, false, th, sizeDp = 19)
-            for (v in listOf(miniFavBtn, miniPrevBtn, miniNextBtn, miniLyricBtn, miniSpeedBtn)) { v.isEnabled = false; v.alpha = 0.38f }
+            for (v in listOf(miniFavBtn, miniPrevBtn, miniNextBtn, miniLyricBtn, miniSpeedBtn)) setMiniEnabled(v, false)
             miniSpeedBtn.text = "1.0x"; miniSpeedBtn.setTextColor(th.text2)
             syncLoopSleep()
             syncMiniPanelState(lyricEnabled = false)
@@ -1502,15 +1506,13 @@ internal fun PlayerActivity.updateMiniPlayer() {
         miniSub.setTextColor(th.text2)
         miniLiveBadge.visibility = if (track.isLive) View.VISIBLE else View.GONE
         miniProgressRow.visibility = if (track.isLive) View.GONE else View.VISIBLE
-        miniFavBtn.isEnabled = true; miniFavBtn.alpha = 1f
-        for (v in listOf(miniPrevBtn, miniNextBtn)) { v.isEnabled = hasQueue; v.alpha = if (hasQueue) 1f else 0.38f }
+        setMiniEnabled(miniFavBtn, true)
+        for (v in listOf(miniPrevBtn, miniNextBtn)) setMiniEnabled(v, hasQueue)
         syncLoopSleep()
         miniSpeedBtn.text = if (track.isLive) "1.0x" else formatSpeed(eng.playbackSpeed)
-        miniSpeedBtn.isEnabled = !track.isLive
-        miniSpeedBtn.alpha = if (track.isLive) 0.38f else 1f
+        setMiniEnabled(miniSpeedBtn, !track.isLive)
         miniSpeedBtn.setTextColor(if (!track.isLive && kotlin.math.abs(eng.playbackSpeed - 1.0f) > 0.05f) th.accent else th.text2)
-        miniLyricBtn.isEnabled = track.supportsLyrics
-        miniLyricBtn.alpha = if (track.supportsLyrics) 1f else 0.38f
+        setMiniEnabled(miniLyricBtn, track.supportsLyrics)
         syncMiniPanelState(lyricEnabled = track.supportsLyrics)
         bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 18)
         val showPause = eng.isPlaying || eng.isBuffering

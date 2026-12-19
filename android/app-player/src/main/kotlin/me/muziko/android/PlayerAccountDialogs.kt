@@ -286,6 +286,8 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
 }
 
 internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
+    val dedupTag = "sources"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = currentTheme
     var cur: MuzikoClient.SourcesResult? = null
     var editMode = initialEdit
@@ -316,15 +318,15 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
     var backBtn: View? = null
 
     fun syncActions() {
-        val ready = cur != null && !busy && !saving
+        val ready = cur != null && !saving
         val dimUi = cur == null || dimmed
         for (b in arrayOf(btnCp, btnReset, segSwitch, segEdit, btnSave)) {
-            b.isEnabled = ready
+            b.isEnabled = ready; b.isFocusable = ready
             b.alpha = if (dimUi) 0.38f else 1f
         }
         rowsBox.alpha = if (cur != null && dimmed) 0.55f else 1f
         et.isEnabled = ready
-        backBtn?.let { it.isEnabled = !saving; it.alpha = if (saving && dimmed) 0.38f else 1f }
+        backBtn?.let { it.isEnabled = !saving; it.isFocusable = !saving; it.alpha = if (saving && dimmed) 0.38f else 1f }
         dlgRef?.setCancelable(!saving)
         dlgRef?.setCanceledOnTouchOutside(!saving)
     }
@@ -435,12 +437,12 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
                 }
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
                 }
                 val toggleBox = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     isFocusable = true; tag = "${r.id}:sw"
-                    setPadding(dp(2), dp(2), dp(8), dp(2))
+                    setPadding(dp(2), dp(6), dp(8), dp(6))
                     background = focusableBg(Color.TRANSPARENT, dp(10), th.accent)
                     setOnClickListener {
                         if (busy || saving) return@setOnClickListener
@@ -466,8 +468,8 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
                     val dnBtn = makeActionBtn("↓", pos < (grpLast[g] ?: pos), "${r.id}:down") { runOp(move = "${r.id}:down", focusTag = "${r.id}:down") }
                     row.addView(upBtn, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(4) })
                     row.addView(dnBtn, LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(4) })
-                    if (savedTag == upBtn.tag && upBtn.isEnabled) targetFocus = upBtn
-                    if (savedTag == dnBtn.tag && dnBtn.isEnabled) targetFocus = dnBtn
+                    if (savedTag == upBtn.tag) targetFocus = upBtn.takeIf { it.isEnabled } ?: dnBtn.takeIf { it.isEnabled } ?: toggleBox
+                    if (savedTag == dnBtn.tag) targetFocus = dnBtn.takeIf { it.isEnabled } ?: upBtn.takeIf { it.isEnabled } ?: toggleBox
                 }
                 val nextFocus = (c.rows.drop(pos + 1).firstOrNull { !it.id.startsWith("${r.id}:") && !it.id.startsWith("${r.id}.") }
                     ?: c.rows.getOrNull(pos - 1))?.let { "${it.id}:sw" }
@@ -477,11 +479,11 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
                 if (savedTag == toggleBox.tag) targetFocus = toggleBox
                 rowsBox.addView(row)
             }
+            val toFocus = targetFocus ?: if (focusFirst || savedTag != null) firstFocus else null
+            if (toFocus != null && (!rowsScroll.isInTouchMode || isTv)) toFocus.requestFocus()
             rowsScroll.post {
                 if (dlgRef?.isShowing != true || editMode) return@post
                 rowsScroll.scrollTo(0, prevScrollY)
-                val toFocus = targetFocus ?: if (focusFirst || savedTag != null) firstFocus else null
-                if (toFocus != null && (!rowsScroll.isInTouchMode || isTv)) toFocus.requestFocus()
             }
         }
     }
@@ -505,6 +507,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0)
         btnCp = dialogPill(tr("天书", "Tianshu"), th) {
             val c = cur ?: return@dialogPill
+            if (busy || saving) return@dialogPill
             if (editMode) {
                 val raw = et.text.toString()
                 if (raw != c.json) { runOp(raw = raw.ifBlank { "{}" }, copyAfter = true); return@dialogPill }
@@ -561,7 +564,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         addView(btnBar)
     }
     render(null, cur != null && !editMode)
-    dlgRef = showCardDialog(root, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false) {
+    dlgRef = showCardDialog(root, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false, dedupTag = dedupTag) {
         cancelDim()
     }
     if (cur == null) {
@@ -1512,6 +1515,8 @@ internal fun PlayerActivity.applyTransferImported(kind: String, health: ServerFe
 }
 
 private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String = "qr") {
+    val dedupTag = "transfer:$kind"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = currentTheme
     val kindLabel = when (kind) {
         "vip" -> tr("平台账号", "Platform Accounts")
@@ -1693,7 +1698,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     if (!isPhoneSheet()) {
         card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), modalMaxHeightPx()))
     }
-    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) {
+    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, dedupTag = dedupTag) {
         alive = false; stopSession()
     }
     syncTab(defaultTab)

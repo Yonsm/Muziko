@@ -294,8 +294,8 @@ internal fun PlayerActivity.notifyAdapterPreservingFocus(adapter: BaseAdapter) {
 }
 
 internal fun PlayerActivity.restoreFocusAfterRefresh() {
-    if (trackListView.visibility == View.VISIBLE && (currentListAdapter()?.count ?: 0) > 0 &&
-        (restoreListFocusPending || currentFocus == null)) {
+    if ((!rootLayout.isInTouchMode || isTv) && trackListView.visibility == View.VISIBLE &&
+        (currentListAdapter()?.count ?: 0) > 0 && (restoreListFocusPending || currentFocus == null)) {
         restoreListFocusPending = false
         val cols = activeListCols().coerceAtLeast(1)
         val idx = lastFocusedListPos.coerceAtLeast(0)

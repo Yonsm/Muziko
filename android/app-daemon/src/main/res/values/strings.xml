@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Muzike</string>
+    <string name="app_name">Muzikon</string>
     <string name="daemon_status_init">Status: Initializing...</string>
     <string name="daemon_status_stopped">Status: Stopped</string>
     <string name="daemon_status_fmt">Status: %1$s</string>

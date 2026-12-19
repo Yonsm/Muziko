@@ -70,7 +70,7 @@ private fun PlayerActivity.syncListLoadingVisual(loading: Boolean, hasContent: B
     trackListView.animate().alpha(if (networkTab && loading && hasContent) 0.48f else 1f).setDuration(160).start()
     if (networkTab && loading && !hasError) {
         val scheduledTab = activeTab
-        slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning && toastTv.visibility != View.VISIBLE) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
+        slowLoadRunnable = Runnable { if (isUiAlive() && activeTab == scheduledTab && !downloadRunning) slowNoticeOverlay.visibility = View.VISIBLE }.also { main.postDelayed(it, 5000) }
     }
 }
 
@@ -338,6 +338,7 @@ internal fun PlayerActivity.renderActiveTab() = preserveBarFocus {
     updateScanBarVisibility()
     updateHeaderActions()
     syncBackCallback()
+    restoreFocusAfterRefresh()
 }
 
 internal fun PlayerActivity.syncLoadMoreFooter() {
@@ -351,9 +352,11 @@ internal fun PlayerActivity.syncLoadMoreFooter() {
         }
         else -> Triple(false, false, "")
     }
+    val refocus = !show && loadMoreFooterBtn.hasFocus()
     loadMoreFooterWrap.setPadding(0, if (show) dp(10) else 0, 0, if (show) dp(12) else 0)
     loadMoreFooterBtn.visibility = if (show) View.VISIBLE else View.GONE
     loadMoreFooterWrap.visibility = if (show) View.VISIBLE else View.GONE
+    if (refocus) focusContentFromDock()
     if (show) {
         loadMoreFooterBtn.text = label
         loadMoreFooterBtn.isEnabled = !loading
@@ -745,6 +748,7 @@ private fun PlayerActivity.renderPodcastTabImpl() {
         )
     }
     podcastFeedAdapter.notifyDataSetChanged()
+    restoreFocusAfterRefresh()
 }
 
 internal fun PlayerActivity.renderRadioTab() = preserveBarFocus { renderRadioTabImpl() }
@@ -883,6 +887,7 @@ private fun PlayerActivity.renderRadioTabImpl() {
         updateEmptyHint(if (radioLoading) tr("正在加载电台榜单…", "Loading radio stations…") else tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online"))
     }
     trackAdapter.notifyDataSetChanged()
+    restoreFocusAfterRefresh()
 }
 
 internal fun <T> PlayerActivity.sortByPref(list: List<T>, titleFn: (T) -> String, artistFn: (T) -> String = { "" }, mode: String = userStore.getSort()): List<T> {

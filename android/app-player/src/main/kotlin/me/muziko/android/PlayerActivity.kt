@@ -64,7 +64,6 @@ internal const val REQ_PERM_AUDIO = 4105
 internal val AUDIO_IMPORT_EXTS = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "alac", "aiff", "aif", "ape", "wv", "dsf", "dff", "webm", "mp4", "m4b", "3gp")
 
 class PlayerActivity : Activity() {
-    internal val isToastReady: Boolean get() = ::toastTv.isInitialized
     internal val isDownloadBarReady: Boolean get() = ::downloadBar.isInitialized
     internal val isSlowNoticeReady: Boolean get() = ::slowNoticeOverlay.isInitialized
     internal val isMiniPlayReady: Boolean get() = ::miniPlayBtn.isInitialized
@@ -243,14 +242,10 @@ class PlayerActivity : Activity() {
     internal lateinit var slowNoticeOverlay: LinearLayout
     internal lateinit var slowNoticeTv: TextView
     internal lateinit var slowCancelBtn: TextView
-    internal lateinit var toastTv: TextView
     internal var toastPopup: PopupWindow? = null
     internal var toastPopTv: TextView? = null
     internal var toastIsError = false
-    internal val toastHide = Runnable {
-        dismissToastPopup()
-        if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false; syncTopStatusBars() }
-    }
+    internal val toastHide = Runnable { dismissToastPopup() }
 
     internal lateinit var listCardWrap: FrameLayout
     internal lateinit var nowPlayingHost: FrameLayout
@@ -446,7 +441,8 @@ class PlayerActivity : Activity() {
         }
         setContentView(buildMainLayout())
         if (!rootLayout.isInTouchMode || isTv) {
-            rootLayout.post { if (isUiAlive() && currentFocus == null) focusFirstContentItemOrDock() }
+            restoreListFocusPending = true
+            rootLayout.post { if (isUiAlive()) focusActiveTabButton() }
         }
         applyTheme()
         applyCompactLayoutForOrientation()
@@ -642,6 +638,7 @@ class PlayerActivity : Activity() {
         val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
             code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
         if (!isDpad || activeDropdown?.isShowing == true) return super.dispatchKeyEvent(event)
+        restoreListFocusPending = false
         if ((event.metaState and (KeyEvent.META_SHIFT_MASK or KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) != 0) {
             return super.dispatchKeyEvent(event)
         }
@@ -713,18 +710,12 @@ class PlayerActivity : Activity() {
             return true
         }
 
-        if (focused === loadMoreFooterBtn) {
-            if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                val rowCount = currentListAdapter()?.count ?: 0
-                if (rowCount > 0) focusListCell(rowCount - 1, 0, movingDown = false) else focusHeaderFromListTop()
-                return true
-            }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
-        }
-
-        if (focused === emptyActionBtn) {
-            if (code == KeyEvent.KEYCODE_DPAD_UP) { focusHeaderFromListTop(); return true }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+        if (focused === loadMoreFooterBtn || focused === emptyActionBtn) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP && focused === loadMoreFooterBtn && (currentListAdapter()?.count ?: 0) > 0) {
+                focusListCell((currentListAdapter()?.count ?: 1) - 1, 0, movingDown = false)
+            } else if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_LEFT) focusHeaderFromListTop()
+            else focusActiveTabButton()
+            return true
         }
 
         if (isDescendantOf(focused, searchBarBox)) {
@@ -1006,14 +997,16 @@ class PlayerActivity : Activity() {
 
     internal fun applyFeatureVisibility() {
         val visible = orderedTabs(features)
-        bottomNav.removeAllViews()
-        visible.forEachIndexed { idx, k ->
-            val holder = tabButtons[k] ?: return@forEachIndexed
-            holder.container.visibility = View.VISIBLE
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                if (idx > 0) leftMargin = dp(4)
+        preserveFocusInContainer(bottomNav) {
+            bottomNav.removeAllViews()
+            visible.forEachIndexed { idx, k ->
+                val holder = tabButtons[k] ?: return@forEachIndexed
+                holder.container.visibility = View.VISIBLE
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (idx > 0) leftMargin = dp(4)
+                }
+                bottomNav.addView(holder.container, lp)
             }
-            bottomNav.addView(holder.container, lp)
         }
         if (!visible.contains(activeTab)) {
             val fallback = visible.firstOrNull() ?: "mine"
@@ -1320,7 +1313,17 @@ class PlayerActivity : Activity() {
     }
 
     internal fun openExternalUrl(url: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Throwable) {}
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val resolved = intent.resolveActivity(packageManager)
+        val isStub = resolved == null ||
+            resolved.packageName.contains("stub", ignoreCase = true) ||
+            resolved.className.contains("stub", ignoreCase = true)
+        if (!isStub && runCatching { startActivity(intent); true }.getOrDefault(false)) return
+        if (url.isNotEmpty()) {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("muziko", url))
+        }
+        toast(tr("未检测到浏览器，已复制链接", "No browser found — link copied"))
     }
 
     internal fun formatSec(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)
@@ -1334,7 +1337,6 @@ class PlayerActivity : Activity() {
     internal fun styleToast() {
         val bgColor = if (toastIsError) currentTheme.danger else currentTheme.text
         val fgColor = if (toastIsError) Color.WHITE else currentTheme.bg
-        if (::toastTv.isInitialized) { toastTv.background = roundRect(bgColor, dp(19)); toastTv.setTextColor(fgColor) }
         toastPopTv?.let { it.background = roundRect(bgColor, dp(19)); it.setTextColor(fgColor) }
     }
 
@@ -1343,7 +1345,6 @@ class PlayerActivity : Activity() {
         main.removeCallbacks(toastHide)
         val dismissible = persist && !libPushing
         toastIsError = isError
-        if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false }
         dismissToastPopup()
         val anchor: View? = listOfNotNull(
             MuzikoCardDialog.topAnchorView(this),
