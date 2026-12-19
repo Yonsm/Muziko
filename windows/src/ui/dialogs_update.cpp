@@ -130,7 +130,7 @@ bool launch_in_place_update_script(const std::wstring& downloaded_exe, const std
   auto script = std::filesystem::temp_directory_path(ec) / (L"muziko_updater_" + std::to_wstring(pid) + L".cmd");
   std::ostringstream bat;
   bat << "@echo off\r\nchcp 65001 >nul\r\nsetlocal\r\nset \"PID=" << pid << "\"\r\nset \"SRC=" << src_esc << "\"\r\nset \"DST=" << dst_esc
-      << "\"\r\nset /a WAITS=0\r\n:wait_loop\r\ntasklist /FI \"PID eq %PID%\" /FO CSV /NH 2>nul | find \"\\\"%PID%\\\"\" >nul\r\n"
+      << "\"\r\nset /a WAITS=0\r\n:wait_loop\r\ntasklist /FI \"PID eq %PID%\" /FO CSV /NH 2>nul | find \"\"\"%PID%\"\"\" >nul\r\n"
       << "if not errorlevel 1 (\r\nset /a WAITS+=1\r\nif %WAITS% LSS 30 (\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait_loop\r\n)\r\n)\r\n"
       << "set /a RETRIES=0\r\n:move_loop\r\nmove /y \"%SRC%\" \"%DST%\" >nul 2>&1\r\nif errorlevel 1 (\r\nset /a RETRIES+=1\r\nif %RETRIES% LSS 15 (\r\nping -n 2 127.0.0.1 >nul\r\ngoto move_loop\r\n)\r\ndel /f /q \"%SRC%\" >nul 2>&1\r\nstart \"\" \"%DST%\"\r\ndel /f /q \"%~f0\" >nul 2>&1\r\nexit /b 1\r\n)\r\nstart \"\" \"%DST%\"\r\ndel /f /q \"%~f0\" >nul 2>&1\r\n";
   if (std::ofstream ofs(script, std::ios::binary | std::ios::trunc); !(ofs << bat.str()).flush()) { err_out = tr_u8("写入更新脚本失败", "Failed to write updater script"); return false; }
