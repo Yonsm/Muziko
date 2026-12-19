@@ -255,7 +255,7 @@ class PlayerActivity : Activity() {
     internal lateinit var listCardWrap: FrameLayout
     internal lateinit var nowPlayingHost: FrameLayout
     internal lateinit var listScanBar: View
-    internal var finishPullRefresh: (() -> Unit)? = null
+    internal var finishPullRefresh: ((Boolean) -> Unit)? = null
     internal lateinit var trackListView: ListView
     internal var pendingPinHeader: Runnable? = null
     internal lateinit var emptyHintBox: LinearLayout

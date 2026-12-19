@@ -819,7 +819,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                 val dotCol = vipDotColor(mv, th)
                 val label = m.short.ifEmpty { m.name.ifEmpty { TrackItem.providerName(m.id) } }
                 val btn = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isFocusable = true
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isFocusable = true; contentDescription = label
                     background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
                     setPadding(dp(12), 0, dp(12), 0)
                     addView(View(this@showVipDialog).apply { background = roundRect(dotCol, dp(3)) },

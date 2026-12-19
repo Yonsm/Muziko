@@ -471,22 +471,18 @@ internal fun PlayerActivity.buildMainLayout(): View {
             }
         }
 
-        private fun animatePullTo(target: Float, onDone: (() -> Unit)? = null) {
+        private fun animatePullTo(target: Float) {
             pullReboundAnim?.cancel()
             val dist = kotlin.math.abs(translationY - target)
             if (dist < 0.5f) {
                 if (translationY != target) translationY = target
                 syncPullIndicator(target)
-                onDone?.invoke()
                 return
             }
             pullReboundAnim = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, translationY, target).apply {
                 duration = (240L + (dist / dp(5)).toLong()).coerceAtMost(360L)
                 interpolator = pullEaseOut
                 addUpdateListener { syncPullIndicator(translationY) }
-                if (onDone != null) addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) { onDone() }
-                })
                 start()
             }
         }
@@ -500,13 +496,15 @@ internal fun PlayerActivity.buildMainLayout(): View {
             syncPullIndicator(shift)
         }
 
-        private fun endRefreshingNow() {
+        private fun endRefreshingNow(immediate: Boolean = false) {
             if (!pullRefreshing) return
             pullEndTask?.let(main::removeCallbacks); pullEndTask = null
-            val wait = (420L - (android.os.SystemClock.uptimeMillis() - pullRefreshAt)).coerceAtLeast(0L)
-            if (wait > 0L) {
-                pullEndTask = Runnable { endRefreshingNow() }.also { main.postDelayed(it, wait) }
-                return
+            if (!immediate) {
+                val wait = (420L - (android.os.SystemClock.uptimeMillis() - pullRefreshAt)).coerceAtLeast(0L)
+                if (wait > 0L) {
+                    pullEndTask = Runnable { endRefreshingNow() }.also { main.postDelayed(it, wait) }
+                    return
+                }
             }
             pullRefreshing = false
             pullSpinAnim?.cancel(); pullSpinAnim = null
@@ -514,7 +512,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
         }
 
         init {
-            finishPullRefresh = { endRefreshingNow() }
+            finishPullRefresh = { immediate -> endRefreshingNow(immediate) }
         }
 
         private fun startRefreshing() {

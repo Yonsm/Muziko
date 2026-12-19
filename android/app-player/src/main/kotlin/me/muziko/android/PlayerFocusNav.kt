@@ -264,7 +264,7 @@ internal fun PlayerActivity.preserveFocusInContainer(container: ViewGroup, rebui
         }
     }
     rebuild()
-    if (hadFocus && (!rootLayout.isInTouchMode || isTv)) {
+    if (hadFocus && (!container.isInTouchMode || isTv)) {
         val items = container.collectFocusables()
         if (items.isNotEmpty()) {
             val target = savedKey?.let { k -> items.firstOrNull { it.focusKey() == k } }

@@ -859,8 +859,9 @@ internal class NowPlayingDialog(
             if (h.vipBg != vipBg) { h.vipBg = vipBg; h.vipTv.background = roundRect(vipBg, dp(6)) }
         } else h.vipTv.visibility = View.GONE
 
-        if (h.moreColor != th.text3) {
-            h.moreColor = th.text3
+        val moreKey = th.text3 xor (th.accent shl 1)
+        if (h.moreColor != moreKey) {
+            h.moreColor = moreKey
             h.moreBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.MORE, th.text3, dp(16)))
             h.moreBtn.background = focusRingBg(Color.TRANSPARENT, dp(18), th.accent)
         }
@@ -1571,17 +1572,19 @@ internal class NowPlayingDialog(
             val rowVg = queueList.getChildAt(visPos - queueList.firstVisiblePosition) as? ViewGroup
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    if (keyDragVisPos >= 0) { keyDragVisPos = -1; queueAdapter.notifyDataSetChanged() }
+                    val wasDragging = keyDragVisPos >= 0
+                    if (wasDragging) { keyDragVisPos = -1; queueAdapter.notifyDataSetChanged() }
                     val prev = ((childIdx - 1) downTo 0).firstOrNull { i -> rowVg?.getChildAt(i)?.let { it.isShown && it.isFocusable } == true }
-                    if (prev != null) { focusQueueRow(visPos, prev); return true }
+                    if (prev != null) { if (wasDragging) focusQueueChildBeforeDraw(visPos, prev) else focusQueueRow(visPos, prev); return true }
                     if (isThreeColLayout && focusLyricList()) return true
                     if (isWideLayout && (focusLeftColumn(fromRight = true) || (coverBox.isShown && coverBox.isFocusable && coverBox.requestFocus()))) return true
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (keyDragVisPos >= 0) { keyDragVisPos = -1; queueAdapter.notifyDataSetChanged() }
+                    val wasDragging = keyDragVisPos >= 0
+                    if (wasDragging) { keyDragVisPos = -1; queueAdapter.notifyDataSetChanged() }
                     val next = ((childIdx + 1)..3).firstOrNull { i -> rowVg?.getChildAt(i)?.let { it.isShown && it.isFocusable } == true }
-                    if (next != null) focusQueueRow(visPos, next) else onMoveToDock()
+                    if (next != null) { if (wasDragging) focusQueueChildBeforeDraw(visPos, next) else focusQueueRow(visPos, next) } else onMoveToDock()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {

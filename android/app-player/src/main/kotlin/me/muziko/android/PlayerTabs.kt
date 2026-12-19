@@ -166,11 +166,11 @@ internal fun PlayerActivity.syncSweepBar(on: Boolean) {
         if (sweepShownAt > 0L) { sweepBarActive = true; updateScanBarVisibility(); return }
         sweepPending = Runnable { sweepPending = null; sweepShownAt = SystemClock.uptimeMillis(); sweepBarActive = true; updateScanBarVisibility() }.also { main.postDelayed(it, 2000L) }
     } else if (sweepShownAt == 0L) {
-        sweepBarActive = false; updateScanBarVisibility(); finishPullRefresh?.invoke()
+        sweepBarActive = false; updateScanBarVisibility(); finishPullRefresh?.invoke(false)
     } else {
         val wait = (1000L - (SystemClock.uptimeMillis() - sweepShownAt)).coerceAtLeast(0L)
         sweepShownAt = 0L
-        finishPullRefresh?.invoke()
+        finishPullRefresh?.invoke(false)
         if (wait <= 0L) { sweepBarActive = false; updateScanBarVisibility() }
         else sweepPending = Runnable { sweepPending = null; sweepBarActive = false; updateScanBarVisibility() }.also { main.postDelayed(it, wait) }
     }
@@ -273,7 +273,7 @@ internal fun PlayerActivity.switchTab(tab: String) {
     activeTab = tab
     slowLoadRunnable?.let(main::removeCallbacks); slowLoadRunnable = null; slowNoticeOverlay.visibility = View.GONE
     sweepPending?.let(main::removeCallbacks); sweepPending = null; sweepShownAt = 0L; sweepBarActive = false
-    finishPullRefresh?.invoke()
+    finishPullRefresh?.invoke(true)
     updateScanBarVisibility()
     if (tab == "library" && localScanning) syncSweepBar(true)
     if (tab == "mine") {
