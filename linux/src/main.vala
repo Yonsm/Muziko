@@ -81,6 +81,7 @@ namespace Muziko {
             if (Environment.get_variable ("GSK_RENDERER") == null) {
                 Environment.set_variable ("GSK_RENDERER", "cairo", false);
             }
+            Environment.set_prgname (BuildInfo.app_id ());
             Environment.set_application_name (tr ("众乐乐", "Muziko"));
             Gst.init (ref args);
             var app = new MuzikoApp ();
