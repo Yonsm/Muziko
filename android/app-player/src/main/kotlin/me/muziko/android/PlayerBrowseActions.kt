@@ -905,7 +905,7 @@ internal fun PlayerActivity.renderSearchLeftCapsule(block: (LinearLayout) -> Uni
     val hadFocus = searchLeftSlot.hasFocus()
     val host = prepareSearchLeftCapsule()
     block(host)
-    if (hadFocus) (host.getChildAt(0) ?: host).requestFocus()
+    if (hadFocus && !preservingBarFocus) (host.getChildAt(0) ?: host).requestFocus()
 }
 
 private fun PlayerActivity.prepareSearchLeftCapsule(): LinearLayout {

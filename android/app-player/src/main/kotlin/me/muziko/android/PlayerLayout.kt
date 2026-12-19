@@ -1463,6 +1463,7 @@ internal fun PlayerActivity.updateMiniPlayer() {
         miniQueueBtn.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.QUEUE, if (queueActive) th.accent else th.text2, dp(18)))
         miniQueueBtn.background = focusableBg(if (queueActive) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
     }
+    fun setMiniEnabled(v: View, on: Boolean) { if (!on && v.hasFocus()) miniPlayBtn.requestFocus(); v.isEnabled = on; v.isFocusable = on; v.alpha = if (on) 1f else 0.38f }
     if (track == null) {
         val idleSig = "idle|${th.id}|$mode|$sleepMins|$isNpOpen|$activePanel"
         if (idleSig != lastMiniVisualSig) {
@@ -1477,7 +1478,7 @@ internal fun PlayerActivity.updateMiniPlayer() {
             miniDurationTv.text = "00:00"
             miniProgress.progress = 0
             bindHeartIcon(miniFavBtn, false, th, sizeDp = 19)
-            for (v in listOf(miniFavBtn, miniPrevBtn, miniNextBtn, miniLyricBtn, miniSpeedBtn)) { v.isEnabled = false; v.alpha = 0.38f }
+            for (v in listOf(miniFavBtn, miniPrevBtn, miniNextBtn, miniLyricBtn, miniSpeedBtn)) setMiniEnabled(v, false)
             miniSpeedBtn.text = "1.0x"; miniSpeedBtn.setTextColor(th.text2)
             syncLoopSleep()
             syncMiniPanelState(lyricEnabled = false)
@@ -1505,15 +1506,13 @@ internal fun PlayerActivity.updateMiniPlayer() {
         miniSub.setTextColor(th.text2)
         miniLiveBadge.visibility = if (track.isLive) View.VISIBLE else View.GONE
         miniProgressRow.visibility = if (track.isLive) View.GONE else View.VISIBLE
-        miniFavBtn.isEnabled = true; miniFavBtn.alpha = 1f
-        for (v in listOf(miniPrevBtn, miniNextBtn)) { v.isEnabled = hasQueue; v.alpha = if (hasQueue) 1f else 0.38f }
+        setMiniEnabled(miniFavBtn, true)
+        for (v in listOf(miniPrevBtn, miniNextBtn)) setMiniEnabled(v, hasQueue)
         syncLoopSleep()
         miniSpeedBtn.text = if (track.isLive) "1.0x" else formatSpeed(eng.playbackSpeed)
-        miniSpeedBtn.isEnabled = !track.isLive
-        miniSpeedBtn.alpha = if (track.isLive) 0.38f else 1f
+        setMiniEnabled(miniSpeedBtn, !track.isLive)
         miniSpeedBtn.setTextColor(if (!track.isLive && kotlin.math.abs(eng.playbackSpeed - 1.0f) > 0.05f) th.accent else th.text2)
-        miniLyricBtn.isEnabled = track.supportsLyrics
-        miniLyricBtn.alpha = if (track.supportsLyrics) 1f else 0.38f
+        setMiniEnabled(miniLyricBtn, track.supportsLyrics)
         syncMiniPanelState(lyricEnabled = track.supportsLyrics)
         bindHeartIcon(miniFavBtn, isFav, th, sizeDp = 18)
         val showPause = eng.isPlaying || eng.isBuffering
