@@ -1346,9 +1346,7 @@ class PlayerActivity : Activity() {
         if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false }
         dismissToastPopup()
         val anchor: View? = listOfNotNull(
-            vipDialog?.takeIf { it.isShowing }?.window?.decorView,
-            updateDialog?.takeIf { it.isShowing }?.window?.decorView,
-            aboutDialog?.takeIf { it.isShowing }?.window?.decorView,
+            MuzikoCardDialog.topAnchorView(this),
             window?.decorView
         ).firstOrNull { it.windowToken != null }
         if (anchor == null) {
