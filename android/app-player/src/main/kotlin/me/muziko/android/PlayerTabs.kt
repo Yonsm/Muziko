@@ -338,6 +338,7 @@ internal fun PlayerActivity.renderActiveTab() = preserveBarFocus {
     updateScanBarVisibility()
     updateHeaderActions()
     syncBackCallback()
+    restoreFocusAfterRefresh()
 }
 
 internal fun PlayerActivity.syncLoadMoreFooter() {

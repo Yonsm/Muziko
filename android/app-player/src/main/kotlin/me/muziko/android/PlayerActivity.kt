@@ -441,7 +441,8 @@ class PlayerActivity : Activity() {
         }
         setContentView(buildMainLayout())
         if (!rootLayout.isInTouchMode || isTv) {
-            rootLayout.post { if (isUiAlive() && currentFocus == null) focusFirstContentItemOrDock() }
+            restoreListFocusPending = true
+            rootLayout.post { if (isUiAlive()) focusActiveTabButton() }
         }
         applyTheme()
         applyCompactLayoutForOrientation()
@@ -637,6 +638,7 @@ class PlayerActivity : Activity() {
         val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
             code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
         if (!isDpad || activeDropdown?.isShowing == true) return super.dispatchKeyEvent(event)
+        restoreListFocusPending = false
         if ((event.metaState and (KeyEvent.META_SHIFT_MASK or KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) != 0) {
             return super.dispatchKeyEvent(event)
         }
@@ -708,18 +710,12 @@ class PlayerActivity : Activity() {
             return true
         }
 
-        if (focused === loadMoreFooterBtn) {
-            if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                val rowCount = currentListAdapter()?.count ?: 0
-                if (rowCount > 0) focusListCell(rowCount - 1, 0, movingDown = false) else focusHeaderFromListTop()
-                return true
-            }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
-        }
-
-        if (focused === emptyActionBtn) {
-            if (code == KeyEvent.KEYCODE_DPAD_UP) { focusHeaderFromListTop(); return true }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+        if (focused === loadMoreFooterBtn || focused === emptyActionBtn) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP && focused === loadMoreFooterBtn && (currentListAdapter()?.count ?: 0) > 0) {
+                focusListCell((currentListAdapter()?.count ?: 1) - 1, 0, movingDown = false)
+            } else if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_LEFT) focusHeaderFromListTop()
+            else focusActiveTabButton()
+            return true
         }
 
         if (isDescendantOf(focused, searchBarBox)) {
@@ -1001,14 +997,16 @@ class PlayerActivity : Activity() {
 
     internal fun applyFeatureVisibility() {
         val visible = orderedTabs(features)
-        bottomNav.removeAllViews()
-        visible.forEachIndexed { idx, k ->
-            val holder = tabButtons[k] ?: return@forEachIndexed
-            holder.container.visibility = View.VISIBLE
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                if (idx > 0) leftMargin = dp(4)
+        preserveFocusInContainer(bottomNav) {
+            bottomNav.removeAllViews()
+            visible.forEachIndexed { idx, k ->
+                val holder = tabButtons[k] ?: return@forEachIndexed
+                holder.container.visibility = View.VISIBLE
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (idx > 0) leftMargin = dp(4)
+                }
+                bottomNav.addView(holder.container, lp)
             }
-            bottomNav.addView(holder.container, lp)
         }
         if (!visible.contains(activeTab)) {
             val fallback = visible.firstOrNull() ?: "mine"
