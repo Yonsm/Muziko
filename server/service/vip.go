@@ -86,7 +86,7 @@ func (s *Service) VerifyUntestedVIPs(ctx context.Context, platforms ...string) {
 	s.VerifyVIPs(ctx, 0, platforms...)
 }
 
-// VerifyVIPs 并发探活需校验的已登录平台（staleAfter > 0 时额外复检 invalid 与距上次校验超过该时长的平台；同平台单飞复用）。
+// VerifyVIPs 并发探活与按需续期已登录平台（staleAfter > 0 时额外复检 invalid 与距上次校验超过该时长的平台；同平台单飞复用）。
 func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, platforms ...string) {
 	if s == nil || s.Providers == nil {
 		return
@@ -96,9 +96,10 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 	}
 	var waitChs []chan struct{}
 	type probeJob struct {
-		plat       string
-		origCookie string
-		done       chan struct{}
+		plat        string
+		origCookie  string
+		needRefresh bool
+		done        chan struct{}
 	}
 	var jobs []probeJob
 	now := time.Now()
@@ -107,15 +108,23 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 		s.vipProbing = make(map[string]chan struct{})
 	}
 	for _, plat := range platforms {
-		if plat == "" || !s.Providers.HasVIPCookie(plat) || !s.Providers.HasVIPProfile(plat) {
+		hasProfile := s.Providers.HasVIPProfile(plat)
+		hasRefresh := s.Providers.HasVIPRefresh(plat)
+		if plat == "" || !s.Providers.HasVIPCookie(plat) || (!hasProfile && !hasRefresh) {
 			continue
 		}
+		meta, hasMeta := s.vipMeta[plat]
+		needRefresh := hasRefresh && hasMeta && (meta.UpdatedAt == 0 || now.Sub(time.Unix(meta.UpdatedAt, 0)) >= s.Providers.VIPRefreshInterval(plat))
+		needProfile := false
 		if ps, ok := s.Providers.VIPStatus(plat); ok {
-			age := now.Sub(time.Unix(ps.CheckedAt, 0))
-			need := ps.State == "untested" || (staleAfter > 0 && (ps.CheckedAt == 0 || age >= staleAfter || (ps.State == "invalid" && age >= 30*time.Second)))
-			if !need {
-				continue
+			if hasRefresh && hasMeta && ps.State == "invalid" {
+				needRefresh = true
 			}
+			age := now.Sub(time.Unix(ps.CheckedAt, 0))
+			needProfile = hasProfile && (ps.State == "untested" || (staleAfter > 0 && (ps.CheckedAt == 0 || age >= staleAfter || (ps.State == "invalid" && age >= 30*time.Second))))
+		}
+		if !needProfile && !needRefresh {
+			continue
 		}
 		if ch, busy := s.vipProbing[plat]; busy {
 			waitChs = append(waitChs, ch)
@@ -127,9 +136,36 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 		ch := make(chan struct{})
 		s.vipProbing[plat] = ch
 		waitChs = append(waitChs, ch)
-		jobs = append(jobs, probeJob{plat: plat, origCookie: s.vipMeta[plat].Cookie, done: ch})
+		jobs = append(jobs, probeJob{plat: plat, origCookie: meta.Cookie, needRefresh: needRefresh, done: ch})
 	}
 	s.vipMu.Unlock()
+	markFail := func(plat string) {
+		s.vipMu.Lock()
+		if s.vipProbeFail == nil {
+			s.vipProbeFail = make(map[string]time.Time)
+		}
+		s.vipProbeFail[plat] = time.Now()
+		s.vipMu.Unlock()
+	}
+	applyRefreshed := func(plat, origCookie, newCookie string, hasProfile bool) string {
+		s.vipMu.Lock()
+		defer s.vipMu.Unlock()
+		meta, ok := s.vipMeta[plat]
+		if !ok || meta.Cookie != origCookie {
+			return origCookie
+		}
+		meta.Cookie = newCookie
+		meta.UpdatedAt = time.Now().Unix()
+		s.vipMeta[plat] = meta
+		s.Providers.SetVIPCookie(plat, newCookie)
+		if !hasProfile {
+			s.Providers.RecordVIPResult(plat, true, "")
+		}
+		s.invalidateVIPCache(plat)
+		delete(s.vipProbeFail, plat)
+		_ = saveVIPFile(s.Cfg.DataFile, s.vipMeta)
+		return newCookie
+	}
 	for _, job := range jobs {
 		go func(j probeJob) {
 			defer func() {
@@ -138,19 +174,46 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 				s.vipMu.Unlock()
 				close(j.done)
 			}()
-			pCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			pCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+			hasProfile := s.Providers.HasVIPProfile(j.plat)
+			hasRefresh := s.Providers.HasVIPRefresh(j.plat)
+			refreshed, refreshFailed := false, false
+			if j.needRefresh {
+				refreshed = true
+				if newCookie, refErr := s.Providers.RefreshVIP(pCtx, j.plat); refErr == nil && newCookie != "" {
+					j.origCookie = applyRefreshed(j.plat, j.origCookie, newCookie, hasProfile)
+				} else if refErr != nil {
+					refreshFailed = true
+					if !hasProfile {
+						markFail(j.plat)
+						return
+					}
+				}
+			}
+			if !hasProfile {
+				return
+			}
 			info, err := s.Providers.ProbeVIP(pCtx, j.plat)
-			s.vipMu.Lock()
+			if errors.Is(err, source.ErrVIPRequired) && !refreshed && hasRefresh {
+				if newCookie, refErr := s.Providers.RefreshVIP(pCtx, j.plat); refErr == nil && newCookie != "" {
+					j.origCookie = applyRefreshed(j.plat, j.origCookie, newCookie, true)
+					info, err = s.Providers.ProbeVIP(pCtx, j.plat)
+				}
+			}
 			if err != nil {
+				markFail(j.plat)
+				return
+			}
+			s.vipMu.Lock()
+			if refreshFailed {
 				if s.vipProbeFail == nil {
 					s.vipProbeFail = make(map[string]time.Time)
 				}
 				s.vipProbeFail[j.plat] = time.Now()
-				s.vipMu.Unlock()
-				return
+			} else {
+				delete(s.vipProbeFail, j.plat)
 			}
-			delete(s.vipProbeFail, j.plat)
 			if meta, ok := s.vipMeta[j.plat]; ok && meta.Cookie == j.origCookie {
 				changed := false
 				setStr := func(dst *string, val string) {
@@ -182,6 +245,29 @@ func (s *Service) VerifyVIPs(ctx context.Context, staleAfter time.Duration, plat
 			return
 		}
 	}
+}
+
+// maybeRefreshVIPAsync 在播放取链时惰性检查凭据是否超过刷新周期，超时则后台单飞续期，不阻塞播放。
+func (s *Service) maybeRefreshVIPAsync(platform string) {
+	if s == nil || s.Providers == nil || platform == "" || !s.Providers.HasVIPRefresh(platform) || !s.Providers.HasVIPCookie(platform) {
+		return
+	}
+	s.vipMu.Lock()
+	meta, ok := s.vipMeta[platform]
+	_, busy := s.vipProbing[platform]
+	failAt, failed := s.vipProbeFail[platform]
+	s.vipMu.Unlock()
+	if !ok || busy || (failed && time.Since(failAt) < time.Minute) {
+		return
+	}
+	if meta.UpdatedAt > 0 && time.Since(time.Unix(meta.UpdatedAt, 0)) < s.Providers.VIPRefreshInterval(platform) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		s.VerifyVIPs(ctx, 0, platform)
+	}()
 }
 
 // VerifyUntestedVIPsAsync 在后台异步探活未验证的平台账号，不阻塞启动或热重载。

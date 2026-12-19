@@ -112,6 +112,7 @@ func (s *Service) resolveURL(ctx context.Context, src, rid, quality, title, arti
 	if s.Providers == nil {
 		return "", source.ErrNotFound
 	}
+	s.maybeRefreshVIPAsync(src)
 	key := fmt.Sprintf("url:%s:%s:%s", src, rid, quality)
 	if !fresh && s.Cache != nil {
 		if b, ok := s.Cache.Get(key); ok && len(b) > 0 {
