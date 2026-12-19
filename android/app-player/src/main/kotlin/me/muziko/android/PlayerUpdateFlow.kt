@@ -93,9 +93,17 @@ internal fun PlayerActivity.checkForUpdatesManual() {
 internal fun PlayerActivity.installDownloadedApk(apkFile: File): Boolean {
     if (!apkFile.isFile) { toast(tr("安装包文件不存在，请重新下载", "APK file not found, please download again"), isError = true); return false }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-        pendingInstallApkFile = apkFile; toast(tr("请先允许安装未知应用，返回后将自动继续安装", "Allow installing unknown apps, then return to continue"), persist = false)
-        if (runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)) return false
-        pendingInstallApkFile = null // 部分 Android TV 固件不支持该设置页，回退直接拉起系统安装器
+        val permIntent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val resolved = permIntent.resolveActivity(packageManager)
+        val canOpenPerm = resolved != null &&
+            !resolved.packageName.contains("stub", ignoreCase = true) &&
+            !resolved.className.contains("stub", ignoreCase = true)
+        if (canOpenPerm && runCatching { startActivity(permIntent); true }.getOrDefault(false)) {
+            pendingInstallApkFile = apkFile
+            toast(tr("请先允许安装未知应用，返回后将自动继续安装", "Allow installing unknown apps, then return to continue"), persist = false)
+            return false
+        }
+        // 部分 Android TV 固件不支持该设置页（或仅返回 stub），静默回退直接拉起系统安装器
     }
     val uri = UpdateApkProvider.uriForFile(this, apkFile); val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
     val ok = runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, UpdateApkProvider.APK_MIME_TYPE).addFlags(flags)); true }.getOrElse {
@@ -158,7 +166,7 @@ internal fun PlayerActivity.showUpdateDialog(info: UpdateInfo) {
             }
         }
     }
-    ignoreBtn = dialogPill(tr("忽略此版本", "Ignore"), th) { if (!downloading) { userStore.setIgnoredUpdateVersion(info.latestVersion); updateHeaderBrand(); refreshAboutIfOpen(); toast(tr("已忽略 $newVer", "Ignored $newVer")); dlgRef?.dismiss() } }
+    ignoreBtn = dialogPill(tr("忽略此版本", "Ignore"), th) { if (dlgRef?.isInteractive != true || downloading) return@dialogPill; userStore.setIgnoredUpdateVersion(info.latestVersion); updateHeaderBrand(); refreshAboutIfOpen(); dlgRef?.dismiss(); toast(tr("已忽略 $newVer", "Ignored $newVer")) }
     val releaseBtn = if (info.releaseUrl.isNotBlank()) dialogPill(tr("查看发布页", "Release Page"), th) { openExternalUrl(info.releaseUrl) } else null
     primaryBtn = dialogPill(if (hasDirectApk) tr("下载并安装", "Download & Install") else tr("前往下载", "Open Download"), th, primary = true) {
         if (!hasDirectApk) info.releaseUrl.trim().takeIf { it.isNotEmpty() }?.let { openExternalUrl(it) } ?: toast(tr("暂无可用下载链接", "No download URL available"), isError = true)

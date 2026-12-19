@@ -699,10 +699,14 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
     listCardWrap.addView(listSkeletonBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
-    listHeaderBox.addOnLayoutChangeListener { _, _, _, _, b, _, _, _, ob ->
+    val syncOverlayRunnable = Runnable {
+        if (emptyHintBox.visibility == View.VISIBLE) syncListOverlayTop(emptyHintBox)
+        if (listSkeletonBox.visibility == View.VISIBLE) syncListOverlayTop(listSkeletonBox)
+    }
+    listHeaderBox.addOnLayoutChangeListener { v, _, _, _, b, _, _, _, ob ->
         if (b != ob) {
-            if (emptyHintBox.visibility == View.VISIBLE) syncListOverlayTop(emptyHintBox)
-            if (listSkeletonBox.visibility == View.VISIBLE) syncListOverlayTop(listSkeletonBox)
+            v.removeCallbacks(syncOverlayRunnable)
+            v.post(syncOverlayRunnable)
         }
     }
 
@@ -770,11 +774,17 @@ internal fun PlayerActivity.buildMainLayout(): View {
     rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     rootLayout.addView(nowPlayingHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-    dockWrap.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
-        if (b - t != ob - ot) {
-            val h = b - t
+    val syncDockInsetRunnable = Runnable {
+        val h = dockWrap.height
+        if (trackListView.paddingBottom != h + dp(8)) {
             trackListView.setPadding(dp(12), dp(4), dp(12), h + dp(8))
-            nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(h)
+        }
+        nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(h)
+    }
+    dockWrap.addOnLayoutChangeListener { v, _, t, _, b, _, ot, _, ob ->
+        if (b - t != ob - ot) {
+            v.removeCallbacks(syncDockInsetRunnable)
+            v.post(syncDockInsetRunnable)
         }
     }
 
@@ -1074,7 +1084,7 @@ internal fun PlayerActivity.alphaColor(color: Int, alpha: Float): Int =
 internal fun PlayerActivity.updateHeaderBrand() {
     val th = currentTheme
     logoBadge.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.BRAND, th.accent, dp(26)))
-    brandUpdateDot?.apply { background = roundRect(th.accent, dp(4)); visibility = if (hasVisibleUpdateBadge()) View.VISIBLE else View.GONE }
+    brandUpdateDot?.apply { background = roundRect(th.danger, dp(4)); visibility = if (hasVisibleUpdateBadge()) View.VISIBLE else View.GONE }
     headerTitleTv.text = tr("众乐乐", "Muziko")
     brandBox.setOnClickListener { showAboutDialog() }
 }

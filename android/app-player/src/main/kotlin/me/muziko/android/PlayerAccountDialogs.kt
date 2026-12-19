@@ -286,6 +286,8 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true) {
 }
 
 internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
+    val dedupTag = "sources"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = currentTheme
     var cur: MuzikoClient.SourcesResult? = null
     var editMode = initialEdit
@@ -561,7 +563,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean) {
         addView(btnBar)
     }
     render(null, cur != null && !editMode)
-    dlgRef = showCardDialog(root, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false) {
+    dlgRef = showCardDialog(root, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, autoFocusEmptyInput = false, dedupTag = dedupTag) {
         cancelDim()
     }
     if (cur == null) {
@@ -1512,6 +1514,8 @@ internal fun PlayerActivity.applyTransferImported(kind: String, health: ServerFe
 }
 
 private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String = "qr") {
+    val dedupTag = "transfer:$kind"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = currentTheme
     val kindLabel = when (kind) {
         "vip" -> tr("平台账号", "Platform Accounts")
@@ -1693,7 +1697,7 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     if (!isPhoneSheet()) {
         card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), modalMaxHeightPx()))
     }
-    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card) {
+    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, dedupTag = dedupTag) {
         alive = false; stopSession()
     }
     syncTab(defaultTab)

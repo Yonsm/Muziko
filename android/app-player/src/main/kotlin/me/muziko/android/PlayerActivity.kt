@@ -1320,7 +1320,17 @@ class PlayerActivity : Activity() {
     }
 
     internal fun openExternalUrl(url: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Throwable) {}
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val resolved = intent.resolveActivity(packageManager)
+        val isStub = resolved == null ||
+            resolved.packageName.contains("stub", ignoreCase = true) ||
+            resolved.className.contains("stub", ignoreCase = true)
+        if (!isStub && runCatching { startActivity(intent); true }.getOrDefault(false)) return
+        if (url.isNotEmpty()) {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("muziko", url))
+        }
+        toast(tr("未检测到浏览器，已复制链接", "No browser found — link copied"))
     }
 
     internal fun formatSec(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)

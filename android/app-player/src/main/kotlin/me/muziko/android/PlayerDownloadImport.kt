@@ -25,6 +25,8 @@ private fun PlayerActivity.showCreateAndAddPlaylistDialog(track: TrackItem) {
 }
 
 internal fun PlayerActivity.showPickOrCreatePlaylistDialog(track: TrackItem) {
+    val dedupTag = "pick_playlist"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val snapshot = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
     if (snapshot.isEmpty()) { showCreateAndAddPlaylistDialog(track); return }
     val th = currentTheme
@@ -63,7 +65,7 @@ internal fun PlayerActivity.showPickOrCreatePlaylistDialog(track: TrackItem) {
             isFocusable = false; addView(list)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { topMargin = dp(10) })
     }
-    dlgRef = showCardDialog(card, maxWidthDp = 420, fullScreen = false, initialFocus = firstRow, autoFocusEmptyInput = false)
+    dlgRef = showCardDialog(card, maxWidthDp = 420, fullScreen = false, initialFocus = firstRow, autoFocusEmptyInput = false, dedupTag = dedupTag)
 }
 
 

@@ -1147,6 +1147,8 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
 }
 
 private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
+    val dedupTag = "track_info"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = currentTheme
     val eng = playerService?.engine
     val isCur = eng?.currentTrack?.key == track.key
@@ -1220,7 +1222,7 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
         copyToClipboard(rows.joinToString("\n") { (l, v, _) -> "$l: $v" })
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
-    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card)
+    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, dedupTag = dedupTag)
     if (isCur && eng?.isProxied == true && track.kind == "online" && track.source.isNotEmpty() && track.rid.isNotEmpty()) {
         val qVal = eng.audioQuality.value
         runIo {

@@ -389,7 +389,8 @@ internal class MuzikoCardDialog(
     private val initialFocus: View? = null,
     private val fullScreen: Boolean = true,
     private var sheetBgColor: Int = Color.TRANSPARENT,
-    private var autoFocusEmptyInput: Boolean = true
+    private var autoFocusEmptyInput: Boolean = true,
+    val dialogTag: String? = null
 ) : Dialog(host, if (fullScreen && !host.isTelevision()) android.R.style.Theme_Material_Light_NoActionBar else 0) {
     private var animatingOut = false
     val isInteractive: Boolean get() = isShowing && !animatingOut
@@ -401,6 +402,10 @@ internal class MuzikoCardDialog(
         fun topAnchorView(activity: Activity): View? =
             activeDialogs.lastOrNull { it.host === activity && it.isInteractive }
                 ?.window?.decorView?.takeIf { it.windowToken != null }
+        fun findInteractiveByTag(activity: Activity, tag: String): MuzikoCardDialog? =
+            activeDialogs.lastOrNull { it.host === activity && it.isInteractive && it.dialogTag == tag }
+        fun isTagShowing(activity: Activity, tag: String): Boolean =
+            findInteractiveByTag(activity, tag) != null
     }
     private val box = object : FrameLayout(host) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -636,12 +641,18 @@ internal fun Activity.showCardDialog(
     fullScreen: Boolean = true,
     sheetBgColor: Int = Color.TRANSPARENT,
     autoFocusEmptyInput: Boolean = true,
+    dedupTag: String? = null,
     onDismiss: (() -> Unit)? = null
-): MuzikoCardDialog = MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate, initialFocus, fullScreen, sheetBgColor, autoFocusEmptyInput).apply {
-    setCancelable(true)
-    setCanceledOnTouchOutside(canceledOnTouchOutside)
-    if (onDismiss != null) setOnDismissListener { onDismiss() }
-    show()
+): MuzikoCardDialog {
+    if (dedupTag != null) {
+        MuzikoCardDialog.findInteractiveByTag(this, dedupTag)?.let { return it }
+    }
+    return MuzikoCardDialog(this, content, maxWidthDp, widthRatio, animate, initialFocus, fullScreen, sheetBgColor, autoFocusEmptyInput, dedupTag).apply {
+        setCancelable(true)
+        setCanceledOnTouchOutside(canceledOnTouchOutside)
+        if (onDismiss != null) setOnDismissListener { onDismiss() }
+        show()
+    }
 }
 
 internal fun Context.dialogPill(label: String, th: MuzikoTheme, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
@@ -694,6 +705,8 @@ internal fun Activity.showConfirmDialog(
     onNeutral: (() -> Unit)? = null,
     onConfirm: () -> Unit
 ) {
+    val dedupTag = "confirm:$title"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
     var dlgRef: MuzikoCardDialog? = null
     fun act(fn: () -> Unit) { val d = dlgRef ?: return; if (!d.isInteractive) return; d.dismiss(); fn() }
@@ -701,7 +714,7 @@ internal fun Activity.showConfirmDialog(
     val okBtn = dialogPill(confirmText, th, primary = true) { act(onConfirm) }
     val neutralBtn = if (neutralText.isNotEmpty() && onNeutral != null) dialogPill(neutralText, th) { act(onNeutral) } else null
     val card = dialogCard(th, title, message, cancelBtn, okBtn, neutralBtn)
-    dlgRef = showCardDialog(card, maxWidthDp = if (neutralBtn != null) 460 else 420, fullScreen = false, initialFocus = okBtn, autoFocusEmptyInput = false)
+    dlgRef = showCardDialog(card, maxWidthDp = if (neutralBtn != null) 460 else 420, fullScreen = false, initialFocus = okBtn, autoFocusEmptyInput = false, dedupTag = dedupTag)
 }
 
 internal fun Activity.showInputDialog(
@@ -718,6 +731,8 @@ internal fun Activity.showInputDialog(
     onAsyncSubmit: ((String, (String?) -> Unit) -> Unit)? = null,
     onSubmit: (String) -> Unit = {}
 ) {
+    val dedupTag = "input:$title"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = theme ?: MuzikoTheme.resolve(this, MuzikoTheme.loadPref(this))
     var busy = false
     var submitted = false
@@ -812,7 +827,8 @@ internal fun Activity.showInputDialog(
         canceledOnTouchOutside = false,
         initialFocus = if (initial.isEmpty() || isTelevision()) input else okBtn,
         fullScreen = false,
-        autoFocusEmptyInput = initial.isEmpty()
+        autoFocusEmptyInput = initial.isEmpty(),
+        dedupTag = dedupTag
     ) { delayRunnable?.let { errTv.removeCallbacks(it) }; delayRunnable = null }
 }
 
