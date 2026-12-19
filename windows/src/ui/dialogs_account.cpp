@@ -361,16 +361,6 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
-bool vip_flat_needs_login(const VipFlatDialogState& st, size_t idx) {
-  if (idx >= st.sources.size()) return false;
-  const VIPStatus* v = st.find_vip(st.sources[idx].id);
-  return !v || !v->logged_in || v->token_state == "invalid";
-}
-
-bool vip_flat_want_qr(const VipFlatDialogState& st, size_t idx) {
-  return idx < st.sources.size() && st.sources[idx].supports_qr && vip_flat_needs_login(st, idx);
-}
-
 void vip_flat_select(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st, size_t idx, bool want_qr) {
   vip_flat_stop_qr(hwnd, st.get());
   st->active_idx = (idx < st->sources.size()) ? idx : 0;
@@ -410,11 +400,15 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
                                    mix_colorref(st->tg.surface, st->tg.text_sec, 0.72f), st->dpi);
       st->btn_open_url = mk_btn(hwnd, tr(L"打开官网", L"Open Site"), pad, 0, S(108), S(34), kIdVipOpenUrl, st->f_small);
       st->btn_save = mk_btn(hwnd, tr(L"保存", L"Save"), 0, 0, S(88), S(34), kIdVipSave, st->f_body);
-      size_t init_idx = 0;
+      size_t init_idx = st->sources.size(), first_out = init_idx;
       for (size_t i = 0; i < st->sources.size(); ++i) {
-        if (vip_flat_needs_login(*st, i)) { init_idx = i; break; }
+        const VIPStatus* v = st->find_vip(st->sources[i].id);
+        if (v && v->logged_in && v->token_state == "invalid") { init_idx = i; break; }
+        if (first_out == st->sources.size() && (!v || !v->logged_in)) first_out = i;
       }
-      vip_flat_select(hwnd, st, init_idx, vip_flat_want_qr(*st, init_idx));
+      bool needs_login = (init_idx < st->sources.size()) || (first_out < st->sources.size());
+      if (init_idx == st->sources.size()) init_idx = (first_out < st->sources.size()) ? first_out : 0;
+      vip_flat_select(hwnd, st, init_idx, needs_login);
       std::thread([hwnd, st]() {
         MuzikoClient cli; std::vector<VIPStatus> fresh; std::string err;
         if (cli.fetch_vips(fresh, err) && st->alive.load()) {
@@ -586,7 +580,7 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       if (id >= kIdVipPlatBase && id < kIdVipPlatBase + static_cast<int>(st->sources.size())) {
         if (st->is_busy()) return 0;
         size_t idx = static_cast<size_t>(id - kIdVipPlatBase);
-        if (idx != st->active_idx) vip_flat_select(hwnd, st, idx, vip_flat_want_qr(*st, idx));
+        if (idx != st->active_idx) vip_flat_select(hwnd, st, idx, st->is_qr);
         return 0;
       }
       if ((id == kIdVipModeQr || id == kIdVipModeManual) && st->cur_meta().supports_qr) {
