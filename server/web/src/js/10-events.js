@@ -20,7 +20,7 @@
         const idx = state.current >= 0 && state.current < state.queue.length ? state.current : 0;
         const resumePos = state.queue[idx] === state.mediaItem ? state.pendingResume : null;
         playIndex(idx);
-        if (resumePos !== null) armRouteResume(state.playSeq, resumePos, false);
+        if (resumePos !== null) armRouteResume(state.playSeq, resumePos);
         return;
       }
       const list = currentTabPlayableList();
@@ -40,10 +40,10 @@
       if (cur && needsHlsFor(cur, url) && state.current >= 0 && state.current < state.queue.length) {
         const resumePos = cur.kind !== 'radio' ? currentRoutePosition() : null;
         playIndex(state.current);
-        if (resumePos !== null) armRouteResume(state.playSeq, resumePos, false);
+        if (resumePos !== null) armRouteResume(state.playSeq, resumePos);
         return;
       }
-      if (cur && cur.kind !== 'radio') armRouteResume(state.playSeq, currentRoutePosition(), false);
+      if (cur && cur.kind !== 'radio') armRouteResume(state.playSeq, currentRoutePosition());
       if (url) audio.src = url;
       audio.load();
     }
@@ -244,7 +244,7 @@
         showToast(tr('音频流缓冲超时，请稍后重试', 'Stream buffering timed out'), true);
         return;
       }
-      if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
+      if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition());
       const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
       const useProxy = state.usedProxyFallback || state.forceProxy || onlineRoute || !!(item.directUrl && item.url);
       if (useProxy && !state.forceProxy) state.usedProxyFallback = true;
@@ -363,7 +363,7 @@
     }
     const reroute = (url) => {
       if (!stillFailed()) return;
-      if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
+      if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition());
       if (url) audio.src = url;
       audio.load();
       resumePlayback();
@@ -624,7 +624,7 @@
       const item = currentTrack();
       const pos = item && item.kind !== 'radio' ? currentRoutePosition() : 0;
       playIndex(state.current);
-      if (pos > 0) armRouteResume(state.playSeq, pos, false);
+      if (pos > 0) armRouteResume(state.playSeq, pos);
     }
   });
 

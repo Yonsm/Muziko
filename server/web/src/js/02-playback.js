@@ -482,7 +482,7 @@
   function currentRoutePosition() {
     return state.pendingResume !== null ? state.pendingResume : state.routePosition;
   }
-  function armRouteResume(seq, position, showNotice) {
+  function armRouteResume(seq, position) {
     clearRouteResume();
     if (position === null) return;
     state.pendingResume = position;
@@ -498,7 +498,6 @@
         audio.currentTime = position;
         clearRouteResume();
         state.routePosition = position;
-        if (showNotice) showToast(tr('已续播至 ', 'Resumed at ') + fmtTime(position));
       } catch (_) {}
     };
     routeResumeHandler = applyResume;
@@ -585,8 +584,8 @@
 
     const key = itemKey(item);
     const saved = state.progressMap[key] || state.progressMap[item.url];
-    if (item.kind !== 'radio' && saved && !saved.played && saved.position > 5) {
-      armRouteResume(seq, saved.position, true);
+    if (item.kind !== 'radio' && saved && !saved.played && saved.position > 3) {
+      armRouteResume(seq, saved.position);
     }
 
     if (needsHls) {

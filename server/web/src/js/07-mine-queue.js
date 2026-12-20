@@ -369,7 +369,7 @@
       if (!needsHlsFor(item, playUrl)) audio.src = playUrl;
       audio.playbackRate = isLiveTrack(item) ? 1.0 : speedSteps[state.speedIdx];
       if (item === selected && Number.isFinite(saved.time) && saved.time > 1 && item.kind !== 'radio') {
-        armRouteResume(seq, saved.time, false);
+        armRouteResume(seq, saved.time);
       }
     } catch (_) {}
   }
