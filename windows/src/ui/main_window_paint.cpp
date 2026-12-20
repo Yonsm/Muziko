@@ -1110,7 +1110,12 @@ void MainWindow::on_paint() {
     bool show_badge = !is_queue &&
                       ((active_tab_ == MainTab::Mine && mine_sub_ != MineSubTab::LocalPlaylists && mine_sub_ != MineSubTab::CloudPlaylists) ||
                        (active_tab_ == MainTab::Discover && !search_query_.empty() && active_online_source_.empty() && summary_.online_sources.size() > 1));
-    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering(), active_coll_key);
+    int active_queue_disp = -1;
+    if (is_queue && user_store_.queue_index >= 0) {
+      auto it = std::lower_bound(queue_row_map_.begin(), queue_row_map_.end(), user_store_.queue_index);
+      if (it != queue_row_map_.end() && *it == user_store_.queue_index) active_queue_disp = static_cast<int>(it - queue_row_map_.begin());
+    }
+    list_.render(dc, dw, img_cache_, theme_, active_key, &vips_, is_queue, show_badge, &user_store_.progress, player_.is_playing() || player_.is_buffering(), active_coll_key, active_queue_disp);
     if (is_queue) {
       D2D1_RECT_F qb = list_.bounds();
       D2D1_COLOR_F bg_clear = theme_.bg;

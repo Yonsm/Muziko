@@ -398,7 +398,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
                          bool show_badge,
                          const std::map<std::string, ProgressEntry>* progress,
                          bool is_playing,
-                         const std::string& active_coll_key) {
+                         const std::string& active_coll_key,
+                         int active_index) {
   if (!dc || !dwrite) return;
   float view_w = bounds_.right - bounds_.left;
   float view_h = bounds_.bottom - bounds_.top;
@@ -557,7 +558,8 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     std::string coll_key = (t.kind == "podcast_feed") ? t.url : (t.kind == "playlist" ? (t.source + ":" + t.rid) : std::string());
     std::string row_key = is_coll ? std::string() : t.canonical_key();
     bool is_active = is_coll ? (!active_coll_key.empty() && coll_key == active_coll_key)
-                             : (!active_key.empty() && row_key == active_key);
+                             : (is_queue_mode ? (active_index >= 0 && i == active_index)
+                                              : (!active_key.empty() && row_key == active_key));
     bool is_hover = (i == hover_idx_);
     bool is_dragged = is_queue_mode && (i == drag_from_idx_);
 

@@ -103,7 +103,8 @@ class VirtualList {
               bool show_badge = false,
               const std::map<std::string, ProgressEntry>* progress = nullptr,
               bool is_playing = false,
-              const std::string& active_coll_key = "");
+              const std::string& active_coll_key = "",
+              int active_index = -1);
 
  private:
   struct CachedRowText {
