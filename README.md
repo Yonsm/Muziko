@@ -53,7 +53,7 @@ Muziko 不提供、不托管、不分发任何音视频内容：在线地址由�
 在 **[最新版下载页](https://github.com/Yonsm/Muziko/releases/latest)** 的 **Assets** 中可直接下载各端安装包或服务端单二进制（附 `SHA256SUMS.txt` 校验），服务端二进制包括：
 
 - Linux：`muziko-server-linux-amd64`、`muziko-server-linux-arm64`、`muziko-server-linux-armv7`、`muziko-server-linux-mipsle`（OpenWrt / 小米路由器等软浮点 MIPS）
-- macOS / Windows：`muziko-server-macos-arm64`、`muziko-server-macos-amd64`、`muziko-server-windows-amd64.exe`
+- macOS / Windows：`muziko-server-macos-arm64`、`muziko-server-macos-amd64`、`muziko-server-windows-amd64.exe`、`muziko-server-windows-arm64.exe`
 
 或从源码编译运行（多端统一构建入口为根目录 `bash build.sh`）：
 
@@ -150,7 +150,7 @@ bash server/deploy.sh root@host 密码 [音乐目录]
 | Android | 已验收 | `app-daemon`（众乐源 / Muzikon 内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](android/README.md) |
 | Apple | 已验收 | macOS 14+ / iOS 16+ / iPadOS 16+（Swift 6 + SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](apple/README.md) |
 | Linux | 已验收 | GTK4 + Vala + GStreamer + MPRIS2（`.deb` / AppImage） | 内置 C-ABI 核心 + 可连远程 Server | [linux/README.md](linux/README.md) |
-| Windows | 已验收 | Win32 + Direct2D + Media Foundation + SMTC（x64 便携版，全面对齐 macOS 交互/主题并支持单文件原地更新） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](windows/README.md) |
+| Windows | 已验收 | Win32 + Direct2D + Media Foundation + SMTC（x64 / ARM64 便携版，全面对齐 macOS 交互/主题并支持单文件原地更新） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](windows/README.md) |
 
 ## 远程服务
 
