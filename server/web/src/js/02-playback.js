@@ -639,6 +639,7 @@
         });
       }
     } else {
+      audio.preload = 'auto';
       audio.src = playUrl;
       audio.load();
       resumePlayback();

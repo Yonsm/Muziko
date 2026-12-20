@@ -105,7 +105,7 @@
     const idx = peekNextIndex();
     if (idx < 0) return;
     const item = state.queue[idx];
-    if (!item || item.kind === 'radio' || item.kind === 'library') return;
+    if (!item || item.kind !== 'online') return;
     const key = itemKey(item);
     if (!key || key === prefetchedKey) return;
     prefetchedKey = key;
@@ -346,7 +346,7 @@
       resumePlayback();
     };
     // 网络抖动先原地刷新直链重试一次，再降档或走代理。
-    if (!retriedOnce && error.code !== 4) {
+    if (!retriedOnce && item.kind === 'online' && error.code !== 4) {
       retriedOnce = true;
       clearTimeout(autoSkipTimer);
       autoSkipTimer = setTimeout(() => { autoSkipTimer = null; reroute(resolvedPlayUrl(item, state.usedProxyFallback, state.effectiveQuality, true)); }, 800);
