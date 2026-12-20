@@ -880,30 +880,34 @@ func (p *OnlineProvider) MatchURL(ctx context.Context, title, artist string) (st
 	if artist != "" {
 		queries = []string{artist + " " + title, title}
 	}
-	seen := make(map[string]Track)
+	tried := make(map[string]bool)
+	attempts := 0
 	for _, q := range queries {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		list, err := p.Search(ctx, q, 10)
-		if err != nil {
+		if err != nil || len(list) == 0 {
 			continue
 		}
+		seen := make(map[string]Track, len(list))
 		for _, it := range list {
-			if it.RID != "" {
-				if _, ok := seen[it.RID]; !ok {
-					seen[it.RID] = it
-				}
+			if it.RID != "" && !tried[it.RID] {
+				seen[it.RID] = it
 			}
 		}
-		if len(seen) >= 10 {
-			break
-		}
-	}
-	if len(seen) == 0 {
-		return "", ErrNoURL
-	}
-	ranked := RankTracks(seen, title, artist)
-	for i := 0; i < len(ranked) && i < 4; i++ {
-		if u, err := p.URL(ctx, ranked[i].RID, ""); err == nil && isHTTPURL(u) {
-			return u, nil
+		for _, cand := range RankTracks(seen, title, artist) {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			tried[cand.RID] = true
+			attempts++
+			if u, err := p.URL(ctx, cand.RID, ""); err == nil && isHTTPURL(u) {
+				return u, nil
+			}
+			if attempts >= 4 {
+				return "", ErrNoURL
+			}
 		}
 	}
 	return "", ErrNoURL
