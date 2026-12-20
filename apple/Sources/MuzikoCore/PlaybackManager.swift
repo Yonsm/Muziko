@@ -1021,15 +1021,29 @@ public final class PlaybackManager: ObservableObject {
             }
         }
         consecutiveFailures += 1
-        let hasNextTrack = queue.count > 1 && playMode != .single && (playMode != .order || currentIndex + 1 < queue.count)
-        if consecutiveFailures < 3 && hasNextTrack && canStartPlaybackNow {
+        if consecutiveFailures < 3, let target = failureTarget(for: track) {
             emitToast(tr("「\(track.title)」播放失败，已自动跳至下一首", "\"\(track.title)\" failed, skipping to next"))
-            next(userInitiated: false)
+            currentIndex = target
+            persistQueue()
+            playCurrent(retryStage: 0, resumeAt: 0)
         } else {
             pause()
             emitToast(tr("播放失败：\(reason)", "Playback failed: \(reason)"), isError: true)
             consecutiveFailures = 0
         }
+    }
+
+    private func failureTarget(for track: TrackItem) -> Int? {
+        guard queue.count > 1, !track.isLive, playMode != .single else { return nil }
+        if playMode == .shuffle {
+            if track.kind == "podcast" {
+                return queue.indices.filter { $0 != currentIndex && queue[$0].kind == "podcast" }.randomElement()
+            }
+            return (currentIndex + Int.random(in: 1..<queue.count)) % queue.count
+        }
+        let index = (currentIndex + 1) % queue.count
+        if playMode == .order && index == 0 { return nil }
+        return track.kind != "podcast" || queue[index].kind == "podcast" ? index : nil
     }
 
     private func installTimeObserver() {
