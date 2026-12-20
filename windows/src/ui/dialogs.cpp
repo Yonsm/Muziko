@@ -1101,6 +1101,7 @@ void render_toast_layered(GlobalToastState& ts) {
   HGDIOBJ old_bmp = SelectObject(mem_dc, dib);
 
   RECT rc{0, 0, bw, bh};
+  bool draw_ok = false;
   if (SUCCEEDED(td.rt->BindDC(mem_dc, &rc))) {
     const ThemePalette& pal = current_dialog_theme();
     float r = static_cast<float>(pill_h) * 0.5f;
@@ -1121,14 +1122,21 @@ void render_toast_layered(GlobalToastState& ts) {
     fg.a = 1.0f;
     td.br->SetColor(fg);
     td.rt->DrawText(wt.c_str(), static_cast<UINT32>(wt.size()), td.fmt.Get(), {l + pad_x * 0.5f, t, ri - pad_x * 0.5f, b}, td.br.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    if (td.rt->EndDraw() == D2DERR_RECREATE_TARGET) td.reset_target();
+    HRESULT hr = td.rt->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) {
+      td.reset_target();
+    } else if (SUCCEEDED(hr)) {
+      draw_ok = true;
+    }
   }
 
-  position_toast_window(ts.hwnd, anchor, bw, bh);
-  POINT pt_src{0, 0};
-  SIZE sz{bw, bh};
-  BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-  UpdateLayeredWindow(ts.hwnd, screen_dc, nullptr, &sz, mem_dc, &pt_src, 0, &bf, ULW_ALPHA);
+  if (draw_ok) {
+    position_toast_window(ts.hwnd, anchor, bw, bh);
+    POINT pt_src{0, 0};
+    SIZE sz{bw, bh};
+    BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    UpdateLayeredWindow(ts.hwnd, screen_dc, nullptr, &sz, mem_dc, &pt_src, 0, &bf, ULW_ALPHA);
+  }
 
   SelectObject(mem_dc, old_bmp);
   DeleteObject(dib);
@@ -1236,6 +1244,22 @@ void sync_toast_pos(HWND anchor) {
 
 bool is_toast_visible() {
   return global_toast().visible;
+}
+
+void shutdown_d2d() {
+  auto& td = ToastD2D::get();
+  td.br.Reset();
+  td.rt.Reset();
+  td.fmt.Reset();
+  td.dw_fac.Reset();
+  td.fmt_dpi = 0;
+
+  auto& dd = detail::DialogD2D::get();
+  dd.brush.Reset();
+  dd.rt.Reset();
+  dd.round_stroke.Reset();
+  dd.dash_stroke.Reset();
+  dd.factory.Reset();
 }
 
 }  // namespace muziko::dialogs

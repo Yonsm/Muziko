@@ -28,6 +28,9 @@ void sync_toast_theme();
 void sync_toast_pos(HWND anchor = nullptr);
 bool is_toast_visible();
 
+/// 释放全局弹窗与 Toast 持有的全部 D2D/DWrite COM 对象（需在 CoUninitialize 之前调用）。
+void shutdown_d2d();
+
 /// 去除字符串首尾 ASCII 空白字符（空格、制表符、换行符）。
 inline std::string trim_ascii_ws(std::string s) {
   size_t b = s.find_first_not_of(" \t\r\n");

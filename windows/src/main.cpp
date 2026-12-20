@@ -1,4 +1,5 @@
 #include "store/config_store.hpp"
+#include "ui/dialogs.hpp"
 #include "ui/main_window.hpp"
 
 #include <roapi.h>
@@ -76,6 +77,7 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int ncmdshow) {
     }
   }
 
+  muziko::dialogs::shutdown_d2d();
   if (SUCCEEDED(hr_ro)) RoUninitialize();
   if (SUCCEEDED(hr_com)) CoUninitialize();
   if (mutex) CloseHandle(mutex);

@@ -437,16 +437,32 @@ bool show_sources_dialog(HWND owner, bool initial_edit, bool& changed_out, std::
       fetch->ok = MuzikoClient{}.manage_sources({}, fetch->res, fetch->err);
       SetEvent(fetch->evt);
     }).detach();
+    const ULONGLONG deadline = GetTickCount64() + 6000ULL;
+    bool timed_out = false;
     for (;;) {
-      DWORD wr = MsgWaitForMultipleObjects(1, &fetch->evt, FALSE, INFINITE, QS_ALLINPUT);
+      ULONGLONG now = GetTickCount64();
+      if (now >= deadline) { timed_out = true; break; }
+      DWORD wait_ms = static_cast<DWORD>(deadline - now);
+      DWORD wr = MsgWaitForMultipleObjects(1, &fetch->evt, FALSE, wait_ms, QS_ALLINPUT);
       if (wr == WAIT_OBJECT_0 || wr == WAIT_FAILED) break;
+      if (wr == WAIT_TIMEOUT) { timed_out = true; break; }
       MSG msg{};
       while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) {
+          PostQuitMessage(static_cast<int>(msg.wParam));
+          return false;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
       }
     }
+    if (timed_out) {
+      if (owner && !IsWindow(owner)) return false;
+      show_notice(owner, tr(L"动态音源", L"Sources"), tr(L"加载超时，请稍后重试。", L"Load timed out. Please try again."));
+      return false;
+    }
   }
+  if (owner && !IsWindow(owner)) return false;
   if (!fetch->ok) {
     show_notice(owner, tr(L"动态音源", L"Sources"), utf8_to_wide(fetch->err.empty() ? tr_u8("加载失败", "Load failed") : fetch->err));
     return false;
