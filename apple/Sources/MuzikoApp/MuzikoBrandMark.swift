@@ -1094,25 +1094,15 @@ struct MuzikoTabbedDialog<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             #if os(iOS)
-            if let pad = scrollPadding {
-                MuzikoModalHeader(title: fallbackTitle, pal: pal, closeDisabled: closeDisabled, onClose: onClose)
-                    .padding(.horizontal, pad).padding(.top, 18).padding(.bottom, 12)
+            MuzikoModalHeader(pal: pal, closeDisabled: closeDisabled, onClose: onClose) {
                 if tabs.count > 1 {
-                    MuzikoSegmentBar(items: tabs, pal: pal, style: .bar, scrollPadding: pad)
+                    MuzikoSegmentBar(items: tabs, pal: pal, scrollPadding: 0)
                         .disabled(tabsDisabled)
-                        .padding(.bottom, 12)
-                        .zIndex(2)
+                } else {
+                    Text(fallbackTitle).font(.system(size: 17, weight: .bold)).foregroundStyle(pal.text).lineLimit(1).frame(maxWidth: .infinity)
                 }
-            } else {
-                MuzikoModalHeader(pal: pal, closeDisabled: closeDisabled, onClose: onClose) {
-                    if tabs.count > 1 {
-                        MuzikoSegmentBar(items: tabs, pal: pal).disabled(tabsDisabled)
-                    } else {
-                        Text(fallbackTitle).font(.system(size: 17, weight: .bold)).foregroundStyle(pal.text).lineLimit(1).frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
             }
+            .padding(.horizontal, scrollPadding ?? 22).padding(.top, 18).padding(.bottom, 12)
             #else
             if tabs.count > 1 {
                 MuzikoSegmentBar(items: tabs, pal: pal, style: .bar, scrollPadding: scrollPadding)
