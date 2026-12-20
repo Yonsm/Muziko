@@ -24,8 +24,8 @@
 <link rel="alternate" hreflang="zh-CN" href="https://muziko.me/">
 <link rel="alternate" hreflang="x-default" href="https://muziko.me/">
 <link rel="preload" as="image" href="../assets/shots/web-now.webp">
-<link rel="stylesheet" href="../style.css?v=20261215b">
-<script src="../script.js?v=20261215b" defer></script>
+<link rel="stylesheet" href="../style.css?v=20261221a">
+<script src="../script.js?v=20261221a" defer></script>
 </head>
 <body>
 
@@ -76,7 +76,7 @@
           <a class="btn btn-primary" href="#start"><span class="play-tri" aria-hidden="true">▶</span> Press Play · Download</a>
           <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">GitHub Repo ↗</a>
         </div>
-        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · Android / TV · Linux · Web PWA · NAS / OpenWrt / Phicomm R1 / MCP</p>
+        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · Android / TV · Linux · Windows · Web PWA · NAS / OpenWrt / Phicomm R1 / MCP</p>
       </div>
 
       <div class="cinema-stage">
@@ -101,7 +101,9 @@
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="../assets/shots/mac-library.webp" data-alt="Muziko macOS native client" data-halo="rgba(232,29,53,0.18)">macOS</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
-            data-src="../assets/shots/linux-discover.webp" data-alt="Muziko Linux native client" data-halo="rgba(20,168,95,0.24)">Linux</button>
+            data-src="../assets/shots/linux-discover.webp" data-alt="Muziko Linux native client" data-halo="rgba(232,29,53,0.20)">Linux</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/win-discover.webp" data-alt="Muziko Windows native client" data-halo="rgba(232,29,53,0.20)">Windows</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="../assets/shots/web-porcelain.webp" data-alt="Muziko Porcelain theme" data-halo="rgba(232,29,53,0.20)">Porcelain</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
@@ -123,11 +125,12 @@
         <div class="velvet-copy">
           <div class="kicker">Pure Native</div>
           <h2><span>No compromises.</span><span>Native on every screen.</span></h2>
-          <p>Built in SwiftUI, pure Kotlin, and GTK4/Vala around a shared in-process Go core, with native iPhone Duo side-rail UI and Android TV focus navigation.</p>
+          <p>Built in SwiftUI, pure Kotlin, GTK4/Vala, and Win32/Direct2D around a shared in-process Go core — unified floating Dock, in-app update checks, and native feel everywhere.</p>
           <div class="velvet-specs">
             <div class="velvet-spec"><b>SwiftUI</b><span>Liquid Glass · iPhone Duo</span></div>
-            <div class="velvet-spec"><b>Pure Kotlin</b><span>Phone &amp; TV focus</span></div>
+            <div class="velvet-spec"><b>Pure Kotlin</b><span>Embedded player · TV focus</span></div>
             <div class="velvet-spec"><b>GTK4 / Vala</b><span>Linux single binary</span></div>
+            <div class="velvet-spec"><b>Win32 / D2D</b><span>Windows standalone .exe</span></div>
           </div>
         </div>
 
@@ -163,7 +166,7 @@
         <div class="ed-col">
           <span class="ed-num">02</span>
           <h3>3-Way LAN QR Transfer</h3>
-          <p>Playlists, VIP credentials, and sources stay cleanly decoupled — migrate over LAN via 288px bidirectional QR, one-time tokens, or <code>muziko://</code>.</p>
+          <p>Playlists, VIP credentials, and sources stay cleanly decoupled — auto-refresh expiring VIP credentials, and migrate over LAN via 288px QR, one-time tokens, or <code>muziko://</code>.</p>
         </div>
         <div class="ed-col">
           <span class="ed-num">03</span>
@@ -371,9 +374,10 @@
         </div>
         <div class="filter-tabs" role="tablist" aria-label="Filter screenshots by platform">
           <button type="button" class="filter-tab" role="tab" data-filter="featured" aria-selected="true">Featured</button>
-          <button type="button" class="filter-tab" role="tab" data-filter="all" aria-selected="false">All 25</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="all" aria-selected="false">All 27</button>
           <button type="button" class="filter-tab" role="tab" data-filter="macos" aria-selected="false">macOS</button>
           <button type="button" class="filter-tab" role="tab" data-filter="linux" aria-selected="false">Linux</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="windows" aria-selected="false">Windows</button>
           <button type="button" class="filter-tab" role="tab" data-filter="ios" aria-selected="false">iOS</button>
           <button type="button" class="filter-tab" role="tab" data-filter="android" aria-selected="false">Android</button>
           <button type="button" class="filter-tab" role="tab" data-filter="web" aria-selected="false">Web</button>
@@ -391,7 +395,11 @@
         </figure>
         <figure class="shot-card" data-platform="linux" data-featured="1">
           <div class="shot-media"><img src="../assets/shots/linux-discover.webp" alt="Linux native client discovery and charts" width="1167" height="960" loading="lazy"></div>
-          <figcaption><b>Linux · Discover</b><span>GTK4 / WebKit</span></figcaption>
+          <figcaption><b>Linux · Discover</b><span>GTK4 · Vala</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="windows" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/win-discover.webp" alt="Windows native client charts and discover" width="1526" height="1047" loading="lazy"></div>
+          <figcaption><b>Windows · Discover</b><span>Win32 · Direct2D</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
           <div class="shot-media"><img src="../assets/shots/ios-now.webp" alt="iOS Now Playing screen" width="1170" height="2543" loading="lazy"></div>
@@ -448,6 +456,10 @@
         <figure class="shot-card" data-platform="linux">
           <div class="shot-media"><img src="../assets/shots/linux-now.webp" alt="Linux native Now Playing with synced lyrics" width="1167" height="960" loading="lazy"></div>
           <figcaption><b>Linux · Now Playing</b><span>Native Desktop</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="windows">
+          <div class="shot-media"><img src="../assets/shots/win-now.webp" alt="Windows native client Now Playing with synced lyrics" width="1526" height="1047" loading="lazy"></div>
+          <figcaption><b>Windows · Now Playing</b><span>Single .exe · SMTC</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios">
           <div class="shot-media"><img src="../assets/shots/ios-library.webp" alt="iOS Library light mode" width="1170" height="2543" loading="lazy"></div>
@@ -695,14 +707,51 @@
                 <div class="dl-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.55L10.35 4.5v7.1H3V5.55zm8.45-1.2L21 3v8.6h-9.55V4.35zM3 12.65h7.35v7.1L3 18.7v-6.05zm8.45 0H21v8.6l-9.55-1.35v-7.25z"/></svg></div>
                 <div>
                   <h3>Windows Desktop</h3>
-                  <p>Native Win32 + Direct2D + SMTC desktop sharing one core</p>
+                  <p>Win32 + Direct2D + Media Foundation + SMTC, zero-dependency single <code>.exe</code> with in-place updates</p>
                 </div>
               </div>
-              <span class="status-dot status-dot--draft" data-dl-win-status>Polishing</span>
+              <span class="status-dot">Ready</span>
             </div>
-            <div class="dl-items" data-dl-win-items>
-              <div class="dl-empty">
-                Native Windows desktop is in final polish and arriving in the next release. Meanwhile, you can run the Windows Web / Server binary below in any browser, or track updates on <a href="https://github.com/Yonsm/Muziko/releases">GitHub Releases ↗</a>.
+            <div class="dl-items">
+              <div class="dl-item" data-dl-file="muziko-windows-amd64.exe">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows Standalone <span class="dl-tag dl-tag--rec">x64 · Recommended</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-amd64.exe</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.exe">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.exe">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-windows-amd64.zip">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows Portable Archive <span class="dl-tag">x64 · .zip</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-amd64.zip</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.zip">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.zip">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-windows-arm64.exe">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows ARM64 Standalone <span class="dl-tag">ARM64 · .exe</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-arm64.exe</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.exe">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.exe">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-windows-arm64.zip">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows ARM64 Portable <span class="dl-tag">ARM64 · .zip</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-arm64.zip</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.zip">CN Proxy</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.zip">GitHub</a>
+                </div>
               </div>
             </div>
           </article>
@@ -761,7 +810,7 @@
               </div>
               <div class="dl-item" data-dl-file="muziko-server-android-arm64-v8a.apk">
                 <div class="dl-item-meta">
-                  <div class="dl-item-name">Android Headless Node <span class="dl-tag">ARM64 · Spare Phone / Box</span></div>
+                  <div class="dl-item-name">Android Muzikon Node <span class="dl-tag">ARM64 · Spare Phone / Box</span></div>
                   <div class="dl-item-file"><span data-dl-filename>muziko-server-android-arm64-v8a.apk</span><span class="dl-size" data-dl-size></span></div>
                 </div>
                 <div class="dl-item-actions">
@@ -771,7 +820,7 @@
               </div>
               <div class="dl-item" data-dl-file="muziko-server-android-armeabi-v7a.apk">
                 <div class="dl-item-meta">
-                  <div class="dl-item-name">Android Headless Node <span class="dl-tag">ARMv7 · Phicomm R1 / 32-bit</span></div>
+                  <div class="dl-item-name">Android Muzikon Node <span class="dl-tag">ARMv7 · Phicomm R1 / 32-bit</span></div>
                   <div class="dl-item-file"><span data-dl-filename>muziko-server-android-armeabi-v7a.apk</span><span class="dl-size" data-dl-size></span></div>
                 </div>
                 <div class="dl-item-actions">

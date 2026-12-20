@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Muziko 众乐乐：全平台原生音乐播放器（macOS / iOS / Android / Linux / Web PWA）。支持动态音源、跨平台歌单推送、局域网扫码迁移、MCP 协议、本地无损曲库、播客离线与全球电台，MIT 开源。">
+<meta name="description" content="Muziko 众乐乐：全平台原生音乐播放器（macOS / iOS / Android / Linux / Windows / Web PWA）。支持动态音源、跨平台歌单推送、局域网扫码迁移、MCP 协议、本地无损曲库、播客离线与全球电台，MIT 开源。">
 <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070709" media="(prefers-color-scheme: dark)">
 <title>Muziko · 众乐乐 — 世界大同，音律相融</title>
@@ -24,8 +24,8 @@
 <link rel="alternate" hreflang="en" href="https://muziko.me/en/">
 <link rel="alternate" hreflang="x-default" href="https://muziko.me/">
 <link rel="preload" as="image" href="assets/shots/web-now.webp">
-<link rel="stylesheet" href="style.css?v=20261215b">
-<script src="script.js?v=20261215b" defer></script>
+<link rel="stylesheet" href="style.css?v=20261221a">
+<script src="script.js?v=20261221a" defer></script>
 </head>
 <body>
 
@@ -76,7 +76,7 @@
           <a class="btn btn-primary" href="#start"><span class="play-tri" aria-hidden="true">▶</span> 立即开听 · 下载</a>
           <a class="btn btn-ghost" href="https://github.com/Yonsm/Muziko">GitHub 开源 ↗</a>
         </div>
-        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · Android / TV · Linux · Web PWA · NAS / OpenWrt / 斐讯 R1 / MCP</p>
+        <p class="hero-platforms">macOS · iOS / iPhone Duo / iPadOS · Android / TV · Linux · Windows · Web PWA · NAS / OpenWrt / 斐讯 R1 / MCP</p>
       </div>
 
       <div class="cinema-stage">
@@ -101,7 +101,9 @@
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="assets/shots/mac-library.webp" data-alt="Muziko macOS 原生客户端" data-halo="rgba(232,29,53,0.18)">macOS</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
-            data-src="assets/shots/linux-discover.webp" data-alt="Muziko Linux 原生客户端" data-halo="rgba(20,168,95,0.24)">Linux</button>
+            data-src="assets/shots/linux-discover.webp" data-alt="Muziko Linux 原生客户端" data-halo="rgba(232,29,53,0.20)">Linux</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/win-discover.webp" data-alt="Muziko Windows 原生客户端" data-halo="rgba(232,29,53,0.20)">Windows</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="assets/shots/web-porcelain.webp" data-alt="Muziko 瓷白主题" data-halo="rgba(232,29,53,0.20)">瓷白</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
@@ -123,11 +125,12 @@
         <div class="velvet-copy">
           <div class="kicker">Pure Native</div>
           <h2><span>不妥协，不将就</span><span>全平台原生的呼吸感</span></h2>
-          <p>SwiftUI、纯 Kotlin 与 GTK4/Vala 原生编写，全端共享进程内 Go 核心，适配 iPhone Duo 折叠形态与 Android TV 焦点导航。</p>
+          <p>SwiftUI、纯 Kotlin、GTK4/Vala 与 Win32/Direct2D 原生编写，全端共享进程内 Go 核心，统一悬浮 Dock、应用内检查更新与原生交互。</p>
           <div class="velvet-specs">
             <div class="velvet-spec"><b>SwiftUI</b><span>Liquid Glass · iPhone Duo</span></div>
-            <div class="velvet-spec"><b>纯 Kotlin</b><span>手机与 TV 焦点导航</span></div>
+            <div class="velvet-spec"><b>纯 Kotlin</b><span>内嵌播放页 · TV 焦点导航</span></div>
             <div class="velvet-spec"><b>GTK4 / Vala</b><span>Linux 静态单二进制</span></div>
+            <div class="velvet-spec"><b>Win32 / D2D</b><span>Windows 零依赖单 .exe</span></div>
           </div>
         </div>
 
@@ -163,7 +166,7 @@
         <div class="ed-col">
           <span class="ed-num">02</span>
           <h3>三类分离 · 扫码迁移</h3>
-          <p>歌单、会员凭据与音源分开管理，支持 288px 局域网双向扫码、用完即失效口令与 <code>muziko://</code> 链接导入。</p>
+          <p>歌单、会员凭据与音源分开管理，支持声明式凭据自动续期、288px 局域网双向扫码、用完即失效口令与 <code>muziko://</code> 链接导入。</p>
         </div>
         <div class="ed-col">
           <span class="ed-num">03</span>
@@ -371,9 +374,10 @@
         </div>
         <div class="filter-tabs" role="tablist" aria-label="按平台筛选实机截图">
           <button type="button" class="filter-tab" role="tab" data-filter="featured" aria-selected="true">精选</button>
-          <button type="button" class="filter-tab" role="tab" data-filter="all" aria-selected="false">全部 25</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="all" aria-selected="false">全部 27</button>
           <button type="button" class="filter-tab" role="tab" data-filter="macos" aria-selected="false">macOS</button>
           <button type="button" class="filter-tab" role="tab" data-filter="linux" aria-selected="false">Linux</button>
+          <button type="button" class="filter-tab" role="tab" data-filter="windows" aria-selected="false">Windows</button>
           <button type="button" class="filter-tab" role="tab" data-filter="ios" aria-selected="false">iOS</button>
           <button type="button" class="filter-tab" role="tab" data-filter="android" aria-selected="false">Android</button>
           <button type="button" class="filter-tab" role="tab" data-filter="web" aria-selected="false">Web</button>
@@ -390,8 +394,12 @@
           <figcaption><b>macOS · 发现与榜单</b><span>SwiftUI 原生</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="linux" data-featured="1">
-          <div class="shot-media"><img src="assets/shots/linux-discover.webp" alt="Linux 原生客户端榜单与发现" width="1167" height="960" loading="lazy"></div>
-          <figcaption><b>Linux · 发现与榜单</b><span>GTK4 / WebKit</span></figcaption>
+          <div class="shot-media"><img src="assets/shots/linux-discover.webp" alt="Linux 原生客户端榜单与发现" width="1348" height="826" loading="lazy"></div>
+          <figcaption><b>Linux · 发现与榜单</b><span>GTK4 · Vala</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="windows" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/win-discover.webp" alt="Windows 原生客户端榜单与发现" width="1526" height="1047" loading="lazy"></div>
+          <figcaption><b>Windows · 发现与榜单</b><span>Win32 · Direct2D</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
           <div class="shot-media"><img src="assets/shots/ios-now.webp" alt="iOS 客户端正在播放界面" width="1170" height="2543" loading="lazy"></div>
@@ -446,8 +454,12 @@
           <figcaption><b>macOS · 正在播放</b><span>原生桌面</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="linux">
-          <div class="shot-media"><img src="assets/shots/linux-now.webp" alt="Linux 原生客户端正在播放与同步歌词" width="1167" height="960" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/linux-now.webp" alt="Linux 原生客户端正在播放与同步歌词" width="1348" height="826" loading="lazy"></div>
           <figcaption><b>Linux · 正在播放</b><span>原生桌面</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="windows">
+          <div class="shot-media"><img src="assets/shots/win-now.webp" alt="Windows 原生客户端正在播放与同步歌词" width="1526" height="1047" loading="lazy"></div>
+          <figcaption><b>Windows · 正在播放</b><span>单文件 .exe · SMTC</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios">
           <div class="shot-media"><img src="assets/shots/ios-library.webp" alt="iOS 客户端曲库列表" width="1170" height="2543" loading="lazy"></div>
@@ -695,14 +707,51 @@
                 <div class="dl-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.55L10.35 4.5v7.1H3V5.55zm8.45-1.2L21 3v8.6h-9.55V4.35zM3 12.65h7.35v7.1L3 18.7v-6.05zm8.45 0H21v8.6l-9.55-1.35v-7.25z"/></svg></div>
                 <div>
                   <h3>Windows 桌面</h3>
-                  <p>Win32 + Direct2D + SMTC 原生桌面，共享核心</p>
+                  <p>Win32 + Direct2D + Media Foundation + SMTC，零依赖单文件 <code>.exe</code>，支持原地校验更新</p>
                 </div>
               </div>
-              <span class="status-dot status-dot--draft" data-dl-win-status>打磨中</span>
+              <span class="status-dot">已验收</span>
             </div>
-            <div class="dl-items" data-dl-win-items>
-              <div class="dl-empty">
-                Windows 原生桌面端正在收尾打磨，即将随下个版本发布。目前可先运行下方 Web / Server 版的 Windows 单二进制在浏览器中听歌，或关注 <a href="https://github.com/Yonsm/Muziko/releases">GitHub Releases ↗</a>。
+            <div class="dl-items">
+              <div class="dl-item" data-dl-file="muziko-windows-amd64.exe">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows 单文件版 <span class="dl-tag dl-tag--rec">x64 · 推荐</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-amd64.exe</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.exe">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.exe">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-windows-amd64.zip">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows 便携压缩包 <span class="dl-tag">x64 · .zip</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-amd64.zip</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.zip">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.zip">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-windows-arm64.exe">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows ARM64 单文件版 <span class="dl-tag">ARM64 · .exe</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-arm64.exe</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.exe">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.exe">GitHub</a>
+                </div>
+              </div>
+              <div class="dl-item" data-dl-file="muziko-windows-arm64.zip">
+                <div class="dl-item-meta">
+                  <div class="dl-item-name">Windows ARM64 便携包 <span class="dl-tag">ARM64 · .zip</span></div>
+                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-arm64.zip</span><span class="dl-size" data-dl-size></span></div>
+                </div>
+                <div class="dl-item-actions">
+                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.zip">国内代理</a>
+                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.zip">GitHub</a>
+                </div>
               </div>
             </div>
           </article>
@@ -761,7 +810,7 @@
               </div>
               <div class="dl-item" data-dl-file="muziko-server-android-arm64-v8a.apk">
                 <div class="dl-item-meta">
-                  <div class="dl-item-name">Android 托管版 <span class="dl-tag">ARM64 · 闲置手机 / 盒子</span></div>
+                  <div class="dl-item-name">Android 众乐源（Muzikon） <span class="dl-tag">ARM64 · 闲置手机 / 盒子</span></div>
                   <div class="dl-item-file"><span data-dl-filename>muziko-server-android-arm64-v8a.apk</span><span class="dl-size" data-dl-size></span></div>
                 </div>
                 <div class="dl-item-actions">
@@ -771,7 +820,7 @@
               </div>
               <div class="dl-item" data-dl-file="muziko-server-android-armeabi-v7a.apk">
                 <div class="dl-item-meta">
-                  <div class="dl-item-name">Android 托管版 <span class="dl-tag">ARMv7 · 斐讯 R1 / 32 位</span></div>
+                  <div class="dl-item-name">Android 众乐源（Muzikon） <span class="dl-tag">ARMv7 · 斐讯 R1 / 32 位</span></div>
                   <div class="dl-item-file"><span data-dl-filename>muziko-server-android-armeabi-v7a.apk</span><span class="dl-size" data-dl-size></span></div>
                 </div>
                 <div class="dl-item-actions">
