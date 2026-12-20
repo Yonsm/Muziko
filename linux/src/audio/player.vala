@@ -612,9 +612,9 @@ namespace Muziko {
             if (track.kind != "radio") {
                 var saved = user_store.progress.lookup (active_track_key);
                 bool finished = saved != null && saved.played;
-                if (saved != null && !finished && saved.position > 5.0) {
+                if (saved != null && !finished && saved.position > 3.0) {
                     pending_resume = saved.position;
-                } else if (!finished && resume_from_queue > 5.0) {
+                } else if (!finished && resume_from_queue > 3.0) {
                     pending_resume = resume_from_queue;
                 }
             }
@@ -832,13 +832,14 @@ namespace Muziko {
             double clamped = sec < 0.0 ? 0.0 : sec;
             if (duration > 0.0 && clamped > duration) clamped = duration;
             int64 ns = (int64) (clamped * Gst.SECOND);
-            playbin.seek (
+            if (!playbin.seek (
                 current_speed (),
                 Gst.Format.TIME,
                 Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
                 Gst.SeekType.SET, ns,
                 Gst.SeekType.NONE, -1
-            );
+            )) return;
+            pending_resume = 0.0;
             position = clamped;
             progress_updated (position, duration);
             seeked (position);
@@ -1079,13 +1080,10 @@ namespace Muziko {
             }
 
             // 播客断点续播触发
-            if (pending_resume > 5.0 && duration > 0.0) {
-                double target = pending_resume;
-                pending_resume = 0.0;
-                if (target < duration - 5.0) {
-                    seek (target);
-                    toast_requested (tr (@"已续播至 $(format_time (target))", @"Resumed at $(format_time (target))"), false);
-                }
+            if (pending_resume > 3.0 && position > 3.0) pending_resume = 0.0;
+            if (pending_resume > 3.0 && duration > 0.0) {
+                if (pending_resume < duration - 2.0) seek (pending_resume);
+                else pending_resume = 0.0;
             }
 
             // 同步歌词高亮索引
@@ -1182,7 +1180,7 @@ namespace Muziko {
             if (seq != play_seq || !wants_play) return;
             var track = current_track ();
             if (track == null) return;
-            if (track.kind != "radio" && position > 5.0 && pending_resume <= 0.0) {
+            if (track.kind != "radio" && position > 3.0 && pending_resume <= 0.0) {
                 pending_resume = position;
             }
 
