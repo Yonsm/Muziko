@@ -882,6 +882,10 @@ public final class PlaybackManager: ObservableObject {
             Task { @MainActor in
                 guard let self, self.playSessionID == seq else { return }
                 self.cancelStallTask()
+                if let track = self.currentTrack, track.isLive {
+                    self.handlePlaybackFailure(tr("直播流中断", "Live stream interrupted"), sessionID: seq)
+                    return
+                }
                 if self.duration > 0 {
                     self.currentTime = self.duration
                 }
