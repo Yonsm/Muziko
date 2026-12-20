@@ -539,8 +539,9 @@
   let hlsInst = null, hlsFailed = false, hlsLoadPromise = null;
   function destroyHls() {
     if (hlsInst) {
-      try { hlsInst.destroy(); } catch (_) {}
+      const instance = hlsInst;
       hlsInst = null;
+      try { instance.destroy(); } catch (_) {}
     }
   }
 
@@ -590,10 +591,17 @@
 
     if (needsHls) {
       audio.removeAttribute('src');
-      if (hlsFailed) {
-        setBuffering(false);
+      audio.load();
+      const unavailable = () => {
+        destroyHls();
+        pausePlayback();
         showToast(tr('该台暂不可播', 'Station unavailable'), true);
+      };
+      if (hlsFailed) {
+        unavailable();
       } else {
+        state.wantsPlayback = true;
+        setPlayIcon(true);
         setBuffering(true);
         if (!hlsLoadPromise) {
           hlsLoadPromise = window.Hls ? Promise.resolve(window.Hls) : new Promise((resolve, reject) => {
@@ -607,35 +615,30 @@
           });
         }
         hlsLoadPromise.then((Hls) => {
-          if (seq !== state.playSeq) return;
+          if (seq !== state.playSeq || !state.wantsPlayback) return;
           if (!Hls || !Hls.isSupported || !Hls.isSupported()) {
             hlsFailed = true;
-            setBuffering(false);
-            showToast(tr('该台暂不可播', 'Station unavailable'), true);
+            unavailable();
             return;
           }
           destroyHls();
-          hlsInst = new Hls();
-          hlsInst.on(Hls.Events.MANIFEST_PARSED, () => { if (seq === state.playSeq) resumePlayback(); });
+          const instance = hlsInst = new Hls();
+          const active = () => seq === state.playSeq && instance === hlsInst && state.wantsPlayback;
+          hlsInst.on(Hls.Events.MANIFEST_PARSED, () => { if (active()) playLoadedMedia(); });
           hlsInst.on(Hls.Events.ERROR, (_, data) => {
-            if (seq !== state.playSeq || !data || !data.fatal) return;
+            if (!active() || !data || !data.fatal) return;
             if (!state.usedProxyFallback && !state.forceProxy && item.directUrl && item.url) {
               state.usedProxyFallback = true;
               hlsInst.loadSource(resolvedPlayUrl(item, true, state.effectiveQuality));
               return;
             }
-            destroyHls();
-            setBuffering(false);
-            showToast(tr('该台暂不可播', 'Station unavailable'), true);
+            unavailable();
           });
           hlsInst.loadSource(playUrl);
           hlsInst.attachMedia(audio);
         }).catch(() => {
           hlsLoadPromise = null;
-          if (seq === state.playSeq) {
-            setBuffering(false);
-            showToast(tr('该台暂不可播', 'Station unavailable'), true);
-          }
+          if (seq === state.playSeq && state.wantsPlayback) unavailable();
         });
       }
     } else {

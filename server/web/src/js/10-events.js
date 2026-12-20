@@ -2,19 +2,20 @@
   function pausePlayback() {
     ++playbackRequest;
     state.wantsPlayback = false;
+    state.waitOnlineResume = false;
+    state.consecErrors = 0;
     clearTimeout(autoSkipTimer);
     autoSkipTimer = null;
     clearStallTimer();
     audio.pause();
+    if (hlsInst && audio.readyState === 0) destroyHls();
     setBuffering(false);
     setPlayIcon(false);
     applyPendingSwUpdate();
   }
   async function resumePlayback() {
     state.wantsPlayback = true;
-    const request = ++playbackRequest, seq = state.playSeq;
-    const pending = () => request === playbackRequest && seq === state.playSeq && state.wantsPlayback;
-    if (!audio.hasAttribute('src')) {
+    if (!audio.hasAttribute('src') || (state.mediaItem?.kind === 'radio' && audio.ended)) {
       if (state.queue.length) {
         const idx = state.current >= 0 && state.current < state.queue.length ? state.current : 0;
         const resumePos = state.queue[idx] === state.mediaItem ? state.pendingResume : null;
@@ -30,7 +31,7 @@
       const feed = firstVisiblePodcastFeed();
       if (feed) { enterPodcast(feed, false); return; }
       showToast(tr('暂无可播放内容', 'Nothing to play'));
-      if (pending()) pausePlayback();
+      pausePlayback();
       return;
     }
     if (audio.error) {
@@ -42,13 +43,17 @@
         if (resumePos !== null) armRouteResume(state.playSeq, resumePos, false);
         return;
       }
-      if (cur && cur.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
+      if (cur && cur.kind !== 'radio') armRouteResume(state.playSeq, currentRoutePosition(), false);
       if (url) audio.src = url;
       audio.load();
     }
+    return playLoadedMedia();
+  }
+  async function playLoadedMedia() {
+    const request = ++playbackRequest, seq = state.playSeq;
     try { await audio.play(); }
     catch (err) {
-      if (!pending() || err.name === 'AbortError' || audio.error) return;
+      if (request !== playbackRequest || seq !== state.playSeq || !state.wantsPlayback || err.name === 'AbortError' || audio.error) return;
       pausePlayback();
       showToast(tr('播放失败：', 'Playback failed: ') + err.message, true);
     }
@@ -253,9 +258,9 @@
       resumePlayback();
     }, waitMs);
   }
-  audio.addEventListener('loadstart', () => { if (currentTrack()) setBuffering(true); });
-  audio.addEventListener('waiting', () => { if (currentTrack()) { setBuffering(true); armStallTimer(); } });
-  audio.addEventListener('stalled', () => { if (currentTrack() && !hlsInst) { if (audio.readyState < 3) setBuffering(true); armStallTimer(); } });
+  audio.addEventListener('loadstart', () => { if (state.wantsPlayback) { setBuffering(true); armStallTimer(); } });
+  audio.addEventListener('waiting', () => { if (state.wantsPlayback) { setBuffering(true); armStallTimer(); } });
+  audio.addEventListener('stalled', () => { if (state.wantsPlayback && !hlsInst) { if (audio.readyState < 3) setBuffering(true); armStallTimer(); } });
   audio.addEventListener('canplay', () => { clearStallTimer(); setBuffering(false); });
   audio.addEventListener('emptied', () => { clearStallTimer(); setBuffering(false); });
   audio.addEventListener('loadedmetadata', () => { trackRoutePosition(); updateMediaSessionPosition(); syncTransportStates(); });
@@ -267,6 +272,7 @@
     setPlayIcon(true);
   });
   audio.addEventListener('playing', () => {
+    if (!state.wantsPlayback || audio.paused || audio.ended) return;
     clearStallTimer();
     stallRetries = 0;
     retriedOnce = false;
@@ -283,7 +289,7 @@
   audio.addEventListener('pause', () => {
     clearStallTimer();
     if (!audio.paused || !state.mediaItem) return;
-    if (!isSwitchingTrack && !audio.ended && audio.readyState > 0) state.wantsPlayback = false;
+    if (!isSwitchingTrack && !audio.ended && !audio.error && audio.readyState > 0) state.wantsPlayback = false;
     trackRoutePosition();
     setBuffering(false);
     setPlayIcon(false);
