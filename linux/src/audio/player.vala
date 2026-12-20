@@ -1217,7 +1217,7 @@ namespace Muziko {
                 }
                 if (retry_stage < 2 && !user_store.force_proxy) {
                     retry_stage = 2;
-                    var q = config.audio_quality == AudioQuality.LOSSLESS ? AudioQuality.HIGH : config.audio_quality;
+                    var q = (track.kind == "online" && config.audio_quality == AudioQuality.LOSSLESS) ? AudioQuality.HIGH : config.audio_quality;
                     toast_requested (q != config.audio_quality ? tr ("直连失败，正在切换代理并临时降为高品…", "Direct stream failed, switching to proxy (High)…") : tr ("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"), false);
                     dispatch_retry (track, q, true, true, tr ("代理回退失败", "Proxy fallback failed"));
                     return;
@@ -1226,6 +1226,7 @@ namespace Muziko {
 
             if (!used_quality_fallback && track.kind == "online" && config.audio_quality != AudioQuality.STANDARD) {
                 used_quality_fallback = true;
+                toast_requested (tr ("当前音质暂不可播，正在降为标准音质重试…", "Current quality unavailable, retrying in Standard…"), false);
                 dispatch_retry (track, AudioQuality.STANDARD, true, true, tr ("标准音质回退失败", "Standard quality fallback failed"));
                 return;
             }
