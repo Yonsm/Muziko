@@ -240,8 +240,13 @@
         return;
       }
       if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
-      const useProxy = state.usedProxyFallback || state.forceProxy || (item.kind === 'online' && item.url && item.url.includes('/net/')) || !!(item.directUrl && item.url);
+      const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
+      const useProxy = state.usedProxyFallback || state.forceProxy || onlineRoute || !!(item.directUrl && item.url);
       if (useProxy && !state.forceProxy) state.usedProxyFallback = true;
+      if (onlineRoute) {
+        const nextQ = stallRetries >= 2 ? '128k' : (state.effectiveQuality === 'lossless' ? '320k' : state.effectiveQuality);
+        if (nextQ !== state.effectiveQuality) { state.effectiveQuality = nextQ; renderBigMetaTags(item); }
+      }
       const url = resolvedPlayUrl(item, useProxy, state.effectiveQuality, true);
       if (url) audio.src = url;
       audio.load();
