@@ -714,12 +714,11 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         card.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(500), modalMaxHeightPx()))
     }
 
-    card.addView(dialogHeader(tr("平台账号", "Accounts"), th, bottomPadDp = 10) { vipDialog?.dismiss() }.apply {
-        setPadding(dp(20), 0, dp(20), dp(10))
-    })
-
     // 只读模式：纯状态列表回退
     if (features.readOnly) {
+        card.addView(dialogHeader(tr("平台账号", "Accounts"), th, bottomPadDp = 10) { vipDialog?.dismiss() }.apply {
+            setPadding(dp(20), 0, dp(20), dp(10))
+        })
         card.addView(TextView(this).apply {
             text = tr("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account cookies are managed by the primary user; view status here")
             textSize = 12.5f; setTextColor(th.text2); setPadding(dp(20), 0, dp(20), dp(10))
@@ -771,7 +770,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         return
     }
 
-    // 单层平铺模式：平台分段条 + 固定 46dp 状态操作条 + 等高扫码/网页/凭据主体
+    // 单层平铺模式：顶栏平台分段胶囊 + 固定 46dp 状态操作条 + 等高扫码/网页/凭据主体
     val pollHandler = Handler(Looper.getMainLooper())
     var alive = true
     var gen = 0
@@ -795,13 +794,16 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         webCleanup?.invoke(); webCleanup = null
     }
 
-    val segBar = segTrack(th)
-    val segScroll = android.widget.HorizontalScrollView(this).apply {
-        isHorizontalScrollBarEnabled = false; isFocusable = false
-        clipToPadding = false; setPadding(dp(20), 0, dp(20), 0)
-        addView(segBar)
+    val segBar = if (vipMetas.size > 1) segTrack(th) else null
+    val segScroll = segBar?.let {
+        android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; isFocusable = false
+            addView(it)
+        }
     }
-    card.addView(segScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+    card.addView(dialogHeader(tr("平台账号", "Accounts"), th, centerView = segScroll, bottomPadDp = 10) { vipDialog?.dismiss() }.apply {
+        setPadding(dp(20), 0, dp(20), dp(10))
+    })
 
     // 固定 46dp 状态/操作条
     val statusDot = View(this)
@@ -850,31 +852,33 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
         val logged = vip?.loggedIn == true
         val pfName = vip?.name ?: meta.name.ifEmpty { TrackItem.providerName(selectedPf) }
 
-        preserveFocusInContainer(segBar) {
-            segBar.removeAllViews()
-            for (m in vipMetas) {
-                val on = m.id == selectedPf
-                val mv = vipMap[m.id]
-                val dotCol = vipDotColor(mv, th)
-                val label = m.short.ifEmpty { m.name.ifEmpty { TrackItem.providerName(m.id) } }
-                val btn = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isFocusable = true; contentDescription = label
-                    background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
-                    setPadding(dp(12), 0, dp(12), 0)
-                    addView(View(this@showVipDialog).apply { background = roundRect(dotCol, dp(3)) },
-                        LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(6) })
-                    addView(TextView(this@showVipDialog).apply {
-                        text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setSingleLine(true)
-                        setTextColor(if (on) th.text else th.text2)
-                    })
-                    setOnClickListener {
-                        if (selectedPf != m.id) {
-                            selectedPf = m.id
-                            renderAll()
+        segBar?.let { bar ->
+            preserveFocusInContainer(bar) {
+                bar.removeAllViews()
+                for (m in vipMetas) {
+                    val on = m.id == selectedPf
+                    val mv = vipMap[m.id]
+                    val dotCol = vipDotColor(mv, th)
+                    val label = m.short.ifEmpty { m.name.ifEmpty { TrackItem.providerName(m.id) } }
+                    val btn = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isFocusable = true; contentDescription = label
+                        background = focusableBg(if (on) th.card else Color.TRANSPARENT, dp(999), th.accent)
+                        setPadding(dp(12), 0, dp(12), 0)
+                        addView(View(this@showVipDialog).apply { background = roundRect(dotCol, dp(3)) },
+                            LinearLayout.LayoutParams(dp(6), dp(6)).apply { rightMargin = dp(6) })
+                        addView(TextView(this@showVipDialog).apply {
+                            text = label; textSize = 13.5f; typeface = MUZIKO_MEDIUM_TYPEFACE; setSingleLine(true)
+                            setTextColor(if (on) th.text else th.text2)
+                        })
+                        setOnClickListener {
+                            if (selectedPf != m.id) {
+                                selectedPf = m.id
+                                renderAll()
+                            }
                         }
                     }
+                    bar.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
                 }
-                segBar.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
             }
         }
 
