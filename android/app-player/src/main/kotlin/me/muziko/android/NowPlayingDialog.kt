@@ -712,11 +712,12 @@ internal class NowPlayingDialog(
     }
 
     private class QueueRowHolder(
-        val cover: ImageView, val mainArea: LinearLayout, val t1: TextView, val t2: TextView, val vipTv: TextView,
+        val coverBtn: FrameLayout, val cover: ImageView, val stateIv: ImageView, val mainArea: LinearLayout, val t1: TextView, val t2: TextView, val vipTv: TextView,
         val dragIv: ImageView, val moreBtn: ImageView,
         var visPos: Int = -1,
         var rowBg: Int = Int.MIN_VALUE, var coverBg: Int = Int.MIN_VALUE, var vipBg: Int = Int.MIN_VALUE,
-        var focusAccent: Int = Int.MIN_VALUE, var dragKey: Int = Int.MIN_VALUE, var moreColor: Int = Int.MIN_VALUE
+        var focusAccent: Int = Int.MIN_VALUE, var dragKey: Int = Int.MIN_VALUE, var moreColor: Int = Int.MIN_VALUE,
+        var stateKey: Int = 0
     )
 
     private fun createQueueRow(): LinearLayout {
@@ -725,11 +726,17 @@ internal class NowPlayingDialog(
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             setPadding(dp(8), dp(6), dp(4), dp(6))
         }
-        val cover = ImageView(ctx).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
-            isFocusable = true; isClickable = true; contentDescription = tr("播放 / 暂停", "Play / Pause")
+        val coverBtn = FrameLayout(ctx).apply {
+            isFocusable = true; isClickable = true
+            contentDescription = tr("播放 / 暂停", "Play / Pause")
         }
-        row.addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(6) })
+        val cover = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true }
+        coverBtn.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val stateIv = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER; background = roundRect(0x6B000000, dp(10)); visibility = View.GONE
+        }
+        coverBtn.addView(stateIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        row.addView(coverBtn, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(6) })
         val t1 = TextView(ctx).apply { textSize = 14.5f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val t2 = TextView(ctx).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; addView(t1); addView(t2) }
@@ -748,7 +755,7 @@ internal class NowPlayingDialog(
         row.addView(dragIv, LinearLayout.LayoutParams(dp(28), dp(36)).apply { rightMargin = dp(2) })
         val moreBtn = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER; isFocusable = true; alpha = 0.78f; contentDescription = tr("更多操作", "More") }
         row.addView(moreBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
-        row.tag = QueueRowHolder(cover, mainArea, t1, t2, vipTv, dragIv, moreBtn)
+        row.tag = QueueRowHolder(coverBtn, cover, stateIv, mainArea, t1, t2, vipTv, dragIv, moreBtn)
         return row
     }
 
@@ -765,7 +772,7 @@ internal class NowPlayingDialog(
         h.dragIv.visibility = if (canDrag) View.VISIBLE else View.GONE
         if (h.focusAccent != th.accent) {
             h.focusAccent = th.accent
-            h.cover.foreground = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
+            h.coverBtn.foreground = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
             h.mainArea.background = focusRingBg(Color.TRANSPARENT, dp(10), th.accent)
         }
         val dragKey = (if (keyDragging) th.accent else th.text3) xor (th.accent shl 1) xor (if (keyDragging) 0x55 else 0)
@@ -774,7 +781,7 @@ internal class NowPlayingDialog(
             h.dragIv.setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.DRAG_HANDLE, if (keyDragging) th.accent else th.text3, dp(15)))
             h.dragIv.background = focusRingBg(if (keyDragging) th.accentSoft else Color.TRANSPARENT, dp(16), th.accent)
         }
-        h.cover.setOnClickListener {
+        h.coverBtn.setOnClickListener {
             if (position == engine.currentIndex) engine.togglePlayPause() else engine.playIndex(position)
         }
         h.mainArea.setOnClickListener {
@@ -845,6 +852,15 @@ internal class NowPlayingDialog(
         if (h.coverBg != th.cardHover) { h.coverBg = th.cardHover; h.cover.background = roundRect(th.cardHover, dp(10)) }
         val fbKind = when (item.kind) { "podcast" -> MuzikoIcons.Kind.PODCAST; "radio" -> MuzikoIcons.Kind.RADIO; else -> MuzikoIcons.Kind.LIBRARY }
         ImageLoader.loadWithFallback(item.pic, h.cover, { MuzikoIcons.drawable(fbKind, th.text3, dp(18)) })
+        val wantState = if (!active) 0 else if (engine.isPlaying || engine.isBuffering) 2 else 1
+        if (h.stateKey != wantState) {
+            h.stateKey = wantState
+            if (wantState == 0) h.stateIv.visibility = View.GONE
+            else {
+                h.stateIv.visibility = View.VISIBLE
+                h.stateIv.setImageDrawable(MuzikoIcons.drawable(if (wantState == 2) MuzikoIcons.Kind.PAUSE else MuzikoIcons.Kind.PLAY, 0xFFFFFFFF.toInt(), dp(16)))
+            }
+        }
 
         h.t1.text = item.title; h.t1.setTextColor(if (active) th.accent else th.text); h.t1.typeface = if (active) MUZIKO_MEDIUM_TYPEFACE else Typeface.DEFAULT
         val played = item.kind == "podcast" && cachedPlayedKeys.contains(item.key)
@@ -1444,7 +1460,7 @@ internal class NowPlayingDialog(
             val h = p.tag as? QueueRowHolder
             if (h != null && h.visPos >= 0) {
                 val cIdx = when {
-                    view === h.cover -> 0
+                    view === h.coverBtn -> 0
                     view === h.dragIv -> 2
                     view === h.moreBtn -> 3
                     else -> 1
