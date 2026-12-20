@@ -702,7 +702,11 @@ scrollbar slider:hover {
 
 .mz-row.playing .mz-row-title {
   color: @mz_accent;
-  font-weight: 600;
+  font-weight: 500;
+}
+
+.mz-row.playing .mz-cover {
+  border-color: @mz_accent;
 }
 
 .mz-row-sub {
