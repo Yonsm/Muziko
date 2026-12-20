@@ -816,7 +816,6 @@
     const next = !!on;
     if (state.forceProxy === next) return;
     state.forceProxy = next;
-    state.usedProxyFallback = false;
     try {
       if (state.forceProxy) saveLocalValue('proxy', '1');
       else saveLocalValue('proxy');

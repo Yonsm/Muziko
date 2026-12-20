@@ -246,8 +246,7 @@
       }
       if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition());
       const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
-      const useProxy = state.usedProxyFallback || state.forceProxy || onlineRoute || !!(item.directUrl && item.url);
-      if (useProxy && !state.forceProxy) state.usedProxyFallback = true;
+      const useProxy = state.playProxied || onlineRoute || !!(item.directUrl && item.url);
       if (onlineRoute) {
         const nextQ = stallRetries >= 2 ? '128k' : (state.effectiveQuality === 'lossless' ? '320k' : state.effectiveQuality);
         if (nextQ !== state.effectiveQuality) { state.effectiveQuality = nextQ; renderBigMetaTags(item); }
@@ -302,13 +301,9 @@
     if (!audio.ended || !state.mediaItem || !state.wantsPlayback) return;
     setBuffering(false);
     if (state.mediaItem.kind === 'radio') {
-      const item = state.mediaItem;
-      if (!state.usedProxyFallback && !state.forceProxy && item.directUrl && item.url) {
-        state.usedProxyFallback = true;
-        const url = resolvedPlayUrl(item, true, state.effectiveQuality);
-        if (url && hlsInst) { hlsInst.loadSource(url); return; }
-        if (url) { audio.src = url; audio.load(); resumePlayback(); return; }
-      }
+      const url = proxyFallbackUrl(state.mediaItem);
+      if (url && hlsInst) { hlsInst.loadSource(url); return; }
+      if (url) { audio.src = url; audio.load(); resumePlayback(); return; }
       pausePlayback();
       showToast(tr('直播流已中断，请稍后重试', 'Live stream interrupted'), true);
       return;
@@ -372,22 +367,19 @@
     if (!retriedOnce && item.kind === 'online' && error.code !== 4) {
       retriedOnce = true;
       clearTimeout(autoSkipTimer);
-      autoSkipTimer = setTimeout(() => { autoSkipTimer = null; reroute(resolvedPlayUrl(item, state.usedProxyFallback, state.effectiveQuality, true)); }, 800);
+      autoSkipTimer = setTimeout(() => { autoSkipTimer = null; reroute(resolvedPlayUrl(item, state.playProxied, state.effectiveQuality, true)); }, 800);
       return;
     }
     const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
-    if (!state.usedProxyFallback && !state.forceProxy && (onlineRoute || (item.directUrl && item.url))) {
-      const q = (onlineRoute && state.effectiveQuality === 'lossless') ? '320k' : state.effectiveQuality;
-      const url = resolvedPlayUrl(item, true, q);
-      if (url) {
-        state.usedProxyFallback = true;
-        if (q !== state.effectiveQuality) { state.effectiveQuality = q; renderBigMetaTags(item); }
-        reroute(url);
-        return;
-      }
+    const q = (onlineRoute && state.effectiveQuality === 'lossless') ? '320k' : state.effectiveQuality;
+    const proxyUrl = proxyFallbackUrl(item, q);
+    if (proxyUrl) {
+      if (q !== state.effectiveQuality) { state.effectiveQuality = q; renderBigMetaTags(item); }
+      reroute(proxyUrl);
+      return;
     }
     if (onlineRoute && state.effectiveQuality !== '128k') {
-      const url = resolvedPlayUrl(item, state.usedProxyFallback, '128k');
+      const url = resolvedPlayUrl(item, state.playProxied, '128k');
       if (url) {
         state.effectiveQuality = '128k';
         renderBigMetaTags(item);

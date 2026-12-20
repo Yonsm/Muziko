@@ -144,7 +144,7 @@
     if (item.rid) rows.push([tr('曲目编号', 'Item ID'), item.rid, true]);
     if (item.dir) rows.push([tr('曲库目录', 'Folder'), item.dir, true]);
     if (item.vipTag) rows.push([tr('会员标识', 'Access'), item.vipTag, false]);
-    const isCur = isCurrentTrackItem(item), proxied = isCur && (state.forceProxy || state.usedProxyFallback);
+    const isCur = isCurrentTrackItem(item), proxied = isCur && state.playProxied;
     const qMap = IS_ZH ? { '128k': '标准', '320k': '极高', lossless: '无损' } : { '128k': 'Standard', '320k': 'High', lossless: 'Lossless' };
     const tech = [];
     if (isCur && item.kind === 'online' && qMap[state.effectiveQuality]) tech.push(qMap[state.effectiveQuality]);

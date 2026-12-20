@@ -209,7 +209,7 @@
     routePosition: null,
     wantsPlayback: false,
     effectiveQuality: null,
-    usedProxyFallback: false,
+    playProxied: false,
     waitOnlineResume: false,
     boardHasMore: false,
     searchHasMore: false,

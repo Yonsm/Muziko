@@ -679,6 +679,11 @@
     syncSheetFav();
   }
 
+  function proxyFallbackUrl(item, quality = state.effectiveQuality) {
+    if (state.playProxied || !item.url || (!item.directUrl && item.kind !== 'online')) return '';
+    const url = resolvedPlayUrl(item, true, quality);
+    return state.playProxied ? url : '';
+  }
   function resolvedPlayUrl(item, forceProxyUrl, quality = state.quality, forceFresh = false) {
     if (!item) return '';
     const useProxy = !!(forceProxyUrl || state.forceProxy);
@@ -701,8 +706,10 @@
         if (forceFresh) u.searchParams.set('fresh', '1');
       }
     }
-    if (item === currentTrack()) {
-      const sub = trackSubtitle(item) + (u.href.includes('/net/') && (item.kind !== 'online' || u.href.includes('proxy=1')) ? ' · ' + tr('代理', 'Proxy') : '');
+    if (item === state.mediaItem) {
+      state.playProxied = !direct && resource.trusted && u.pathname.startsWith(apiBase + '/net/') &&
+        (item.kind !== 'online' || u.searchParams.get('proxy') === '1');
+      const sub = trackSubtitle(item) + (state.playProxied ? ' · ' + tr('代理', 'Proxy') : '');
       if ($('nowSub')) $('nowSub').textContent = sub;
       if ($('bigSub')) $('bigSub').textContent = sub;
     }

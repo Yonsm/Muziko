@@ -527,6 +527,7 @@
     const prevSnap = captureProgressSnapshot();
     clearRouteResume();
     state.mediaItem = item;
+    state.playProxied = false;
     state.wantsPlayback = false;
     state.effectiveQuality = item && item.kind === 'online' ? state.quality : null;
     state.routePosition = null;
@@ -566,7 +567,6 @@
     destroyHls();
     const seq = beginMediaSession(item);
     retriedOnce = false;
-    state.usedProxyFallback = false;
     state.waitOnlineResume = false;
     state.historyRecorded = false;
     state.current = idx;
@@ -626,12 +626,9 @@
           hlsInst.on(Hls.Events.MANIFEST_PARSED, () => { if (active()) playLoadedMedia(); });
           hlsInst.on(Hls.Events.ERROR, (_, data) => {
             if (!active() || !data || !data.fatal) return;
-            if (!state.usedProxyFallback && !state.forceProxy && item.directUrl && item.url) {
-              state.usedProxyFallback = true;
-              hlsInst.loadSource(resolvedPlayUrl(item, true, state.effectiveQuality));
-              return;
-            }
-            unavailable();
+            const url = proxyFallbackUrl(item);
+            if (url) instance.loadSource(url);
+            else unavailable();
           });
           hlsInst.loadSource(playUrl);
           hlsInst.attachMedia(audio);
