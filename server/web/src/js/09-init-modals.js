@@ -746,6 +746,7 @@
     const pluginBox = $('aboutPluginSecs');
     if (pluginBox) {
       const plugins = (h && Array.isArray(h.plugins)) ? h.plugins : [];
+      if ($('aboutSecApis')) $('aboutSecApis').style.display = plugins.length ? '' : 'none';
       pluginBox.innerHTML = plugins.map((sec) => '<div><div class="about-sec-title">' + htmlText(tr(sec.title, sec.titleEn || sec.title)) + '</div><div class="api-list">' + renderApiItems(sec.endpoints || []) + '</div></div>').join('');
     }
     if ($('aboutKeyList')) {
@@ -774,24 +775,15 @@
         .catch(() => { if (seq === aboutSeq) setRows([]); });
     }
   }
-  const setCoreApiView = (on) => {
-    const vis = (id, v) => { if ($(id)) $(id).style.display = v; };
-    vis('coreModalTitle', on ? 'none' : ''); vis('coreApiTitle', on ? '' : 'none');
-    vis('aboutMainView', on ? 'none' : 'contents'); vis('aboutApiView', on ? 'contents' : 'none');
-    const sc = document.querySelector('#coreModal .about-scroll'); if (sc) sc.scrollTop = 0;
-  };
-  if ($('btnViewApi')) $('btnViewApi').onclick = () => setCoreApiView(true);
+  if ($('btnViewApi')) $('btnViewApi').onclick = () => openOverlay($('apiModal'));
   if ($('aboutCoreAddr')) {
     $('aboutCoreAddr').onclick = () => copyText(location.origin + apiBase);
     $('aboutCoreAddr').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copyText(location.origin + apiBase); } };
   }
-  $('btnCoreBack').onclick = () => { if ($('aboutApiView').style.display !== 'none') setCoreApiView(false); else closeOverlay($('coreModal')); };
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('coreModal').classList.contains('open') && $('aboutApiView').style.display !== 'none') { setCoreApiView(false); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   let aboutOpening = false;
   const openCoreModal = async () => {
     if (aboutOpening) return;
     aboutOpening = true;
-    setCoreApiView(false);
     const p = renderCoreModal(), seq = aboutSeq;
     let timer = null;
     try {
@@ -806,7 +798,7 @@
           if (info && info.parentElement) info.parentElement.style.display = 'none';
         }
       }
-      openOverlay($('coreModal'), $('btnCoreBack'));
+      openOverlay($('coreModal'));
     } finally {
       clearTimeout(timer);
       aboutOpening = false;

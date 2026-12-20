@@ -547,9 +547,9 @@
   a.api-item .ico-sm { flex-shrink: 0; color: var(--text-3); transition: color 0.15s; }
   a.api-item:hover .ico-sm { color: var(--accent); }
   @media (min-width: 560px) {
-    #aboutApiView .api-left { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    #aboutApiView .api-name { flex-shrink: 0; }
-    #aboutApiView .api-path { margin-top: 0; padding-left: 0; min-width: 0; text-align: right; }
+    #apiModal .api-left { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #apiModal .api-name { flex-shrink: 0; }
+    #apiModal .api-path { margin-top: 0; padding-left: 0; min-width: 0; text-align: right; }
   }
   .about-meta-card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
   @media (min-width: 560px) {

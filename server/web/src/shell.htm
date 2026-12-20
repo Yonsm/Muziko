@@ -335,13 +335,11 @@
 
 <div class="modal-backdrop" id="coreModal" role="dialog" aria-modal="true" aria-labelledby="coreModalTitle" inert>
   <div class="modal-box about-box">
-    <div class="modal-head" id="coreModalHead">
-      <button type="button" class="icon-btn modal-back" id="btnCoreBack" title="返回" data-en-title="Back"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-chev-l"/></svg></button>
+    <div class="modal-head">
       <h3 id="coreModalTitle" data-en="Settings">偏好设置</h3>
-      <h3 id="coreApiTitle" style="display:none" data-en="Service API">服务接口</h3>
+      <button type="button" class="icon-btn" data-close title="关闭" data-en-title="Close"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
     </div>
     <div class="about-scroll">
-      <div id="aboutMainView" style="display:contents">
         <div>
           <div class="about-sec-title" id="aboutSecSettings" data-en="Settings">应用设置</div>
           <div class="about-meta-card" id="aboutSettingsCard">
@@ -414,14 +412,22 @@
           <div class="about-sec-title" id="aboutSecKeys" data-en="Shortcuts">快捷按键</div>
           <div class="about-meta-card" id="aboutKeyList"></div>
         </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="apiModal" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle" inert>
+  <div class="modal-box about-box">
+    <div class="modal-head">
+      <h3 id="apiModalTitle" data-en="Service API">服务接口</h3>
+      <button type="button" class="icon-btn" data-close title="关闭" data-en-title="Close"><svg aria-hidden="true" class="ico" width="18" height="18"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="about-scroll">
+      <div>
+        <div class="about-sec-title" id="aboutSecApis" data-en="Core API">核心接口</div>
+        <div class="api-list" id="aboutApiList"></div>
       </div>
-      <div id="aboutApiView" style="display:none">
-        <div>
-          <div class="about-sec-title" id="aboutSecApis" data-en="Core API">核心接口</div>
-          <div class="api-list" id="aboutApiList"></div>
-        </div>
-        <div id="aboutPluginSecs" style="display:contents"></div>
-      </div>
+      <div id="aboutPluginSecs" style="display:contents"></div>
     </div>
   </div>
 </div>
