@@ -160,7 +160,7 @@
     if (item.file) rows.push([tr('本地路径', 'File'), item.file, true]);
     const seen = new Set();
     const addUrl = (lbl, u) => { if (u && !seen.has(u)) { seen.add(u); rows.push([lbl, u, true]); } };
-    if (isCur && audio.currentSrc) addUrl(proxied ? tr('代理地址', 'Proxy') : tr('播放地址', 'Stream'), audio.currentSrc);
+    if (isCur && (audio.currentSrc || audio.src)) addUrl(proxied ? tr('代理地址', 'Proxy') : tr('播放地址', 'Stream'), audio.currentSrc || audio.src);
     addUrl(tr('曲目地址', 'Track'), item.url);
     addUrl(tr('直链地址', 'Direct'), item.directUrl);
     addUrl(tr('来源地址', 'Link'), item.rawUrl);
