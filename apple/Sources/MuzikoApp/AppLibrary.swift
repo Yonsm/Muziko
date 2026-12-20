@@ -19,9 +19,6 @@ extension AppState {
         let track = playable[targetIdx]
         let resume = progressMap[track.key] ?? 0
         player.playList(playable, startIndex: targetIdx, resumeAt: resume > 3 ? resume : 0)
-        if resume > 3 {
-            showToast(tr("已自动续播至 \(Self.formatTime(resume))", "Resumed at \(Self.formatTime(resume))"))
-        }
     }
 
     public func enqueueNext(_ track: TrackItem) {
@@ -36,9 +33,6 @@ extension AppState {
         activeQueueTitle = ""
         let resume = progressMap[track.key] ?? 0
         player.playInsertNext(track, resumeAt: resume > 3 ? resume : 0)
-        if resume > 3 {
-            showToast(tr("已自动续播至 \(Self.formatTime(resume))", "Resumed at \(Self.formatTime(resume))"))
-        }
     }
 
     public func pickPodcastResumeIndex(_ episodes: [TrackItem]) -> Int {
