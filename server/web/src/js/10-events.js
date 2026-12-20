@@ -400,10 +400,25 @@
     if (!stillFailed()) return;
     state.consecErrors++;
     const errMsg = specificErr || tr('当前音频暂时无法播放', 'Audio unavailable');
-    if (state.queue.length > 1 && state.consecErrors < 3 && item.kind !== 'radio') {
+    const mode = PLAY_MODES[state.playModeIdx].id;
+    const len = state.queue.length;
+    let target = -1;
+    if (len > 1 && state.consecErrors < 3 && item.kind !== 'radio' && mode !== 'single') {
+      if (mode === 'shuffle' && item.kind !== 'podcast') {
+        target = (state.current + 1 + Math.floor(Math.random() * (len - 1))) % len;
+      } else if (mode === 'shuffle') {
+        let count = 0;
+        state.queue.forEach((entry, i) => {
+          if (i !== state.current && entry.kind === 'podcast' && Math.random() * ++count < 1) target = i;
+        });
+      } else {
+        const next = (state.current + 1) % len;
+        if ((next || mode !== 'order') && (item.kind !== 'podcast' || state.queue[next].kind === 'podcast')) target = next;
+      }
+    }
+    if (target >= 0) {
       showToast(errMsg + tr('，已自动切换下一首', ', skipping to next'), true);
-      clearTimeout(autoSkipTimer);
-      autoSkipTimer = setTimeout(() => { autoSkipTimer = null; if (stillFailed()) playNext(false); }, 800);
+      playIndex(target);
       return;
     }
     pausePlayback();
