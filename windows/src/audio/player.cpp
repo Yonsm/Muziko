@@ -751,6 +751,7 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
       break;
     }
     case MF_MEDIA_ENGINE_EVENT_PLAYING:
+      if (!user_wants_to_play_) { engine_->Pause(); break; }
       is_playing_ = true; is_buffering_ = stall_extended_ = false;
       buffering_since_ = 0; stall_start_buffered_ = 0.0; consec_errors_ = 0;
       engine_->SetPlaybackRate((playing_track_kind_ == "radio") ? 1.0 : current_speed());
@@ -764,11 +765,13 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
       break;
     case MF_MEDIA_ENGINE_EVENT_WAITING:
     case MF_MEDIA_ENGINE_EVENT_STALLED:
+      if (!user_wants_to_play_) break;
       is_buffering_ = true;
       if (buffering_since_ == 0) arm_stall_timer(current_track());
       if (on_change_) on_change_();
       break;
     case MF_MEDIA_ENGINE_EVENT_ENDED:
+      if (!user_wants_to_play_) break;
       buffering_since_ = 0;
       if (playing_track_kind_ == "radio") { handle_failure(play_seq_, tr_u8("直播流中断", "Live stream interrupted")); break; }
       if (duration_ > 20.0 && position_ > 1.0 && position_ < duration_ - 10.0 && position_ < duration_ * 0.95) {
@@ -777,6 +780,7 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
       save_current_progress(true); user_store_.queue_time = 0.0; play_next(true);
       break;
     case MF_MEDIA_ENGINE_EVENT_ERROR:
+      if (!user_wants_to_play_) { playing_track_key_.clear(); break; }
       buffering_since_ = 0;
       handle_failure(play_seq_, tr_u8("音频流解码或文件读取失败", "Audio decode or file read failed"));
       break;
@@ -785,7 +789,7 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
 }
 
 void PlaybackController::on_resolve_result(uint32_t seq, bool ok, const std::string& uri, const std::string& err) {
-  if (seq != play_seq_) return;
+  if (seq != play_seq_ || !user_wants_to_play_) return;
   resolve_in_flight_ = false;
   auto cur = current_track();
   if (!cur) return;
@@ -807,7 +811,7 @@ void PlaybackController::on_pic_result(uint32_t seq, const std::string& pic_url)
 }
 
 void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
-  if (seq != play_seq_) return;
+  if (seq != play_seq_ || !user_wants_to_play_) return;
   buffering_since_ = 0; resolve_in_flight_ = false;
   auto cur = current_track();
   if (!cur) { stop_engine_audio(); return; }
