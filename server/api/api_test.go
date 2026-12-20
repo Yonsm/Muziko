@@ -559,6 +559,26 @@ func TestR1Routes(t *testing.T) {
 	if rNoProxy.Code != http.StatusFound || rNoProxy.Header().Get("Location") != "https://example.invalid/tracks/1.mp3" {
 		t.Fatalf("GET /r/alpha/1?proxy=0 应退回 302 直连，实际 %d loc=%q", rNoProxy.Code, rNoProxy.Header().Get("Location"))
 	}
+
+	// 上游拒绝 HEAD 时应自动回退 GET Range: bytes=0-0，并将 206 Content-Range 归一为 200 + 完整 Content-Length
+	audioProxyClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodHead {
+			return &http.Response{StatusCode: http.StatusForbidden, Header: make(http.Header), Body: http.NoBody}, nil
+		}
+		if req.Method == http.MethodGet && req.Header.Get("Range") == "bytes=0-0" {
+			hdr := make(http.Header)
+			hdr.Set("Content-Type", "audio/mpeg")
+			hdr.Set("Content-Range", "bytes 0-0/12345")
+			hdr.Set("Content-Length", "1")
+			return &http.Response{StatusCode: http.StatusPartialContent, Header: hdr, Body: io.NopCloser(strings.NewReader("I"))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header), Body: http.NoBody}, nil
+	})}
+	rHeadFallback := httptest.NewRecorder()
+	srv.ServeHTTP(rHeadFallback, httptest.NewRequest(http.MethodHead, "/r/alpha/1", nil))
+	if rHeadFallback.Code != http.StatusOK || rHeadFallback.Header().Get("Content-Type") != "audio/mpeg" || rHeadFallback.Header().Get("Content-Length") != "12345" || rHeadFallback.Header().Get("Content-Range") != "" || rHeadFallback.Body.Len() != 0 {
+		t.Fatalf("HEAD /r/alpha/1 遇 403 回退异常: %d ct=%q cl=%q cr=%q len=%d", rHeadFallback.Code, rHeadFallback.Header().Get("Content-Type"), rHeadFallback.Header().Get("Content-Length"), rHeadFallback.Header().Get("Content-Range"), rHeadFallback.Body.Len())
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
