@@ -428,65 +428,26 @@ public struct MuzikoPlayingBarsGlyph: View {
     }
 }
 
-private struct MuzikoBackPillBtn: View {
-    let label: String
-    let pal: WebPalette
-    let size: CGFloat
-    let iconSize: CGFloat
-    let action: () -> Void
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                MuzikoSymbolView("chevron.left", size: iconSize + 2, weight: .regular)
-                Text(label)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(hovered && isEnabled ? pal.text : pal.text2)
-            .padding(.leading, 9)
-            .padding(.trailing, 13)
-            .frame(height: size)
-            .background(Capsule().fill(hovered && isEnabled ? pal.line : pal.subtleCircle))
-            .opacity(isEnabled ? 1.0 : 0.38)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.muzikoIcon)
-        #if os(macOS)
-        .onHover { hovered = $0 }
-        #endif
-    }
-}
-
-/// 跨对话框统一顶栏（左上角返回按钮 + 居中标题或胶囊 + 可选右上角操作按钮）
-public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
+/// 跨对话框统一顶栏（居中标题或胶囊 + 右上角关闭按钮）
+public struct MuzikoModalHeader<Center: View>: View {
     public let title: String
     public let pal: WebPalette
-    public var backLabel: String? = nil
-    public var onBack: (() -> Void)? = nil
     public var closeDisabled: Bool = false
     public var onClose: (() -> Void)? = nil
     private let center: Center
-    private let trailing: Trailing
 
-    public init(title: String = "", pal: WebPalette, backLabel: String? = nil, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center, @ViewBuilder trailing: () -> Trailing) {
+    public init(title: String = "", pal: WebPalette, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center) {
         self.title = title
         self.pal = pal
-        self.backLabel = backLabel
-        self.onBack = onBack
         self.closeDisabled = closeDisabled
         self.onClose = onClose
         self.center = center()
-        self.trailing = trailing()
     }
 
     public var body: some View {
         let btnSide: CGFloat = muzikoNavSide
         let icoSize: CGFloat = muzikoNavIcon
-        let backAction = onBack ?? onClose
-        let sidePad: CGFloat = backLabel == nil ? (btnSide + 6) : (btnSide + 40)
+        let sidePad: CGFloat = btnSide + 6
         ZStack {
             if Center.self == EmptyView.self {
                 Text(title)
@@ -501,23 +462,16 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
             }
 
             HStack(spacing: 10) {
-                if let backAction {
-                    Group {
-                        if let backLabel {
-                            MuzikoBackPillBtn(label: backLabel, pal: pal, size: btnSide, iconSize: icoSize, action: backAction)
-                        } else {
-                            MuzikoIconBtn("chevron.left", pal: pal, size: btnSide, iconSize: icoSize, weight: .semibold, bg: pal.subtleCircle, action: backAction)
-                        }
-                    }
-                    .disabled(onBack == nil && closeDisabled)
-                    #if os(iOS)
-                    .keyboardShortcut(.escape, modifiers: [])
-                    #else
-                    .help(tr("返回", "Back"))
-                    #endif
-                }
                 Spacer(minLength: 8)
-                trailing
+                if let onClose {
+                    MuzikoIconBtn("xmark", pal: pal, size: btnSide, iconSize: icoSize, weight: .semibold, bg: pal.subtleCircle, action: onClose)
+                        .disabled(closeDisabled)
+                        #if os(iOS)
+                        .keyboardShortcut(.escape, modifiers: [])
+                        #else
+                        .help(tr("关闭", "Close"))
+                        #endif
+                }
             }
         }
         .frame(minHeight: btnSide)
@@ -526,15 +480,9 @@ public struct MuzikoModalHeader<Center: View, Trailing: View>: View {
     }
 }
 
-public extension MuzikoModalHeader where Trailing == EmptyView {
-    init(title: String = "", pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil, @ViewBuilder center: () -> Center) {
-        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose, center: center) { EmptyView() }
-    }
-}
-
-public extension MuzikoModalHeader where Center == EmptyView, Trailing == EmptyView {
-    init(title: String, pal: WebPalette, onBack: (() -> Void)? = nil, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
-        self.init(title: title, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() } trailing: { EmptyView() }
+public extension MuzikoModalHeader where Center == EmptyView {
+    init(title: String, pal: WebPalette, closeDisabled: Bool = false, onClose: (() -> Void)? = nil) {
+        self.init(title: title, pal: pal, closeDisabled: closeDisabled, onClose: onClose) { EmptyView() }
     }
 }
 
@@ -1120,7 +1068,7 @@ extension View {
     }
 }
 
-/// 跨 Apple 端统一分段对话框外壳（macOS 居中分段胶囊 + 等高内容区，iOS 顶栏返回/关闭 + 全高内容区）
+/// 跨 Apple 端统一分段对话框外壳（macOS 居中分段胶囊 + 等高内容区，iOS 顶栏关闭 + 全高内容区）
 struct MuzikoTabbedDialog<Content: View>: View {
     let tabs: [MuzikoSegmentBar.Item]
     let fallbackTitle: String
@@ -1130,25 +1078,24 @@ struct MuzikoTabbedDialog<Content: View>: View {
     var scrollPadding: CGFloat? = nil
     var tabsDisabled: Bool = false
     var closeDisabled: Bool = false
-    var onBack: (() -> Void)? = nil
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
-    init(tabs: [MuzikoSegmentBar.Item], fallbackTitle: String, pal: WebPalette, state: AppState, tabHeight: CGFloat = 388, scrollPadding: CGFloat? = nil, tabsDisabled: Bool = false, closeDisabled: Bool = false, onBack: (() -> Void)? = nil, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
+    init(tabs: [MuzikoSegmentBar.Item], fallbackTitle: String, pal: WebPalette, state: AppState, tabHeight: CGFloat = 388, scrollPadding: CGFloat? = nil, tabsDisabled: Bool = false, closeDisabled: Bool = false, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
         self.tabs = tabs; self.fallbackTitle = fallbackTitle; self.pal = pal; self.state = state
         self.tabHeight = tabHeight; self.scrollPadding = scrollPadding; self.tabsDisabled = tabsDisabled
-        self.closeDisabled = closeDisabled; self.onBack = onBack; self.onClose = onClose; self.content = content
+        self.closeDisabled = closeDisabled; self.onClose = onClose; self.content = content
     }
 
-    init(tabs: [(title: String, isActive: Bool, action: () -> Void)], fallbackTitle: String, pal: WebPalette, state: AppState, tabHeight: CGFloat = 388, scrollPadding: CGFloat? = nil, tabsDisabled: Bool = false, closeDisabled: Bool = false, onBack: (() -> Void)? = nil, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
-        self.init(tabs: tabs.map { MuzikoSegmentBar.Item(title: $0.title, isActive: $0.isActive, action: $0.action) }, fallbackTitle: fallbackTitle, pal: pal, state: state, tabHeight: tabHeight, scrollPadding: scrollPadding, tabsDisabled: tabsDisabled, closeDisabled: closeDisabled, onBack: onBack, onClose: onClose, content: content)
+    init(tabs: [(title: String, isActive: Bool, action: () -> Void)], fallbackTitle: String, pal: WebPalette, state: AppState, tabHeight: CGFloat = 388, scrollPadding: CGFloat? = nil, tabsDisabled: Bool = false, closeDisabled: Bool = false, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
+        self.init(tabs: tabs.map { MuzikoSegmentBar.Item(title: $0.title, isActive: $0.isActive, action: $0.action) }, fallbackTitle: fallbackTitle, pal: pal, state: state, tabHeight: tabHeight, scrollPadding: scrollPadding, tabsDisabled: tabsDisabled, closeDisabled: closeDisabled, onClose: onClose, content: content)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             #if os(iOS)
             if let pad = scrollPadding {
-                MuzikoModalHeader(title: fallbackTitle, pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose)
+                MuzikoModalHeader(title: fallbackTitle, pal: pal, closeDisabled: closeDisabled, onClose: onClose)
                     .padding(.horizontal, pad).padding(.top, 18).padding(.bottom, 12)
                 if tabs.count > 1 {
                     MuzikoSegmentBar(items: tabs, pal: pal, style: .bar, scrollPadding: pad)
@@ -1157,7 +1104,7 @@ struct MuzikoTabbedDialog<Content: View>: View {
                         .zIndex(2)
                 }
             } else {
-                MuzikoModalHeader(pal: pal, onBack: onBack, closeDisabled: closeDisabled, onClose: onClose) {
+                MuzikoModalHeader(pal: pal, closeDisabled: closeDisabled, onClose: onClose) {
                     if tabs.count > 1 {
                         MuzikoSegmentBar(items: tabs, pal: pal).disabled(tabsDisabled)
                     } else {
