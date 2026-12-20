@@ -682,7 +682,8 @@
   function resolvedPlayUrl(item, forceProxyUrl, quality = state.quality, forceFresh = false) {
     if (!item) return '';
     const useProxy = !!(forceProxyUrl || state.forceProxy);
-    const direct = !useProxy && item.directUrl && (item.kind === 'podcast' || item.kind === 'radio');
+    const mixedHttp = location.protocol === 'https:' && typeof item.directUrl === 'string' && item.directUrl.startsWith('http://');
+    const direct = !useProxy && !mixedHttp && item.directUrl && (item.kind === 'podcast' || item.kind === 'radio');
     let raw = direct ? item.directUrl : item.url;
     // 电台订阅可能来自其他访问地址，按原始流地址重建同源代理 URL。
     if (!direct && item.kind === 'radio' && item.key && item.key.indexOf('radio:') === 0) {
