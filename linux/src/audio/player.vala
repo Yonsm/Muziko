@@ -1160,7 +1160,7 @@ namespace Muziko {
                     }
                     break;
                 case Gst.MessageType.EOS:
-                    if (!has_started_playback) break;
+                    if (!wants_play || !has_started_playback) break;
                     clear_stall_timer ();
                     var eos_t = current_track ();
                     if (eos_t != null && (eos_t.kind == "radio" || (duration > 20.0 && position > 1.0 && position < duration - 10.0 && position < duration * 0.95))) {
