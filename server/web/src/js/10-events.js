@@ -295,6 +295,18 @@
     clearStallTimer();
     if (!audio.ended || !state.mediaItem || !state.wantsPlayback) return;
     setBuffering(false);
+    if (state.mediaItem.kind === 'radio') {
+      const item = state.mediaItem;
+      if (!state.usedProxyFallback && !state.forceProxy && item.directUrl && item.url) {
+        state.usedProxyFallback = true;
+        const url = resolvedPlayUrl(item, true, state.effectiveQuality);
+        if (url && hlsInst) { hlsInst.loadSource(url); return; }
+        if (url) { audio.src = url; audio.load(); resumePlayback(); return; }
+      }
+      pausePlayback();
+      showToast(tr('直播流已中断，请稍后重试', 'Live stream interrupted'), true);
+      return;
+    }
     saveCurrentProgress();
     saveQueueState(false);
     playNext(true);
