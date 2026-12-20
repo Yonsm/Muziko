@@ -15,7 +15,7 @@
 ### 1.2 运行期热重载、可视化管理与天书
 
 - **统一入口与后置识别**：在 Web 或任意原生客户端的「曲库」或「我的」搜索框中输入配置并提交，仅当本地搜索零结果（`total == 0 && q != ""` 且 `offset == 0`）时静默触发导入探测（正常搜索零额外开销；请勿在配置前后多带空格）。依次识别 `http(s)://` 远程地址（拦截本机回环与云元数据，12 秒超时，上限 4 MB）、`muziko://` 链接、纯 JSON 对象及**天书（裸 Base16384 单行汉字压缩串）**；未命中则正常返回空列表。
-- **天书压缩与脱敏**：原始 JSON 经 Raw Deflate + 裸 Base16384 编码为无前缀单行汉字，解压上限 **1 MB** 且首字节须为 `{`，可通过 `muziko --encode <file|json>` / `muziko --decode <code>` 编解码。界面导出天书时会自动移除 `Cookie`/`Authorization` 请求头，并在未声明 `include`/`import` 时补入 `"import":[""]`，确保再导入时整份覆盖而非追加合并。
+- **天书压缩与脱敏**：原始 JSON 经 Raw Deflate + 裸 Base16384 编码为无前缀单行汉字，解压上限 **1 MB** 且首字节须为 `{`，可通过 `muziko --encode <file|json>` / `muziko --decode <code>` 编解码。界面导出天书时会自动移除 `Cookie`/`Authorization` 头，并在未声明 `include`/`import` 时基于 `builtin` 差量折叠（补入 `"import":["builtin"]`，未改动的内置源折为 `{"en":"..."}`，截断未列出的内置源用 `{"en":"-"}`，全同内置直接折为 `{"import":["builtin"]}`；`-tags no_sources` 无内置时补 `"import":[""]`），确保再导入整份覆盖。
 - **合并与落盘规则**：
   - `{}` → 清空全部动态音源（仅保留本地曲库）；
   - 显式声明 `include` 或 `import` → 以声明基线整份覆盖落盘（严格模式，任一引用失败即阻断）；
@@ -64,7 +64,7 @@
 
 - **引用目标与防环**：支持 `"builtin"`（内置默认基线）、`http(s)://...`（受 4 MB / 12 秒与安全代理校验约束）及本地路径（绝对路径或相对 `<dataDir>`）；支持嵌套引用（最大深度 3 层）并自动防环。
 - **子源级 `include`**：`online` / `podcast` / `radio` 中的单条对象也可声明 `"include": "<ref>"`：同时提供 `en` 时从目标配置中提取同名源并可覆写 `name`/`disabled`；省略 `en` 时展开目标配置中该模块的全部源。
-- **合并与插队**：按 `include` → `import` → 当前文件顺序合并。`headers` 浅合并（后者覆盖同名键）；`online`/`radio`/`podcast` 默认按基础顺序**原地替换**同名源、新源**追加到末尾**；若当前文件包含空壳占位（如 `{"en": "PICK"}`），则按当前文件顺序重排（空壳自动复用基础同名源并保留其 `disabled` 状态；`{"en": "*", "disabled": true}` 可通配禁用未列出的其余基础源）。
+- **合并与插队**：按 `include` → `import` → 当前文件顺序合并。`headers` 浅合并（后者覆盖同名键）；`online`/`radio`/`podcast` 默认按基础顺序**原地替换**同名源、新源**追加到末尾**；若包含空壳占位（如 `{"en": "PICK"}`），则按当前文件顺序重排（空壳复用基础同名源并保留 `disabled` 状态；`{"en": "*", "disabled": true}` 通配禁用未列出的其余基础源，`{"en": "-"}` 直接丢弃未列出的其余基础源）。
 
 ### 2.3 统一标识校验（`en` / `name`）
 
@@ -163,7 +163,7 @@
 | `en` / `name` | `string` | `en` 必填 | 唯一英文标识与展示名（批量 `include` 可省 `en`） |
 | `disabled` | `bool` | 否 | 设为 `true` 无损停用该源 |
 | `include` | `string` | 否 | 子源级引用（`builtin` / URL / 本地路径，见 2.2 节） |
-| `solo` / `cross` / `loose` | `bool` | 否 | 排除在「全部」聚合搜索外 / 优先跨源兜底完整曲 / 跨源与查词查封面省略歌手名 |
+| `solo` / `cross` / `loose` | `bool` | 否 | 排除在「全部」聚合搜索与跨源兜底外 / 未登录或令牌失效时优先跨源并发兜底完整曲（已登录且有效时先走本源） / 跨源与查词查封面省略歌手名 |
 | `remote` | `string` | 否 | 远程适配服务基址（见 [插件扩展](./PLUGIN.md#32-远程音源适配器remote)） |
 | `sign` | `string` | 否 | 外部签名服务 URL（见 4.2 节） |
 | `hosts` | `string[]` | 否 | 备用 CDN / 镜像节点：用于 `{host}` 故障转移、直链 403 换节点探测及 `play` 头匹配 |
@@ -184,11 +184,11 @@
 
 ### 5.3 操作定义（`ops`）
 
-- **`ops.search`**：含 `list`（曲目数组路径）、`map`（`title`/`rid` 必填，`artist`/`album`/`pic`/`duration`/`tier` 可选）、`state`（按 `rid` 缓存供取链/歌词复用，缺失时取链自动重搜恢复）、`tiers`（`tier` 到徽标映射；`!` 开头表示不可由会员解锁，如 `"4": "!数字专辑"`；`"*"` 兜底；空或 `"0"` 为免费）。
-- **`ops.url`**：支持单步（`url` + `pick`/`raw` + 可选 `fallback`）或多步（`steps` + `save`）。`trial` 命中非空且已配 Cookie 时标令牌 `invalid`；`qualities` 定义各音质降级列表（自动归一化：`flac` → `lossless`、`high` → `320k`、`standard` → `128k`，回退 `""`），支持 `"qval"` 或 `"qval:qhash"`；未登录时若配 `anon` 则优先使用；`fallback` 自动继承 `op.cookie`。
+- **`ops.search`**：含 `list`（曲目数组路径）、`map`（`title`/`rid` 必填，`artist`/`album`/`pic`/`duration`/`tier` 可选）、`state`（按 `rid` 缓存供取链/歌词/歌单复用，取链依赖该状态且缺失时自动重搜恢复）、`tiers`（`tier` 到徽标映射；`!` 开头表示不可由会员解锁，如 `"4": "!数字专辑"`；`"*"` 兜底；空或 `"0"` 为免费）。
+- **`ops.url`**：支持单步（`url` + `pick`/`raw` + 可选 `fallback`，省略 `url` 仅设 `pick` 时直接从状态变量取直链）或多步（`steps` + `save`）。`trial` 命中非空且已配 Cookie 时标令牌 `invalid`；`qualities` 定义各音质降级列表（自动归一化：`flac` → `lossless`、`high` → `320k`、`standard` → `128k`，回退 `""`），支持 `"qval"` 或 `"qval:qhash"`；未登录时若配 `anon` 则优先使用；`fallback` 自动继承 `op.cookie`。
 - **`ops.lyric` / `ops.pic`**：`lyric` 支持单步或 `steps`；`pic` 支持单步 `pick`/`raw`，仅在曲目缺有效封面时调用。
 - **`ops.profile`**：已配 Cookie 时拉取会员资料（默认透传 Cookie），`map` 支持 `name`/`avatar`/`uid`/`tier`，配合 `tiers` 映射称号。
-- **`ops.boards`**：含 `disabled`、`static`（`"id:name"` 紧凑串或 `[{id, name}]` 对象，对外 ID 为 `<en>-<id>`）、`page`、`slice`、`search`（`true` 时以 `bid` 调 `ops.search`）及常规拉取字段；`map` 按键继承 `ops.search.map`，`state`/`tiers` 缺省继承 `ops.search`。
+- **`ops.boards`**：含 `disabled`、`static`（`"id:name"` / `"id:name:en"` 紧凑串或 `[{id, name, en}]` 对象，对外 ID 为 `<en>-<id>`，英文界面优先展示 `en`）、`page`、`slice`、`search`（`true` 时以 `bid` 调 `ops.search`）及常规拉取字段；`map` 按键继承 `ops.search.map`，`state`/`tiers` 缺省继承 `ops.search`。
 - **`ops.playlists`**：含 `disabled`、`name`（发现页歌单入口名，默认 `<源名>歌单`）、`mine`（「我的」页云歌单胶囊名）、`readonly`（禁用写回）、`map`（供 `list`/`search`/`user` 继承覆盖）、`list`（歌单广场）、`search`（搜歌单）、`user`（云端歌单，默认透传 Cookie，支持 `{uid}` 与 `steps` 合并去重）、`detail`（单步或两步；曲目字段按 `search → boards → detail` 继承，支持 `slice` + `joinIds` + `joinFormat` 分批拉取）、`resolve`（`shortHosts` 短链白名单与 `pattern` 正则）、`create`/`add`（单向推送，默认透传 Cookie，支持 `create.save`、`add.item` 与 `add.batch`）。声明后自动在榜单末尾追加歌单入口，并在 `/rpc/health` 下发 `hasPlaylists` / `hasUserPlaylists` / `canExportPlaylist`。
 
 ## 6. 电台子源（`radio[]`）
@@ -199,7 +199,7 @@
 
 ### 6.2 静态精选（`groups[]`）与动态发现（`FeedOpSpec`）
 
-- **静态精选 `groups`**：每组含 `name`、`items` 及组级默认值（`base`、`country` 默认 `"CN"`、`src` 默认 `en`、`codec` 按 URL 推断兜底 `"MP3"`、`br` 默认 64）。每条 `item` 必填 `name` 与 `url`（非 `http(s)://` 自动拼 `base`，按 URL 去重），可选 `pic`/`tags`/`country`/`src`/`codec`/`br`。
+- **静态精选 `groups`**：每组含 `name`（可选 `en` 作英文分组名）、`items` 及组级默认值（`base`、`country` 默认 `"CN"`、`src` 默认 `en`、`codec` 按 URL 推断兜底 `"MP3"`、`br` 默认 64）。每条 `item` 必填 `name` 与 `url`（非 `http(s)://` 自动拼 `base`，按 URL 去重），可选 `pic`/`tags`/`country`/`src`/`codec`/`br`。
 - **动态发现**：`group`（`list` + `map: {id, name}`，启用地区时前置「全部」）、`countries`（`list` + `map: {code, name, count}`，仅保留 2 位国家码且 `count > 0`）、`boards`（支持 `disabled`、`sort` 按整数排序、`groupBy` 按 `cat` 拆分聚合生成热门分类；`map` 支持 `name`/`url`/`pic`/`cat`/`codec`/`br`/`country`/`tags`，自动过滤 `.m3u8` 与重复地址）、`search`（支持 `disabled`，`map` 缺省继承 `boards.map`）。
 
 ## 7. 播客子源（`podcast[]`）
@@ -210,7 +210,7 @@
 
 ### 7.2 静态精选（`groups[]`）与动态发现（`FeedOpSpec`）
 
-- **静态精选 `groups`**：每组含 `name` 与 `items`（`name`、`url` 必填且须为公开 `http(s)://` RSS/Atom 地址，按 URL 去重；`id` 缺省自动生成 `pod-<序号>`；`pic` 可选）。
+- **静态精选 `groups`**：每组含 `name`（可选 `en` 作英文分组名）与 `items`（`name`、`url` 必填且须为公开 `http(s)://` RSS/Atom 地址，按 URL 去重；`id` 缺省自动生成 `pod-<序号>`；`pic` 可选）。
 - **动态发现**：`group`（前置「全部」，支持 `list` 或 `mapEntries` 对象键值遍历，如 Apple Podcasts `"26.subgenres"`）、`boards`（支持 `disabled` 及 `steps` + `joinIds` 多步编排）、`search`（支持 `disabled`）；`map` 支持 `id`、`name`（必填）、`cat`、`url`（必填，按 URL 去重）、`pic`。
 
 ## 8. 常用快捷片段、示例与校验
