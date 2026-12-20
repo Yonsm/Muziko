@@ -12,7 +12,7 @@ object MuzikoIcons {
     enum class Kind {
         DISCOVER, LIBRARY, PODCAST, RADIO, MINE,
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
-        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, MINUS_CIRCLE, CHECK, INFO, ALERT, BACK,
+        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, MINUS_CIRCLE, CHECK, INFO, ALERT,
         CLOSE, EXIT, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
         PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, RETURN, COPY, EDIT, CHEVRON_RIGHT, EXT, QR, SLIDERS, SWITCH, SAFARI, REFRESH
     }
@@ -166,7 +166,7 @@ object MuzikoIcons {
             Kind.CHECK -> stroke { poly(5f, 12.5f, 9.8f, 17.2f, 19f, 7.2f) }
             Kind.INFO -> glyph({ addCircle(12f, 12f, 9f, Path.Direction.CW); line(12f, 11f, 12f, 16f) }, { addCircle(12f, 8f, 1f, Path.Direction.CW) })
             Kind.ALERT -> glyph({ addCircle(12f, 12f, 9f, Path.Direction.CW); line(12f, 7.6f, 12f, 12.8f) }, { addCircle(12f, 16.1f, 1.05f, Path.Direction.CW) })
-            Kind.BACK -> stroke { poly(15f, 6f, 9f, 12f, 15f, 18f) }
+
             Kind.CHEVRON_RIGHT -> stroke { poly(9f, 6f, 15f, 12f, 9f, 18f) }
             Kind.CLOSE -> stroke { line(5.5f, 5.5f, 18.5f, 18.5f); line(18.5f, 5.5f, 5.5f, 18.5f) }
             Kind.EXIT -> stroke {

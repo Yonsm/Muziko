@@ -246,73 +246,44 @@ internal fun Context.chipView(
 internal fun Activity.dialogHeader(
     title: String,
     th: MuzikoTheme,
-    leading: View? = null,
-    subtitle: String? = null,
     centerView: View? = null,
-    titleSizeSp: Float = 17f,
     bottomPadDp: Int = 8,
-    onBack: (() -> Unit)? = null,
     onClose: () -> Unit
 ): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     setPadding(0, 0, 0, dp(bottomPadDp))
-    fun circleBtn(kind: MuzikoIcons.Kind, cd: String, iconDp: Int, action: () -> Unit) = ImageView(this@dialogHeader).apply {
-        scaleType = ImageView.ScaleType.CENTER
-        setImageDrawable(MuzikoIcons.drawable(kind, th.text2, dp(iconDp)))
-        contentDescription = cd
-        isFocusable = true
-        background = focusableBg(th.subtleCircleColor(), dp(20), th.accent)
-        setOnClickListener { action() }
-    }
-    if (leading != null) {
-        addView(leading)
-        val titleRow = LinearLayout(this@dialogHeader).apply {
-            orientation = LinearLayout.HORIZONTAL
-            isBaselineAligned = true
-            addView(TextView(this@dialogHeader).apply {
-                text = title
-                textSize = titleSizeSp
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(th.text)
-                maxLines = 1
-            })
-            if (!subtitle.isNullOrEmpty()) {
-                addView(TextView(this@dialogHeader).apply {
-                    text = subtitle
-                    textSize = 12.5f
-                    setTextColor(th.text3)
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
-            }
+    addView(View(this@dialogHeader), LinearLayout.LayoutParams(dp(40), dp(40)))
+    val centerSlot: View = if (centerView != null) {
+        FrameLayout(this@dialogHeader).apply {
+            addView(centerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
-        addView(titleRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     } else {
-        addView(
-            circleBtn(MuzikoIcons.Kind.BACK, tr("返回", "Back"), 18, onBack ?: onClose),
-            LinearLayout.LayoutParams(dp(40), dp(40))
-        )
-        val centerSlot: View = if (centerView != null) {
-            FrameLayout(this@dialogHeader).apply {
-                addView(centerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-            }
-        } else {
-            TextView(this@dialogHeader).apply {
-                text = title
-                textSize = titleSizeSp
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(th.text)
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }
+        TextView(this@dialogHeader).apply {
+            text = title
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(th.text)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
-        addView(centerSlot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            leftMargin = dp(6); rightMargin = dp(6)
-        })
-        addView(View(this@dialogHeader), LinearLayout.LayoutParams(dp(40), dp(40)))
     }
+    addView(centerSlot, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+        leftMargin = dp(6); rightMargin = dp(6)
+    })
+    addView(
+        ImageView(this@dialogHeader).apply {
+            tag = "dlg_close"
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(MuzikoIcons.drawable(MuzikoIcons.Kind.CLOSE, th.text2, dp(18)))
+            contentDescription = tr("关闭", "Close")
+            isFocusable = true
+            background = focusableBg(th.subtleCircleColor(), dp(20), th.accent)
+            setOnClickListener { onClose() }
+        },
+        LinearLayout.LayoutParams(dp(40), dp(40))
+    )
 }
 
 private val DIALOG_ENTER_INTERP = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
@@ -581,10 +552,9 @@ internal class MuzikoCardDialog(
                 else {
                     val cur = box.findFocus()
                     val closeLabel = tr("关闭", "Close")
-                    val backLabel = tr("返回", "Back")
-                    if (cur == null || cur.contentDescription == closeLabel || cur.contentDescription == backLabel) {
+                    if (cur == null || cur.contentDescription == closeLabel) {
                         val items = content.collectFocusables()
-                        (items.firstOrNull { it.contentDescription != closeLabel && it.contentDescription != backLabel } ?: items.firstOrNull())?.requestFocus()
+                        (items.firstOrNull { it.contentDescription != closeLabel } ?: items.firstOrNull())?.requestFocus()
                     }
                 }
             }

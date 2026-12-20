@@ -372,7 +372,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean, preloaded: M
     lateinit var segEdit: TextView
     lateinit var btnReset: TextView
     lateinit var btnSave: TextView
-    var backBtn: View? = null
+    var closeBtn: View? = null
 
     fun syncActions() {
         val ready = !saving
@@ -383,7 +383,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean, preloaded: M
         }
         rowsBox.alpha = if (dimmed) 0.55f else 1f
         et.isEnabled = ready
-        backBtn?.let { it.isEnabled = !saving; it.isFocusable = !saving; it.alpha = if (saving && dimmed) 0.38f else 1f }
+        closeBtn?.let { it.isEnabled = !saving; it.isFocusable = !saving; it.alpha = if (saving && dimmed) 0.38f else 1f }
         dlgRef?.setCancelable(!saving)
         dlgRef?.setCanceledOnTouchOutside(!saving)
     }
@@ -605,7 +605,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean, preloaded: M
         addView(btnSave, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     }
     val header = dialogHeader(tr("动态音源", "Sources"), th, centerView = modeSeg, bottomPadDp = 10) { if (!saving) dlgRef?.dismiss() }
-    backBtn = header.getChildAt(0)
+    closeBtn = header.findViewWithTag("dlg_close")
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; background = sheetCardBg(th); setPadding(dp(18), dp(16), dp(18), dp(16))
         addView(header)
