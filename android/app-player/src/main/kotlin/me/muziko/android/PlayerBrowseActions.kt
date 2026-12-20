@@ -691,15 +691,12 @@ internal fun PlayerActivity.playTracks(list: List<TrackItem>, index: Int) {
         if (i == index) targetIdx = playable.size
         playable.add(item)
     }
-    val track = playable.getOrNull(targetIdx) ?: return
+    if (targetIdx !in playable.indices) return
     activePlaylistQueueKey = null
     activeLocalPlaylistId = ""
     activeQueueTitle = ""
     queueSortMode = ""
-    val savedSec = userStore.getProgressSec(track.key)
-    val resumeMs = if (savedSec > 5.0) (savedSec * 1000.0).toInt() else 0
-    eng.playList(playable, targetIdx, resumeMs)
-    if (resumeMs > 5000) toast(tr("已自动续播至 ${formatSec(resumeMs / 1000)}", "Resumed at ${formatSec(resumeMs / 1000)}"))
+    eng.playList(playable, targetIdx)
 }
 
 private fun PlayerActivity.podcastFeedOf(track: TrackItem): PodcastFeed? = if (track.kind == "podcast" && track.feedUrl.isNotEmpty()) {
@@ -1292,9 +1289,8 @@ internal fun PlayerActivity.onDataItemClick(idx: Int) {
                 }
                 activeTab == "online" && onlineSearchMode -> {
                     requestNotificationPermOnce()
-                    val resumeSec = progressMap[item.key] ?: 0.0
                     activeQueueTitle = ""
-                    eng?.playInsertNext(item, if (resumeSec > 5.0) (resumeSec * 1000).toInt() else 0)
+                    eng?.playInsertNext(item)
                 }
                 else -> {
                     val playable = list.filter { it.kind != "playlist" }

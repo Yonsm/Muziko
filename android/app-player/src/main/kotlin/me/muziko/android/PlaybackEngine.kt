@@ -294,14 +294,14 @@ class PlaybackEngine(context: Context) {
         return idx
     }
 
-    fun playList(tracks: List<TrackItem>, startIndex: Int, resumeAtMs: Int = 0) {
+    fun playList(tracks: List<TrackItem>, startIndex: Int) {
         if (tracks.isEmpty()) return
         queue.clear()
         queue.addAll(tracks)
         currentIndex = startIndex.coerceIn(0, queue.lastIndex)
         saveQueue()
         consecutiveFailures = 0
-        playCurrent(stage = 0, resumeAtMs = resumeAtMs)
+        playCurrent(stage = 0, resumeAtMs = 0)
     }
 
     fun playIndex(index: Int) {
@@ -312,9 +312,9 @@ class PlaybackEngine(context: Context) {
         playCurrent(stage = 0, resumeAtMs = 0)
     }
 
-    fun playInsertNext(track: TrackItem, resumeAtMs: Int = 0) {
+    fun playInsertNext(track: TrackItem) {
         if (queue.isEmpty()) {
-            playList(listOf(track), 0, resumeAtMs)
+            playList(listOf(track), 0)
             return
         }
         val existing = queue.indexOfFirst { it.key == track.key }
@@ -331,7 +331,7 @@ class PlaybackEngine(context: Context) {
         currentIndex = insertIdx
         saveQueue()
         consecutiveFailures = 0
-        playCurrent(stage = 0, resumeAtMs = resumeAtMs)
+        playCurrent(stage = 0, resumeAtMs = 0)
     }
 
     fun enqueueNext(track: TrackItem): Int {
