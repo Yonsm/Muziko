@@ -339,6 +339,7 @@ class PlayerService : Service() {
         stopping = true
         lastNotifSig = ""
         engine.pause()
+        flushProgressSync()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLockAcquiredAtMs = 0L
         mediaSession.setPlaybackState(

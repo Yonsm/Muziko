@@ -569,7 +569,8 @@ class PlayerActivity : Activity() {
 
     internal fun exitApp() {
         playerService?.stopAndExit() ?: stopService(Intent(this, PlayerService::class.java))
-        finish()
+        EmbeddedCore.close()
+        finishAndRemoveTask()
     }
 
     @Deprecated("Deprecated in Java")
@@ -968,7 +969,9 @@ class PlayerActivity : Activity() {
     internal fun bootstrapCoreAndConnect() {
         runIo {
             try {
+                val reopened = !EmbeddedCore.isRunning
                 EmbeddedCore.open(this, EmbeddedCore.musicDir(this))
+                if (reopened) userStore.reloadFromCore()
                 main.post { connectAndLoad() }
             } catch (e: Throwable) {
                 main.post { toast(tr("音频服务启动失败：${e.message}", "Core start failed: ${e.message}"), isError = true) }
