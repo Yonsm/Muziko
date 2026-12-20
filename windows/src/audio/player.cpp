@@ -927,7 +927,7 @@ void PlaybackController::on_network_change() {
     need_reload = true;
   } else if (was_satisfied && prev_sig != 0 && prev_sig != sig && !resolve_in_flight_ && pending_resolve_seq_ == 0) {
     uint64_t now_ms = GetTickCount64();
-    if (now_ms - last_net_refresh_ms_ > 1500) { last_net_refresh_ms_ = now_ms; need_reload = true; }
+    if ((!is_playing_ || is_buffering_) && now_ms - last_net_refresh_ms_ > 1500) { last_net_refresh_ms_ = now_ms; need_reload = true; }
   }
   if (!need_reload) return;
 
