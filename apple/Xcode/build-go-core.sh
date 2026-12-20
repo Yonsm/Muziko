@@ -12,7 +12,7 @@ STAMP_FILE="${OUT_LIB}.stamp"
 mkdir -p "${TARGET_TEMP_DIR}"
 [ -n "${GOCACHE:-}" ] || { export GOCACHE="${PROJECT_TEMP_DIR:-${TARGET_TEMP_DIR}}/go-build-cache"; mkdir -p "${GOCACHE}"; }
 
-APP_VERSION="${MARKETING_VERSION:-0.9.0}"
+APP_VERSION="${MARKETING_VERSION:-1.0.0}"
 [ -f "${ROOT_DIR}/version.sh" ] && APP_VERSION="$(bash "${ROOT_DIR}/version.sh" "${MUZIKO_VERSION:-}" 2>/dev/null || echo "${APP_VERSION}")"
 
 PLATFORM="${PLATFORM_NAME:-macosx}"
