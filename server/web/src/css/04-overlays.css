@@ -476,7 +476,8 @@
   #vipModal .modal-box.is-list { height: auto; max-height: 100%; }
   #vipModal .modal-btns, #transferModal .modal-btns { margin-top: auto; width: 100%; }
   #vipModal .modal-box.is-qr #vipModalHint { text-align: center; }
-  .modal-seg-wrap { grid-column: 2; justify-self: center; }
+  .modal-seg-wrap { grid-column: 2; justify-self: center; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .modal-seg-wrap::-webkit-scrollbar { display: none; }
   .text-panel, .qr-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .text-panel .modal-input { flex: 1; min-height: 0; max-height: none; resize: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
   .qr-panel { align-items: center; gap: 10px; padding: 6px 0 4px; }

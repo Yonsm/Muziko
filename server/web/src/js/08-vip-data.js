@@ -112,8 +112,9 @@
     const modalBox = $('vipModal')?.querySelector('.modal-box');
     modalBox?.classList.toggle('is-list', isList);
     modalBox?.classList.toggle('is-qr', isQr);
-    show('accPlatformSegWrap', !isList);
-    show('vipModalTitle', isList);
+    const showSeg = !isList && currentVipList().length > 1;
+    show('accPlatformSegWrap', showSeg);
+    show('vipModalTitle', !showSeg);
     show('vipModalHint', isList);
     show('accList', isList);
     show('accFlatBody', !isList);
