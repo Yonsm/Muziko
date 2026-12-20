@@ -728,7 +728,7 @@ public final class PlaybackManager: ObservableObject {
         scheduleStallRecovery(timeoutSeconds: 10, message: tr("获取播放地址超时", "Timed out resolving playback URL"))
         let wantFresh = retryStage >= 1
         let useProxy = retryStage >= 2 || self.forceProxy || self.store.forceProxy
-        let quality: AudioQuality = (retryStage >= 2 && self.audioQuality == .lossless) ? .high : self.audioQuality
+        let quality: AudioQuality = retryStage >= 3 ? .standard : ((retryStage >= 2 && self.audioQuality == .lossless) ? .high : self.audioQuality)
         let nextTrack = retryStage == 0 ? peekNextOnlineTrack() : nil
         resolveTask = Task { [weak self] in
             let resolvedURL: String
@@ -987,8 +987,13 @@ public final class PlaybackManager: ObservableObject {
                 return
             }
             if retryStage < 2 && !forceProxy && !store.forceProxy {
-                emitToast(audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品…", "Direct failed, falling back to proxy (High)…") : tr("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"))
+                emitToast(track.kind == "online" && audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品…", "Direct failed, falling back to proxy (High)…") : tr("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"))
                 playCurrent(retryStage: 2, resumeAt: resume)
+                return
+            }
+            if retryStage < 3 && track.kind == "online" && audioQuality != .standard {
+                emitToast(tr("当前音质暂不可播，正在降为标准音质重试…", "Current quality unavailable, retrying in Standard…"))
+                playCurrent(retryStage: 3, resumeAt: resume)
                 return
             }
         }
