@@ -40,6 +40,7 @@ cross: web
 	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64                   go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(DIST)/$(BINARY)-server-macos-arm64        $(CMD)
 	CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64                   go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(DIST)/$(BINARY)-server-macos-amd64        $(CMD)
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64                   go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(DIST)/$(BINARY)-server-windows-amd64.exe  $(CMD)
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64                   go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(DIST)/$(BINARY)-server-windows-arm64.exe  $(CMD)
 	@(cd $(DIST) && set -- $(BINARY)-server-*; if command -v sha256sum >/dev/null 2>&1; then sha256sum "$$@" > SHA256SUMS.txt; else shasum -a 256 "$$@" > SHA256SUMS.txt; fi)
 
 version:
