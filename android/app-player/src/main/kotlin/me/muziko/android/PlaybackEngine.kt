@@ -774,6 +774,10 @@ class PlaybackEngine(context: Context) {
                 clearStallWatchdog()
                 stopProgressTicker()
                 val t = activeTrack
+                if (t != null && t.isLive) {
+                    handleFailure(seq, tr("直播流中断", "Live stream interrupted"))
+                    return@setOnCompletionListener
+                }
                 val pos = try { mp.currentPosition.coerceAtLeast(currentPositionMs) } catch (_: Throwable) { currentPositionMs }
                 if (t != null && !t.isLive && durationMs > 20_000 && pos in 1..(durationMs - 10_000) && pos < durationMs * 95L / 100L) {
                     currentPositionMs = pos
