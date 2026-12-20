@@ -111,7 +111,7 @@ jobs:
 
       - name: Install CMake, Ninja, zip & llvm-mingw toolchain
         env:
-          LLVM_MINGW_VER: '20261020'
+          LLVM_MINGW_VER: '20261215'
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build zip xz-utils
