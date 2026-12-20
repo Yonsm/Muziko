@@ -1612,3 +1612,77 @@ func TestOnlineSourceIsStubAndDashRoundTrip(t *testing.T) {
 		t.Fatalf("含 {\"en\":\"-\"} 二次往返异常: err=%v got=%+v", err, got2)
 	}
 }
+
+func TestURLWithHintSkipsUnusedSearchState(t *testing.T) {
+	// 1. ops.url 未引用 search.state（如 TXQQ 的 sid 仅用于歌单导出），不应触发多余搜索
+	unusedSrc := OnlineSource{En: "TXMOCK", Name: "腾讯测"}
+	unusedSrc.Ops.Search = &OpSpec{
+		URL:   "https://tx.invalid/search?w={q}",
+		List:  "list",
+		Map:   map[string]string{"rid": "mid", "title": "name"},
+		State: map[string]string{"sid": "songid"},
+	}
+	unusedSrc.Ops.URL = &OpSpec{
+		URL:  "https://tx.invalid/url?mid={rid}",
+		Pick: "url",
+	}
+	var unusedSearchHits atomic.Int32
+	pUnused := NewOnlineProvider(unusedSrc, nil, "")
+	pUnused.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "search") {
+			unusedSearchHits.Add(1)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"mid":"m1","name":"晴天","songid":"100"}]}`)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":"https://cdn.invalid/m1.mp3"}`)), Header: make(http.Header)}, nil
+	})}
+	if u, err := pUnused.URLWithHint(context.Background(), "m1", "", "晴天", "周杰伦"); err != nil || u != "https://cdn.invalid/m1.mp3" {
+		t.Fatalf("URLWithHint(unused state) 失败: u=%q err=%v", u, err)
+	}
+	if unusedSearchHits.Load() != 0 {
+		t.Fatalf("ops.url 未引用 search.state 时不应触发预搜索，实际搜索 %d 次", unusedSearchHits.Load())
+	}
+
+	// 2. ops.url 引用了 search.state（如 KUGO/MIGU 的 cid），缺失时仍应触发搜索恢复
+	usedSrc := OnlineSource{En: "MGMOCK", Name: "咪咕测"}
+	usedSrc.Ops.Search = &OpSpec{
+		URL:   "https://mg.invalid/search?w={q}",
+		List:  "list",
+		Map:   map[string]string{"rid": "id", "title": "name"},
+		State: map[string]string{"cid": "contentId"},
+	}
+	usedSrc.Ops.URL = &OpSpec{
+		URL:  "https://mg.invalid/url?cid={cid}",
+		Pick: "url",
+	}
+	var usedSearchHits atomic.Int32
+	pUsed := NewOnlineProvider(usedSrc, nil, "")
+	pUsed.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "search") {
+			usedSearchHits.Add(1)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"id":"r1","name":"晴天","contentId":"c99"}]}`)), Header: make(http.Header)}, nil
+		}
+		if req.URL.Query().Get("cid") != "c99" {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":""}`)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":"https://cdn.invalid/c99.mp3"}`)), Header: make(http.Header)}, nil
+	})}
+	if u, err := pUsed.URLWithHint(context.Background(), "r1", "", "晴天", "周杰伦"); err != nil || u != "https://cdn.invalid/c99.mp3" {
+		t.Fatalf("URLWithHint(used state) 失败: u=%q err=%v", u, err)
+	}
+	if usedSearchHits.Load() != 1 {
+		t.Fatalf("ops.url 引用 search.state 且缺失时应触发 1 次搜索恢复，实际 %d 次", usedSearchHits.Load())
+	}
+
+	// 3. ops.url 通过裸 Pick 引用 search.state 变量时也应识别为需要状态
+	pickSrc := OnlineSource{En: "PKMOCK", Name: "直链测"}
+	pickSrc.Ops.Search = &OpSpec{
+		URL:   "https://pk.invalid/search?w={q}",
+		List:  "list",
+		Map:   map[string]string{"rid": "id", "title": "name"},
+		State: map[string]string{"direct": "url"},
+	}
+	pickSrc.Ops.URL = &OpSpec{Pick: "direct|https"}
+	if !NewOnlineProvider(pickSrc, nil, "").urlNeedsState {
+		t.Fatalf("ops.url 裸 Pick 引用 search.state 变量时应判定 urlNeedsState=true")
+	}
+}

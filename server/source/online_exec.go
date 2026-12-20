@@ -27,6 +27,7 @@ type OnlineProvider struct {
 	rootHeaders   map[string]string
 	cli           *http.Client
 	canPageSearch bool
+	urlNeedsState bool
 
 	mu            sync.RWMutex
 	cookie        string
@@ -54,6 +55,7 @@ func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie s
 		rootHeaders:   rootHeaders,
 		cli:           newSafeClient(),
 		canPageSearch: detectSearchPagination(src),
+		urlNeedsState: detectURLNeedsState(src),
 		metaMap:       make(map[string]Track),
 		stateMap:      make(map[string]map[string]any),
 		picMap:        make(map[string]string),
@@ -123,6 +125,69 @@ func detectSearchPagination(src OnlineSource) bool {
 	}
 	if op.Body != nil {
 		if b, err := json.Marshal(op.Body); err == nil && hasPageVar(string(b)) {
+			return true
+		}
+	}
+	return false
+}
+
+func detectURLNeedsState(src OnlineSource) bool {
+	if src.Ops.URL == nil || src.Ops.Search == nil || len(src.Ops.Search.State) == 0 {
+		return false
+	}
+	raw, err := json.Marshal(src.Ops.URL)
+	if err != nil {
+		return true
+	}
+	s := string(raw)
+	for k := range src.Ops.Search.State {
+		if k != "" && (templateUsesVar(s, k) || opPicksVar(src.Ops.URL, k)) {
+			return true
+		}
+	}
+	return false
+}
+
+func templateUsesVar(s, key string) bool {
+	for off := 0; off < len(s); {
+		i := strings.Index(s[off:], key)
+		if i < 0 {
+			return false
+		}
+		pos := off + i
+		end := pos + len(key)
+		if pos > 0 && (s[pos-1] == '{' || s[pos-1] == '|') &&
+			end < len(s) && (s[end] == '}' || s[end] == '|' || s[end] == ':') {
+			return true
+		}
+		off = pos + 1
+	}
+	return false
+}
+
+func opPicksVar(op *OpSpec, key string) bool {
+	uses := func(rule string) bool {
+		rule = strings.TrimSpace(rule)
+		if rule == "" || strings.Contains(rule, "{") {
+			return false
+		}
+		for _, alt := range strings.Split(splitPipes(rule)[0], "||") {
+			if strings.TrimSpace(alt) == key {
+				return true
+			}
+		}
+		return false
+	}
+	if uses(op.Pick) {
+		return true
+	}
+	for _, st := range op.Steps {
+		if uses(st.Pick) {
+			return true
+		}
+	}
+	for _, fb := range op.Fallback {
+		if uses(fb.Pick) {
 			return true
 		}
 	}
@@ -607,8 +672,8 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 	if op == nil {
 		return "", ErrNoURL
 	}
-	// 如缺少取链所需状态，借助歌名重新搜索恢复。
-	if p.src.Ops.Search != nil && len(p.src.Ops.Search.State) > 0 && len(p.lookupState(rid)) == 0 && title != "" {
+	// 仅当取链配置确实引用了搜索状态键且本地缺失时，才借助歌名重新搜索恢复。
+	if p.urlNeedsState && len(p.lookupState(rid)) == 0 && title != "" {
 		q := title
 		if artist != "" {
 			q = artist + " " + q
