@@ -51,7 +51,6 @@ namespace Muziko {
         private ulong bus_msg_handler_id = 0;
         private ulong source_setup_handler_id = 0;
         private uint stall_timer_id = 0;
-        private uint retry_next_timer_id = 0;
         private uint volume_save_timer_id = 0;
         private ulong net_handler_id = 0;
 
@@ -173,9 +172,6 @@ namespace Muziko {
             }
         }
 
-        private void clear_retry_next_timer () {
-            if (retry_next_timer_id > 0) { Source.remove (retry_next_timer_id); retry_next_timer_id = 0; }
-        }
 
         public void shutdown () {
             is_shutdown = true;
@@ -183,7 +179,6 @@ namespace Muziko {
             wants_play = false;
             play_seq++;
             clear_stall_timer ();
-            clear_retry_next_timer ();
             flush_volume_save ();
             if (net_handler_id > 0) {
                 NetworkMonitor.get_default ().disconnect (net_handler_id);
@@ -624,7 +619,6 @@ namespace Muziko {
                 }
             }
 
-            clear_retry_next_timer ();
             reset_pipeline ();
 
             track_changed ();
@@ -1263,16 +1257,29 @@ namespace Muziko {
             playback_state_changed ();
 
             var cur = current_track ();
-            bool is_radio = cur != null && cur.kind == "radio";
-            if (user_store.queue.length > 1 && consec_errors < 3 && !is_radio) {
+            int len = (int) user_store.queue.length;
+            int index = user_store.queue_index;
+            int target = -1;
+            if (cur != null && cur.kind != "radio" && len > 1 && consec_errors < 3 && config.play_mode != PlayMode.SINGLE) {
+                if (config.play_mode == PlayMode.SHUFFLE && cur.kind != "podcast") {
+                    target = (index + Random.int_range (1, len)) % len;
+                } else if (config.play_mode == PlayMode.SHUFFLE) {
+                    int count = 0;
+                    for (int i = 0; i < len; i++) {
+                        if (i == index || user_store.queue[i].kind != "podcast") continue;
+                        if (Random.int_range (0, ++count) == 0) target = i;
+                    }
+                } else {
+                    int next = (index + 1) % len;
+                    if ((next != 0 || config.play_mode != PlayMode.ORDER) &&
+                        (cur.kind != "podcast" || user_store.queue[next].kind == "podcast")) target = next;
+                }
+            }
+            if (target >= 0) {
                 toast_requested (tr (@"播放失败（$err_msg），已自动切换下一首", @"Playback failed ($err_msg), skipped to next"), true);
-                clear_retry_next_timer ();
-                retry_next_timer_id = Timeout.add (800, () => {
-                    retry_next_timer_id = 0;
-                    if (seq == play_seq) play_next (false);
-                    return Source.REMOVE;
-                });
+                play_index (target);
             } else {
+                consec_errors = 0;
                 toast_requested (tr (@"当前音频暂时无法播放：$err_msg", @"Unable to play: $err_msg"), true);
             }
         }
