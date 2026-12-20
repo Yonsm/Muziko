@@ -1179,6 +1179,9 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
     if (track.localFile.isNotEmpty()) rows.add(Triple(tr("本地路径", "File"), track.localFile, true))
     val seen = HashSet<String>()
     fun addUrl(lbl: String, u: String) { if (u.isNotEmpty() && seen.add(u)) rows.add(Triple(lbl, u, true)) }
+    if (isCur && eng?.currentPlaybackUrl?.isNotEmpty() == true) {
+        addUrl(if (eng.isProxied) tr("代理地址", "Proxy") else tr("播放地址", "Stream"), eng.currentPlaybackUrl)
+    }
     addUrl(tr("曲目地址", "Track"), track.url)
     addUrl(tr("直链地址", "Direct"), track.directUrl)
     addUrl(tr("来源地址", "Link"), track.rawUrl)

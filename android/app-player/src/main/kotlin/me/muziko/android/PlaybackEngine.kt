@@ -68,6 +68,8 @@ class PlaybackEngine(context: Context) {
         private set
     @Volatile var isProxied: Boolean = false
         private set
+    @Volatile var currentPlaybackUrl: String = ""
+        private set
     var isBuffering: Boolean = false
         private set
     var currentPositionMs: Int = 0
@@ -387,6 +389,7 @@ class PlaybackEngine(context: Context) {
         currentIndex = -1
         isPlaying = false
         isProxied = false
+        currentPlaybackUrl = ""
         isBuffering = false
         clearStallWatchdog()
         stopProgressTicker()
@@ -641,6 +644,7 @@ class PlaybackEngine(context: Context) {
         pausedByTransientFocusLoss = false
         pendingPlayOnFocusGain = false
         isProxied = false
+        currentPlaybackUrl = ""
         currentPositionMs = effectiveResumeMs
         durationMs = 0
         lyrics = emptyList()
@@ -719,6 +723,7 @@ class PlaybackEngine(context: Context) {
 
     private fun startMediaPlayer(seq: Int, track: TrackItem, targetUrl: String, headers: Map<String, String>, effectiveResumeMs: Int) {
         isProxied = targetUrl.contains("/net/")
+        currentPlaybackUrl = targetUrl
         val mp = MediaPlayer().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -951,6 +956,8 @@ class PlaybackEngine(context: Context) {
         abandonAudioFocus()
         activeTrack = null
         isPlaying = false
+        isProxied = false
+        currentPlaybackUrl = ""
         isBuffering = false
         stopProgressTicker()
         currentPositionMs = 0
