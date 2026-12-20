@@ -192,6 +192,8 @@ public final class PlaybackManager: ObservableObject {
     private var lastPlayRequestAt: CFAbsoluteTime = 0
     private var loadedItemTrackKey: String = ""
     private var pendingResumeTime: TimeInterval = 0
+    private var seekID = 0
+    private var startedSessionID = 0
 
     private var canStartPlaybackNow: Bool {
         userWantsToPlay && !isAudioSessionInterrupted
@@ -460,7 +462,7 @@ public final class PlaybackManager: ObservableObject {
             playCurrent(retryStage: netSwitched ? 1 : 0, resumeAt: currentTime)
             return
         }
-        player.rate = effectivePlaybackRate
+        if pendingResumeTime <= 0 { player.rate = effectivePlaybackRate }
         if player.timeControlStatus != .playing { scheduleStallRecovery() }
         updateNowPlayingInfo()
     }
@@ -532,13 +534,17 @@ public final class PlaybackManager: ObservableObject {
     public func seek(to seconds: TimeInterval) {
         guard !(currentTrack?.isLive ?? false) else { return }
         let seq = playSessionID
+        seekID += 1
+        let request = seekID
         let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         player.seek(to: target) { [weak self] finished in
             Task { @MainActor in
-                guard let self, self.playSessionID == seq else { return }
-                self.pendingResumeTime = 0
-                if finished {
-                    self.currentTime = max(0, seconds)
+                guard let self, self.playSessionID == seq, self.seekID == request else { return }
+                let position = finished ? target.seconds : self.player.currentTime().seconds
+                if position.isFinite { self.currentTime = max(0, position) }
+                if self.pendingResumeTime > 0 {
+                    self.finishStart()
+                } else {
                     self.updateNowPlayingInfo()
                 }
             }
@@ -665,22 +671,25 @@ public final class PlaybackManager: ObservableObject {
         timeControlCancellable = player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
-                guard let self else { return }
+                guard let self, status == self.player.timeControlStatus else { return }
                 switch status {
                 case .playing:
+                    guard self.canStartPlaybackNow else { self.player.pause(); return }
+                    self.consecutiveFailures = 0
                     self.cancelStallTask()
                     self.isPlaying = true
                     self.isBuffering = false
                 case .waitingToPlayAtSpecifiedRate:
                     self.isPlaying = false
-                    self.isBuffering = true
-                    self.scheduleStallRecovery()
+                    self.isBuffering = self.canStartPlaybackNow
+                    if self.isBuffering { self.scheduleStallRecovery() }
+                    else { self.player.pause() }
                 case .paused:
-                    self.cancelStallTask()
-                    self.isPlaying = false
-                    if !self.canStartPlaybackNow || self.resolveTask == nil {
+                    if !self.canStartPlaybackNow || (self.resolveTask == nil && self.pendingResumeTime <= 0) {
+                        self.cancelStallTask()
                         self.isBuffering = false
                     }
+                    self.isPlaying = false
                 @unknown default:
                     break
                 }
@@ -762,7 +771,7 @@ public final class PlaybackManager: ObservableObject {
                     self.handlePlaybackFailure(tr("无效播放地址", "Invalid playback URL"), sessionID: seq)
                     return
                 }
-                self.startPlayback(url: url, track: track, resumeAt: resumeAt, sessionID: seq)
+                self.startPlayback(url: url, track: track, sessionID: seq)
             }
         }
     }
@@ -803,7 +812,25 @@ public final class PlaybackManager: ObservableObject {
         return raw
     }
 
-    private func startPlayback(url: URL, track: TrackItem, resumeAt: TimeInterval, sessionID seq: Int) {
+    private func finishStart() {
+        pendingResumeTime = 0
+        guard canStartPlaybackNow else {
+            isBuffering = false
+            player.pause()
+            updateNowPlayingInfo()
+            return
+        }
+        guard ensureAudioSessionActive() else { return }
+        player.rate = effectivePlaybackRate
+        if player.timeControlStatus != .playing { scheduleStallRecovery() }
+        updateNowPlayingInfo()
+        if startedSessionID != playSessionID {
+            startedSessionID = playSessionID
+            if let track = activeMediaTrack { onTrackStarted?(track, playSessionID) }
+        }
+    }
+
+    private func startPlayback(url: URL, track: TrackItem, sessionID seq: Int) {
         guard playSessionID == seq, canStartPlaybackNow else {
             isBuffering = false
             player.pause()
@@ -821,32 +848,22 @@ public final class PlaybackManager: ObservableObject {
         if !url.isFileURL { item.preferredForwardBufferDuration = track.isLive ? 8.0 : 12.0 }
 
         itemCancellables.removeAll()
+        let initialSeekID = seekID
         item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
                 guard let self, self.playSessionID == seq else { return }
                 switch status {
                 case .readyToPlay:
-                    self.consecutiveFailures = 0
                     let durSec = item.duration.seconds
                     self.duration = (durSec.isFinite && durSec > 0) ? durSec : 0
-                    if resumeAt > 2 && !track.isLive && (self.duration <= 0 || resumeAt < self.duration - 2) {
+                    let resumeAt = self.pendingResumeTime
+                    if resumeAt > 0 && self.seekID != initialSeekID { return }
+                    if resumeAt > 0 && (self.duration <= 0 || resumeAt < self.duration - 2) {
                         self.seek(to: resumeAt)
                     } else {
-                        self.pendingResumeTime = 0
+                        self.finishStart()
                     }
-                    // 缓冲就绪回调前再次核验播放意图与系统中断状态，防止旧回调抢播
-                    guard self.canStartPlaybackNow else {
-                        self.isBuffering = false
-                        self.player.pause()
-                        self.updateNowPlayingInfo()
-                        return
-                    }
-                    guard self.ensureAudioSessionActive() else { return }
-                    self.player.rate = self.effectivePlaybackRate
-                    if self.player.timeControlStatus != .playing { self.scheduleStallRecovery() }
-                    self.updateNowPlayingInfo()
-                    self.onTrackStarted?(track, seq)
                 case .failed:
                     self.isBuffering = false
                     self.isPlaying = false
@@ -868,7 +885,7 @@ public final class PlaybackManager: ObservableObject {
         item.publisher(for: \.isPlaybackLikelyToKeepUp).dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] likely in
-                guard let self, self.playSessionID == seq, likely, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
+                guard let self, self.playSessionID == seq, likely, self.pendingResumeTime <= 0, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
                 self.player.rate = self.effectivePlaybackRate
             }
             .store(in: &itemCancellables)
@@ -880,7 +897,7 @@ public final class PlaybackManager: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.playSessionID == seq else { return }
+                guard let self, self.playSessionID == seq, self.canStartPlaybackNow else { return }
                 self.cancelStallTask()
                 if let track = self.currentTrack, track.isLive {
                     self.handlePlaybackFailure(tr("直播流中断", "Live stream interrupted"), sessionID: seq)
@@ -921,7 +938,9 @@ public final class PlaybackManager: ObservableObject {
         player.replaceCurrentItem(with: item)
         loadedItemTrackKey = track.key
         if canStartPlaybackNow {
-            player.rate = effectivePlaybackRate
+            if pendingResumeTime <= 0 {
+                player.rate = effectivePlaybackRate
+            }
             scheduleStallRecovery()
         } else {
             player.pause()
@@ -978,12 +997,12 @@ public final class PlaybackManager: ObservableObject {
     }
 
     private func handlePlaybackFailure(_ reason: String, sessionID: Int) {
-        guard playSessionID == sessionID, let track = currentTrack else { return }
+        guard playSessionID == sessionID, canStartPlaybackNow, let track = currentTrack else { return }
         if !isNetworkSatisfied && isNetworkTrack(track) {
             pauseForOffline(tr("网络连接已断开，恢复后将自动续播", "Network disconnected, will resume when back online"))
             return
         }
-        if canStartPlaybackNow && track.kind != "library" {
+        if track.kind != "library" {
             let resume = track.isLive ? 0 : max(currentTime, pendingResumeTime)
             if retryStage == 0 && track.kind == "online" {
                 emitToast(tr("直连失败，正在刷新播放地址…", "Direct stream failed, refreshing URL…"))
