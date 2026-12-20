@@ -827,16 +827,21 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
   };
   if (cur->kind != "library") {
     if (retry_stage_ == 0 && cur->kind == "online") {
-      retry_stage_ = 1; dispatch_retry(*cur, user_store_.quality, true, user_store_.force_proxy, false); return;
+      retry_stage_ = 1;
+      if (on_toast_) on_toast_(tr_u8("播放失败，正在重新获取直链…", "Playback failed, refreshing URL…"), false);
+      dispatch_retry(*cur, user_store_.quality, true, user_store_.force_proxy, false); return;
     }
     if (retry_stage_ < 2 && !user_store_.force_proxy) {
       retry_stage_ = 2;
-      AudioQuality q = (user_store_.quality == AudioQuality::Lossless) ? AudioQuality::High : user_store_.quality;
+      AudioQuality q = (cur->kind == "online" && user_store_.quality == AudioQuality::Lossless) ? AudioQuality::High : user_store_.quality;
+      if (on_toast_) on_toast_(q != user_store_.quality ? tr_u8("直连受限，正在切换代理并临时降为高品…", "Direct failed, retrying via proxy (High)…") : tr_u8("直连受限，正在切换代理重试…", "Direct stream failed, retrying via proxy…"), false);
       dispatch_retry(*cur, q, true, true, true); return;
     }
   }
   if (!used_quality_fallback_ && cur->kind == "online" && user_store_.quality != AudioQuality::Standard) {
-    used_quality_fallback_ = true; dispatch_retry(*cur, AudioQuality::Standard, true, true, true); return;
+    used_quality_fallback_ = true;
+    if (on_toast_) on_toast_(tr_u8("当前音质暂不可播，正在降为标准音质重试…", "Current quality unavailable, retrying in Standard…"), false);
+    dispatch_retry(*cur, AudioQuality::Standard, true, true, true); return;
   }
 
   stop_engine_audio();
