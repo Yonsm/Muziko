@@ -135,7 +135,8 @@ func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest s
 	artist := r.URL.Query().Get("artist")
 
 	// 显式 proxy=1 表示播放失败后的兜底重试；仅首段请求强制重解析，续传 Range 复用缓存避免触发上游限流或文件长度漂移。
-	proxyMode := r.URL.Query().Get("proxy") == "1"
+	proxyParam := r.URL.Query().Get("proxy")
+	proxyMode := proxyParam == "1"
 	rng := r.Header.Get("Range")
 	fresh := (proxyMode || r.URL.Query().Get("fresh") == "1") && (rng == "" || strings.HasPrefix(rng, "bytes=0-"))
 	directURL, err := s.resolveURL(r, src, rid, quality, title, artist, fresh)
@@ -146,7 +147,7 @@ func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest s
 		writeJSONError(w, onlineErrStatus(err), err.Error())
 		return
 	}
-	if proxyMode || defaultProxy {
+	if proxyMode || ((defaultProxy || len(s.svc.PlaybackHeaders(src, directURL)) > 0) && proxyParam != "0") {
 		s.proxyAudioStream(w, r, directURL, src, rid, quality, title, artist, fresh)
 		return
 	}

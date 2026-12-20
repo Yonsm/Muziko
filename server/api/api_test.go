@@ -553,6 +553,12 @@ func TestR1Routes(t *testing.T) {
 	if netGet.Code != http.StatusFound || netGet.Header().Get("Location") != "https://example.invalid/tracks/1.mp3" {
 		t.Fatalf("GET /net/alpha/1 应保持 302 直连，实际 %d loc=%q", netGet.Code, netGet.Header().Get("Location"))
 	}
+
+	rNoProxy := httptest.NewRecorder()
+	srv.ServeHTTP(rNoProxy, httptest.NewRequest(http.MethodGet, "/r/alpha/1?proxy=0", nil))
+	if rNoProxy.Code != http.StatusFound || rNoProxy.Header().Get("Location") != "https://example.invalid/tracks/1.mp3" {
+		t.Fatalf("GET /r/alpha/1?proxy=0 应退回 302 直连，实际 %d loc=%q", rNoProxy.Code, rNoProxy.Header().Get("Location"))
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

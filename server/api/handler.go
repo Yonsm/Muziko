@@ -244,7 +244,9 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 					return ""
 				}
 				q := url.Values{}
-				q.Set("proxy", "1")
+				if req.Proxy {
+					q.Set("proxy", "1")
+				}
 				if req.Quality != "" {
 					q.Set("quality", req.Quality)
 				}
