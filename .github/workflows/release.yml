@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: '发布标签（如 0.9.0）；留空只构建产物，填写则创建 GitHub Release'
+        description: '发布标签（如 1.0.0）；留空只构建产物，填写则创建 GitHub Release'
         required: false
         type: string
         default: ''
@@ -18,15 +18,52 @@ env:
   TZ: Asia/Shanghai
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      build_version: ${{ steps.ver.outputs.build_version }}
+      prev_tag: ${{ steps.ver.outputs.prev_tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: ver
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          prev_tag=""
+          if [ -n "$RELEASE_TAG" ]; then
+            ver_clean="${RELEASE_TAG#[vV]}"
+            prev_tag="$(git tag --merged HEAD -l '[0-9]*' 'v[0-9]*' 'V[0-9]*' --sort=-v:refname | awk -v cur="$ver_clean" '{ t=$0; sub(/^[vV]/, "", t); if (t != cur) { print $0; exit } }' || true)"
+            if [[ "$ver_clean" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+              build_ver="$ver_clean"
+            else
+              if [ -n "$prev_tag" ]; then
+                commits="$(git rev-list --count "${prev_tag}..HEAD" 2>/dev/null || echo 0)"
+              else
+                commits="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
+              fi
+              build_ver="${ver_clean}.${commits}"
+            fi
+          else
+            build_ver="$(bash version.sh)"
+          fi
+          echo "Resolved build_version=${build_ver}, prev_tag=${prev_tag}"
+          echo "build_version=${build_ver}" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=${prev_tag}" >> "$GITHUB_OUTPUT"
+
   server:
+    needs: [prepare]
     uses: ./.github/workflows/build-server.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
 
   android:
+    needs: [prepare]
     uses: ./.github/workflows/build-android.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
       require_release_sign: ${{ inputs.release_tag != '' }}
     secrets:
       MUZIKO_KEYSTORE_BASE64: ${{ secrets.MUZIKO_KEYSTORE_BASE64 }}
@@ -35,18 +72,26 @@ jobs:
       MUZIKO_KEY_PASSWORD: ${{ secrets.MUZIKO_KEY_PASSWORD }}
 
   apple:
+    needs: [prepare]
     uses: ./.github/workflows/build-apple.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
 
   linux:
+    needs: [prepare]
     uses: ./.github/workflows/build-linux.yml
     with:
-      version: ${{ inputs.release_tag }}
+      version: ${{ needs.prepare.outputs.build_version }}
+
+  windows:
+    needs: [prepare]
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      version: ${{ needs.prepare.outputs.build_version }}
 
   publish:
     if: inputs.release_tag != ''
-    needs: [server, android, apple, linux]
+    needs: [prepare, server, android, apple, linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,14 +125,153 @@ jobs:
             exit 1
           fi
 
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, sys
+
+          changelog = pathlib.Path("CHANGELOG.md")
+          out_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+          release_tag = os.environ.get("RELEASE_TAG", "").strip()
+          prev_tag = os.environ.get("PREV_TAG", "").strip()
+          target = re.sub(r"^[vV]", "", release_tag)
+
+          sections = []
+          if changelog.is_file():
+              heading_re = re.compile(r"^##\s+(.+?)\s*$")
+              current_ver = None
+              current_lines = []
+              for line in changelog.read_text(encoding="utf-8").splitlines():
+                  m = heading_re.match(line)
+                  if m:
+                      if current_ver is not None:
+                          body = "\n".join(current_lines).strip()
+                          if body:
+                              sections.append((current_ver, body))
+                      raw = m.group(1).strip()
+                      token = raw.split()[0].strip("[]")
+                      current_ver = re.sub(r"^[vV]", "", token)
+                      current_lines = []
+                  elif current_ver is not None:
+                      current_lines.append(line)
+              if current_ver is not None:
+                  body = "\n".join(current_lines).strip()
+                  if body:
+                      sections.append((current_ver, body))
+
+          matched = next((body for ver, body in sections if ver == target), None)
+          if matched is None and sections:
+              fallback_ver, matched = next(
+                  ((ver, body) for ver, body in sections if ver.lower() != "unreleased"),
+                  sections[0],
+              )
+              print(f"::warning::CHANGELOG.md 未匹配到版本 {target}，已回退使用最新版本段 {fallback_ver}", file=sys.stderr)
+
+          notes = matched or ""
+          server_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+          repo = os.environ.get("GITHUB_REPOSITORY", "").strip("/")
+          if prev_tag and release_tag and server_url and repo:
+              compare_line = f"**完整变更记录**：{server_url}/{repo}/compare/{prev_tag}...{release_tag}"
+              notes = f"{notes}\n\n{compare_line}" if notes else compare_line
+
+          guide_line = "**怎么选安装包**：https://muziko.me/#start"
+          notes = f"{notes}\n\n{guide_line}" if notes else guide_line
+
+          out_path.write_text((notes + "\n") if notes else "", encoding="utf-8")
+          PY
+
+      - name: Generate latest.json manifest
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import glob
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import urllib.parse
+
+          release_tag = os.environ["RELEASE_TAG"].strip()
+          build_version = os.environ.get("BUILD_VERSION", "").strip()
+          version = re.sub(r"^[vV]", "", build_version or release_tag)
+          server_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+          repo = os.environ["GITHUB_REPOSITORY"].strip("/")
+          tag_quoted = urllib.parse.quote(release_tag, safe="")
+
+          notes_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+          release_notes = notes_path.read_text(encoding="utf-8").strip() if notes_path.is_file() else ""
+
+          patterns = [
+              "assets/muziko-server/*",
+              "assets/muziko-android-apks/*",
+              "assets/muziko-apple/*",
+              "assets/muziko-linux-amd64/*",
+              "assets/muziko-windows-amd64/**/*.exe",
+              "assets/muziko-windows-amd64/**/*.zip",
+          ]
+
+          seen = {}
+          for pat in patterns:
+              for match in sorted(glob.glob(pat, recursive=True)):
+                  p = pathlib.Path(match)
+                  if not p.is_file() or p.name in ("latest.json", "SHA256SUMS.txt"):
+                      continue
+                  seen[p.name] = p
+
+          assets = []
+          for name in sorted(seen):
+              p = seen[name]
+              h = hashlib.sha256()
+              with p.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              assets.append(
+                  {
+                      "name": name,
+                      "url": f"{server_url}/{repo}/releases/download/{tag_quoted}/{urllib.parse.quote(name, safe='')}",
+                      "size": p.stat().st_size,
+                      "sha256": h.hexdigest(),
+                  }
+              )
+
+          manifest = {
+              "version": version,
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "releaseNotes": release_notes,
+              "releaseUrl": f"{server_url}/{repo}/releases/tag/{tag_quoted}",
+              "assets": assets,
+          }
+
+          out_path = pathlib.Path("assets/latest.json")
+          out_path.parent.mkdir(parents=True, exist_ok=True)
+          out_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(f"Generated {out_path} for version {version} with {len(assets)} assets.")
+          PY
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.release_tag }}
+          name: ${{ inputs.release_tag }} (${{ needs.prepare.outputs.build_version }})
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release-notes.md
+          generate_release_notes: false
           files: |
             assets/muziko-server/*
             assets/muziko-android-apks/*
             assets/muziko-apple/*
             assets/muziko-linux-amd64/*
+            assets/muziko-windows-amd64/**/*.exe
+            assets/muziko-windows-amd64/**/*.zip
+            assets/latest.json
