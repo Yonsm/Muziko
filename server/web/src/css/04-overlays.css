@@ -468,7 +468,7 @@
   .header-right .btn-more:hover, .modal-head .icon-btn:hover { background: var(--line); color: var(--text); }
   .header-right .btn-more .ico, .modal-head .icon-btn .ico { width: 16px; height: 16px; stroke-width: 1.9; }
   .modal-head h3 { grid-column: 2; text-align: center; font-size: 17px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .modal-head .modal-back, .modal-head [data-close] { grid-column: 1; justify-self: start; }
+  .modal-head [data-close] { grid-column: 3; justify-self: end; }
   #vipModal .modal-box, #transferModal .modal-box, #trackInfoModal .modal-box, #srcModal .modal-box, #updateModal .modal-box { max-width: 500px; }
   #playlistModal .modal-box { max-width: 420px; }
   #transferModal .modal-box, #vipModal .modal-box:not(.is-list) { height: min(500px, 100%); }

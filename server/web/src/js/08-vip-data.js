@@ -799,7 +799,7 @@
         renderMineTabs(); renderFavOrHist(); showToast(tr('已清空最近播放', 'Play history cleared'));
       } else if (act.startsWith('push:')) void pushToPlatform(act.slice(5), canPushLib ? { dir: curDir } : { pl: { name: tr('音乐收藏', 'Favorites'), items: favItems } });
       else if (act === 'src') openSrcModal(false);
-      else if (act === 'acc') { openOverlay($('vipModal'), $('btnAccBack')); showVipList(); loadVips(); }
+      else if (act === 'acc') { showVipList(); openOverlay($('vipModal')); loadVips(); }
       else if (act === 'set') openCoreModal();
     });
   };
@@ -829,7 +829,7 @@
   if ($('btnProxyToggle')) $('btnProxyToggle').onclick = () => setForceProxy(!state.forceProxy);
   if ($('btnClearData')) $('btnClearData').onclick = () => clearUserData();
   if ($('btnTransferData')) $('btnTransferData').onclick = () => openTransferModal('user', 'qr');
-  if ($('btnOpenVip')) $('btnOpenVip').onclick = () => { openOverlay($('vipModal'), $('btnAccBack')); showVipList(); loadVips(); };
+  if ($('btnOpenVip')) $('btnOpenVip').onclick = () => { showVipList(); openOverlay($('vipModal')); loadVips(); };
   if ($('btnVipTransfer')) $('btnVipTransfer').onclick = () => openTransferModal('vip', 'qr');
   if ($('btnSrcTransfer')) $('btnSrcTransfer').onclick = () => openTransferModal('sources', 'qr');
   if ($('btnUploadData')) $('btnUploadData').onclick = () => uploadUserDataToServer();
@@ -906,12 +906,12 @@
   function showDownloadErrors(errors, total) {
     const wrap = document.createElement('div');
     wrap.className = 'modal-backdrop';
+    wrap.dataset.ephemeral = '1';
     wrap.setAttribute('role', 'dialog');
     wrap.setAttribute('aria-modal', 'true');
     wrap.setAttribute('aria-label', tr('下载失败', 'Download failed'));
-    wrap.innerHTML = '<div class="modal-box"><div class="modal-head"><button class="icon-btn modal-back" type="button" data-dl-close title="' + tr('返回', 'Back') + '">' + ico('chev-l', 18) + '</button><h3></h3></div><div class="modal-body"><p></p><ul class="dl-err-list"></ul></div></div>';
+    wrap.innerHTML = '<div class="modal-box"><div class="modal-head"><h3></h3><button class="icon-btn" type="button" data-close title="' + tr('关闭', 'Close') + '">' + ico('close', 18) + '</button></div><div class="modal-body"><p></p><ul class="dl-err-list"></ul></div></div>';
     wrap.querySelector('h3').textContent = tr('下载失败', 'Download failed');
-    const close = wrap.querySelector('[data-dl-close]');
     wrap.querySelector('p').textContent = total > errors.length
       ? tr('共失败 ' + total + ' 首，列出前 ' + errors.length + ' 条：', total + ' failed, first ' + errors.length + ':')
       : tr('共失败 ' + total + ' 首：', total + ' failed:');
@@ -922,10 +922,9 @@
       ul.appendChild(li);
     });
     document.body.appendChild(wrap);
-    openOverlay(wrap, close);
-    const dismiss = () => { closeOverlay(wrap); wrap.remove(); };
+    openOverlay(wrap);
     wrap.addEventListener('click', (e) => {
-      if (e.target === wrap || e.target.closest('[data-dl-close]')) dismiss();
+      if (e.target === wrap || e.target.closest('[data-close]')) closeOverlay(wrap);
     });
   }
 

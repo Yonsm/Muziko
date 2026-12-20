@@ -573,6 +573,7 @@
     const wasTop = topOverlay() === box;
     if (box.contains(document.activeElement)) document.activeElement.blur();
     box.classList.remove('open');
+    if (box.dataset.ephemeral) box.remove();
     const top = syncOverlayLock();
     const previous = overlayFocus.get(box);
     overlayFocus.delete(box);

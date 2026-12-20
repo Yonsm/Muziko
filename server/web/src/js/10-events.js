@@ -480,8 +480,7 @@
   function closeTopOverlay() {
     const top = topOverlay();
     if (!top) return false;
-    if (top.querySelector('[data-dl-close]')) top.querySelector('[data-dl-close]').click();
-    else closeOverlay(top);
+    closeOverlay(top);
     return true;
   }
   window.addEventListener('keydown', (e) => {
