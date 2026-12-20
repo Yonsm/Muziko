@@ -558,6 +558,10 @@ class PlaybackEngine(context: Context) {
                 return
             }
         }
+        startSelectedTrack()
+    }
+
+    private fun startSelectedTrack() {
         saveQueue()
         playCurrent(stage = 0, resumeAtMs = 0)
     }
@@ -846,13 +850,24 @@ class PlaybackEngine(context: Context) {
             }
         }
         consecutiveFailures++
-        val nextTrack = queue.getOrNull((currentIndex + 1) % queue.size)
-        if (consecutiveFailures < 3 && queue.size > 1 && playMode != PlayMode.SINGLE && (track.kind != "podcast" || nextTrack?.kind == "podcast")) {
+        val target = when {
+            consecutiveFailures >= 3 || queue.size < 2 || playMode == PlayMode.SINGLE || track.isLive -> null
+            playMode == PlayMode.ORDER && currentIndex == queue.lastIndex -> null
+            playMode == PlayMode.SHUFFLE && track.kind == "podcast" ->
+                queue.indices.filter { it != currentIndex && queue[it].kind == "podcast" }.randomOrNull()
+            playMode == PlayMode.SHUFFLE -> (currentIndex + Random.nextInt(1, queue.size)) % queue.size
+            else -> ((currentIndex + 1) % queue.size).takeIf { track.kind != "podcast" || queue[it].kind == "podcast" }
+        }
+        if (target != null) {
             notifyToast(tr("「${track.title}」播放失败，已自动跳至下一首", "Failed to play \"${track.title}\", skipping to next"))
-            next(userInitiated = false)
+            currentIndex = target
+            startSelectedTrack()
         } else {
             notifyToast(tr("「${track.title}」播放失败：$reason", "Failed to play \"${track.title}\": $reason"))
             consecutiveFailures = 0
+            playSeq++
+            releasePlayer()
+            abandonAudioFocus()
             notifyState()
         }
     }
