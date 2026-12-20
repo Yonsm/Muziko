@@ -54,6 +54,7 @@ class PlaybackEngine(context: Context) {
     }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val urlExecutor = java.util.concurrent.Executors.newFixedThreadPool(3)
+    private val releaseExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val queueSaveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val listeners = LinkedHashSet<Listener>()
 
@@ -379,7 +380,6 @@ class PlaybackEngine(context: Context) {
         userPaused = true
         pendingPlayOnFocusGain = false
         pausedByTransientFocusLoss = false
-        isPrepared = false
         releasePlayer()
         abandonAudioFocus()
         activeTrack = null
@@ -614,10 +614,10 @@ class PlaybackEngine(context: Context) {
         flushActiveProgress()
         playSeq++
         userPaused = true
-        isPrepared = false
         releasePlayer()
         abandonAudioFocus()
         urlExecutor.shutdownNow()
+        releaseExecutor.shutdown()
         queueSaveExecutor.shutdown()
     }
 
@@ -633,7 +633,6 @@ class PlaybackEngine(context: Context) {
         val effectiveResumeMs = if (resumeAtMs > 0 || track.isLive) resumeAtMs else (resumePositionProvider?.invoke(track) ?: 0)
         activeTrack = track
         retryStage = stage
-        isPrepared = false
         userPaused = false
         pausedByTransientFocusLoss = false
         pendingPlayOnFocusGain = false
@@ -724,24 +723,21 @@ class PlaybackEngine(context: Context) {
                     .build()
             )
             setOnPreparedListener { ready ->
-                if (seq != playSeq || userPaused || !hasAudioFocus) {
-                    // 晚到回调守卫：会话失效、用户已暂停或焦点已丢失时绝不自动开播
-                    try { ready.pause() } catch (_: Throwable) {}
-                    if (seq == playSeq) {
-                        this@PlaybackEngine.isBuffering = false
-                        this@PlaybackEngine.isPlaying = false
-                        notifyState()
-                    }
+                if (seq != playSeq) return@setOnPreparedListener
+                if (userPaused || !hasAudioFocus) {
+                    this@PlaybackEngine.isBuffering = false
+                    this@PlaybackEngine.isPlaying = false
+                    notifyState()
                     return@setOnPreparedListener
                 }
                 isPrepared = true
-                consecutiveFailures = 0
                 durationMs = if (track.isLive) 0 else ready.duration.coerceAtLeast(0)
                 if (effectiveResumeMs > 2_000 && !track.isLive && (durationMs <= 0 || effectiveResumeMs < durationMs - 2_000)) {
                     try { ready.seekTo(effectiveResumeMs) } catch (_: Throwable) {}
                 }
                 try {
                     ready.start()
+                    consecutiveFailures = 0
                     applySpeedToPlayer()
                     clearStallWatchdog()
                     this@PlaybackEngine.isBuffering = false
@@ -819,11 +815,12 @@ class PlaybackEngine(context: Context) {
     private fun handleFailure(seq: Int, reason: String) {
         if (seq != playSeq || userPaused) return
         val track = currentTrack ?: return
-        isPrepared = false
+        clearStallWatchdog()
         isBuffering = false
         isPlaying = false
         stopProgressTicker()
         if (track.kind != "library" && !isNetworkOnline()) {
+            playSeq++
             releasePlayer()
             waitingNetworkResume = true
             notifyToast(tr("网络已断开，恢复后自动续播", "Network offline — will resume when back online"))
@@ -882,12 +879,18 @@ class PlaybackEngine(context: Context) {
     }
 
     private fun releasePlayer() {
+        val prepared = isPrepared
         isPrepared = false
-        player?.let { mp ->
-            try { mp.reset() } catch (_: Throwable) {}
-            try { mp.release() } catch (_: Throwable) {}
-        }
+        val mp = player ?: return
         player = null
+        // 网络准备中的 release 可能等待连接超时，已起播的实例则需立即停音。
+        val release = Runnable { runCatching { mp.release() } }
+        if (prepared) return release.run()
+        try {
+            releaseExecutor.execute(release)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            release.run()
+        }
     }
 
     private fun requestAudioFocus(): Int {
@@ -929,7 +932,6 @@ class PlaybackEngine(context: Context) {
     fun reloadFromStore() {
         playSeq++
         userPaused = true
-        isPrepared = false
         releasePlayer()
         abandonAudioFocus()
         activeTrack = null
