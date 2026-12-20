@@ -113,8 +113,10 @@ func (s *Handler) handleRPing(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "lazy": true, "v": 1})
 }
 
+// handleR1Redirect 默认走同源音频流代理：R1（Android 5.1）播放器不消费 302 + text/html 中转页，
+// 隐式代理保持 fresh=false，首段复用直链缓存并保留 proxyAudioStream 的 502 重解析兜底。
 func (s *Handler) handleR1Redirect(w http.ResponseWriter, r *http.Request) {
-	s.handleNetOnline(w, r, strings.TrimPrefix(r.URL.Path, "/r/"))
+	s.handleNetOnline(w, r, strings.TrimPrefix(r.URL.Path, "/r/"), true)
 }
 
 func (s *Handler) handleR1Search(w http.ResponseWriter, r *http.Request) {

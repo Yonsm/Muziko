@@ -516,7 +516,48 @@ func TestR1Routes(t *testing.T) {
 			t.Fatalf("GET %s 应返回 200，实际 %d: %s", p, rec.Code, rec.Body.String())
 		}
 	}
+
+	// /r/<src>/<rid> 默认走同源音频流代理，/net/<src>/<rid> 保持直连优先 302
+	mockCfg, err := source.Parse([]byte(`{"online":[{"en":"alpha","name":"甲源","ops":{"url":{"pick":"https://example.invalid/tracks/{rid}.mp3"}}}]}`))
+	if err != nil {
+		t.Fatalf("解析测试音源失败: %v", err)
+	}
+	source.Apply(mockCfg, srv.svc.Providers, srv.svc.Radios, srv.svc.Podcasts, nil)
+	origClient := audioProxyClient
+	audioProxyClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		hdr := make(http.Header)
+		hdr.Set("Content-Type", "audio/mpeg")
+		hdr.Set("Content-Length", "7")
+		body := io.NopCloser(strings.NewReader("ID3demo"))
+		if req.Method == http.MethodHead {
+			body = http.NoBody
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: hdr, Body: body}, nil
+	})}
+	t.Cleanup(func() { audioProxyClient = origClient })
+
+	rGet := httptest.NewRecorder()
+	srv.ServeHTTP(rGet, httptest.NewRequest(http.MethodGet, "/r/alpha/1", nil))
+	if rGet.Code != http.StatusOK || rGet.Header().Get("Content-Type") != "audio/mpeg" || rGet.Body.String() != "ID3demo" {
+		t.Fatalf("GET /r/alpha/1 应默认走同源代理返回 audio/mpeg，实际 %d ct=%q body=%q", rGet.Code, rGet.Header().Get("Content-Type"), rGet.Body.String())
+	}
+
+	rHead := httptest.NewRecorder()
+	srv.ServeHTTP(rHead, httptest.NewRequest(http.MethodHead, "/r/alpha/1", nil))
+	if rHead.Code != http.StatusOK || rHead.Header().Get("Content-Type") != "audio/mpeg" || rHead.Body.Len() != 0 {
+		t.Fatalf("HEAD /r/alpha/1 应返回 200 audio/mpeg 且无响应体，实际 %d ct=%q len=%d", rHead.Code, rHead.Header().Get("Content-Type"), rHead.Body.Len())
+	}
+
+	netGet := httptest.NewRecorder()
+	srv.ServeHTTP(netGet, httptest.NewRequest(http.MethodGet, "/net/alpha/1", nil))
+	if netGet.Code != http.StatusFound || netGet.Header().Get("Location") != "https://example.invalid/tracks/1.mp3" {
+		t.Fatalf("GET /net/alpha/1 应保持 302 直连，实际 %d loc=%q", netGet.Code, netGet.Header().Get("Location"))
+	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestStoreExportImportVIP(t *testing.T) {
 	mockCfg, err := source.Parse([]byte(`{"online":[{"en":"alpha","name":"甲源","login":{"url":"https://example.invalid/a","keys":["SID"]},"ops":{}}]}`))

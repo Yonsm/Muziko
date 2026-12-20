@@ -116,10 +116,10 @@ func (s *Handler) handleNet(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.handleNetOnline(w, r, rest)
+	s.handleNetOnline(w, r, rest, false)
 }
 
-func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest string) {
+func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest string, defaultProxy bool) {
 	if s.svc.Providers == nil {
 		writeJSONError(w, http.StatusNotFound, "在线音源未启用")
 		return
@@ -146,7 +146,7 @@ func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest s
 		writeJSONError(w, onlineErrStatus(err), err.Error())
 		return
 	}
-	if proxyMode {
+	if proxyMode || defaultProxy {
 		s.proxyAudioStream(w, r, directURL, src, rid, quality, title, artist, fresh)
 		return
 	}
