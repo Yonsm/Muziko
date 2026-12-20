@@ -575,7 +575,8 @@ void PlaybackController::seek(double sec) {
   if (auto cur = current_track(); cur && cur->kind == "radio") return;
   double target = std::max(0.0, sec);
   if (duration_ > 0.0) target = std::min(target, duration_);
-  engine_->SetCurrentTime(target);
+  if (FAILED(engine_->SetCurrentTime(target))) return;
+  pending_resume_ = 0.0;
   position_ = target;
   sync_smtc_timeline(true);
   if (on_change_) on_change_();
@@ -712,13 +713,6 @@ void PlaybackController::tick() {
   double prev_dur = duration_;
   if (double d = engine_->GetDuration(); std::isfinite(d) && d > 0.0) duration_ = d;
 
-  if (pending_resume_ > 2.0 && duration_ > 0.0) {
-    double target = pending_resume_; pending_resume_ = 0.0;
-    if (target < duration_ - 2.0) {
-      seek(target);
-      if (target > 3.0 && on_toast_) on_toast_(std::string(tr_u8("已自动续播至 ", "Resumed at ")) + format_time(target), false);
-    }
-  }
   if (!lyrics_.empty()) {
     int new_idx = -1;
     for (int i = 0; i < static_cast<int>(lyrics_.size()); ++i) {
@@ -742,20 +736,33 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
   if (!engine_ || playing_track_key_.empty()) return;
   if (gate_ && source_gen != gate_->source_gen.load(std::memory_order_acquire)) return;
 
+  auto try_resume = [this]() {
+    if (pending_resume_ <= 2.0) return;
+    if (is_playing_ && position_ > 3.0) { pending_resume_ = 0.0; return; }
+    if (duration_ <= 0.0) return;
+    const double target = pending_resume_;
+    if (target >= duration_ - 2.0) { pending_resume_ = 0.0; return; }
+    seek(target);
+  };
   switch (mf_event) {
     case MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA: {
       double rate = (playing_track_kind_ == "radio") ? 1.0 : current_speed();
       engine_->SetDefaultPlaybackRate(rate); engine_->SetPlaybackRate(rate);
       if (double d = engine_->GetDuration(); std::isfinite(d) && d > 0.0) duration_ = d;
+      try_resume();
       sync_smtc_timeline(true);
       break;
     }
+    case MF_MEDIA_ENGINE_EVENT_DURATIONCHANGE:
+      if (double d = engine_->GetDuration(); std::isfinite(d) && d > 0.0) { duration_ = d; try_resume(); sync_smtc_timeline(true); }
+      break;
     case MF_MEDIA_ENGINE_EVENT_PLAYING:
       if (!user_wants_to_play_) { engine_->Pause(); break; }
       is_playing_ = true; is_buffering_ = stall_extended_ = false;
       buffering_since_ = 0; stall_start_buffered_ = 0.0; consec_errors_ = 0;
       engine_->SetPlaybackRate((playing_track_kind_ == "radio") ? 1.0 : current_speed());
       if (duration_ <= 0.0) if (double d = engine_->GetDuration(); std::isfinite(d) && d > 0.0) duration_ = d;
+      try_resume(); if (duration_ > 0.0) pending_resume_ = 0.0;
       if (recorded_history_gen_ != play_seq_) {
         recorded_history_gen_ = play_seq_;
         if (auto cur = current_track(); cur && cur->canonical_key() == playing_track_key_) user_store_.record_history(*cur);
