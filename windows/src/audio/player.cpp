@@ -853,11 +853,32 @@ void PlaybackController::handle_failure(uint32_t seq, const std::string& msg) {
   smtc_.update_playback_state(false); sync_smtc_timeline(true);
   if (on_change_) on_change_();
 
-  if (cur->kind == "library" || cur->kind == "radio" || user_store_.queue.size() <= 1 || consec_errors_ >= 3) {
+  int qlen = static_cast<int>(user_store_.queue.size());
+  int target = -1;
+  const int index = user_store_.queue_index;
+  const auto mode = user_store_.play_mode;
+  if (qlen > 1 && consec_errors_ < 3 && cur->kind != "radio" && mode != PlayMode::Single) {
+    if (mode == PlayMode::Shuffle) {
+      if (cur->kind == "podcast") {
+        int count = 0;
+        for (int i = 0; i < qlen; ++i) {
+          if (i != index && user_store_.queue[i].kind == "podcast" && random_index(++count) == 0) target = i;
+        }
+      } else {
+        target = pick_other_index(index, qlen);
+      }
+    } else {
+      int next = (index + 1) % qlen;
+      if ((next != 0 || mode != PlayMode::Order) &&
+          (cur->kind != "podcast" || user_store_.queue[next].kind == "podcast")) target = next;
+    }
+  }
+  if (target < 0) {
+    consec_errors_ = 0;
     if (on_toast_) on_toast_(std::string(tr_u8("播放失败：", "Playback failed: ")) + msg + tr_u8("（", " (") + cur->title + tr_u8("）", ")"), true);
   } else {
     if (on_toast_) on_toast_(std::string(tr_u8("播放失败（", "Playback failed (")) + msg + tr_u8("），自动切换下一首", "), skipping to next"), true);
-    play_next(false);
+    play_index(target);
   }
 }
 
