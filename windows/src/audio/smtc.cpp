@@ -320,6 +320,8 @@ void SmtcController::update_track(const TrackItem* track, bool is_playing, const
   gate->active_workers.fetch_add(1, std::memory_order_acq_rel);
   std::thread([gate, marshaled_smtc, gen, art = std::move(local_art)]() {
     IStream* raw_stream = marshaled_smtc;
+    HRESULT ro_hr = RoInitialize(RO_INIT_MULTITHREADED);
+    struct RoGuard { bool uninit; ~RoGuard() { if (uninit) RoUninitialize(); } } ro{SUCCEEDED(ro_hr)};
     struct Guard {
       std::shared_ptr<SmtcGate> g;
       IStream** s;
@@ -331,13 +333,11 @@ void SmtcController::update_track(const TrackItem* track, bool is_playing, const
         }
       }
     } guard{gate, &raw_stream};
+    if (FAILED(ro_hr) && ro_hr != RPC_E_CHANGED_MODE) return;
     auto stale = [&] { return !gate->alive.load() || gate->thumb_gen.load(std::memory_order_acquire) != gen; };
     std::vector<uint8_t> bytes;
     std::string err;
     if (stale() || !MuzikoBridge::instance().read_library_pic(art, bytes, err) || bytes.empty() || stale()) return;
-    HRESULT ro_hr = RoInitialize(RO_INIT_MULTITHREADED);
-    struct RoGuard { bool uninit; ~RoGuard() { if (uninit) RoUninitialize(); } } ro{SUCCEEDED(ro_hr)};
-    if (FAILED(ro_hr) && ro_hr != RPC_E_CHANGED_MODE) return;
     // 确保所有 WinRT ComPtr 在 RoGuard 析构（RoUninitialize）之前释放
     {
       ComPtr<awm::ISystemMediaTransportControls> smtc_ref;
