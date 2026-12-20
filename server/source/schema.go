@@ -182,6 +182,7 @@ type LoginSpec struct {
 	Need      []string     `json:"need,omitempty"`
 	Hint      string       `json:"hint,omitempty"`
 	QR        *QRLoginSpec `json:"qr,omitempty"`
+	Refresh   *OpSpec      `json:"refresh,omitempty"`
 }
 
 // InitSpec 描述音源初始化请求（如获取匿名指纹 buvid3）。
@@ -240,6 +241,8 @@ type OpSpec struct {
 	Save      map[string]string   `json:"save,omitempty"`
 	Item      any                 `json:"item,omitempty"`
 	Batch     int                 `json:"batch,omitempty"`
+	Need      []string            `json:"need,omitempty"`
+	TTL       int                 `json:"ttl,omitempty"`
 }
 
 // PlaylistResolveSpec 描述歌单分享链接、短链或复制文案的解析规则。

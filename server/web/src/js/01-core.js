@@ -7,7 +7,8 @@
   const BRAND_NAME = tr('众乐乐', 'Muziko');
   const KEY_INITED = '_inited';
   const KEY_BOOT = '_boot';
-  const isInternalKey = (key) => key === KEY_INITED || key === KEY_BOOT;
+  const KEY_UPDATE_CHECK_AT = '_update_checked_at';
+  const isInternalKey = (key) => key === KEY_INITED || key === KEY_BOOT || key === KEY_UPDATE_CHECK_AT;
   const currentDataRevision = () => {
     const marker = localStorage.getItem(KEY_INITED);
     return marker === '1' ? null : marker;
@@ -91,9 +92,14 @@
     showToast(isPlaying
       ? tr('发现新版本，暂停播放或下次打开时生效', 'Update ready — applies when paused or next open')
       : tr('发现新版本，下次打开自动生效', 'Update ready — applies on next open'));
+    if (typeof syncUpdateIndicators === 'function') syncUpdateIndicators();
   }
-  function applyPendingSwUpdate() {
-    if (!pendingSwWorker || swReloading || isSwitchingTrack || !audio.paused) return;
+  function applyPendingSwUpdate(force) {
+    if (!pendingSwWorker || swReloading) return;
+    if (!force && (isSwitchingTrack || !audio.paused)) return;
+    if (force && typeof audio !== 'undefined' && audio && !audio.paused) {
+      try { audio.pause(); } catch (_) {}
+    }
     swUpdateAllowed = true;
     try { pendingSwWorker.postMessage({ type: 'SKIP_WAITING' }); } catch (_) {}
   }
@@ -139,13 +145,13 @@
   const SVG_MORE = ico('more', 16);
   const SVG_GRIP = ico('grip', 16);
   const PLAY_MODES = [
-    { id: 'list', label: tr('列表循环', 'Repeat All'), ico: 'repeat' },
-    { id: 'single', label: tr('单曲循环', 'Repeat One'), ico: 'repeat-1' },
-    { id: 'shuffle', label: tr('随机播放', 'Shuffle'), ico: 'shuffle' },
-    { id: 'order', label: tr('顺序播放', 'Sequential'), ico: 'order' },
+    { id: 'list', label: tr('循环', 'Repeat'), ico: 'repeat' },
+    { id: 'single', label: tr('单曲', 'Single'), ico: 'repeat-1' },
+    { id: 'shuffle', label: tr('随机', 'Shuffle'), ico: 'shuffle' },
+    { id: 'order', label: tr('顺序', 'Order'), ico: 'order' },
   ];
   const SORT_MODES = ['', 'title', 'title_desc', 'artist', 'artist_desc'];
-  const sortLabel = (m) => ({ title: tr('标题升序', 'Title ↑'), title_desc: tr('标题降序', 'Title ↓'), artist: tr('歌手升序', 'Artist ↑'), artist_desc: tr('歌手降序', 'Artist ↓') }[m] || tr('默认排序', 'Default'));
+  const sortLabel = (m) => ({ title: tr('标题升序', 'Title↑'), title_desc: tr('标题降序', 'Title↓'), artist: tr('歌手升序', 'Artist↑'), artist_desc: tr('歌手降序', 'Artist↓') }[m] || tr('默认排序', 'Default'));
 
   const state = {
     sources: ['library'],
@@ -203,7 +209,7 @@
     routePosition: null,
     wantsPlayback: false,
     effectiveQuality: null,
-    usedProxyFallback: false,
+    playProxied: false,
     waitOnlineResume: false,
     boardHasMore: false,
     searchHasMore: false,
@@ -213,6 +219,8 @@
     offline: false,
     quality: localStorage.getItem('quality') || '320k',
     forceProxy: localStorage.getItem('proxy') === '1',
+    autoCheckUpdate: localStorage.getItem('autoCheckUpdate') !== '0' && localStorage.getItem('autoCheckUpdate') !== 'false',
+    ignoredUpdateVersion: (localStorage.getItem('ignoredUpdateVersion') || '').trim(),
     sort: SORT_MODES.includes(localStorage.getItem('sort')) ? localStorage.getItem('sort') : '',
     vips: [],
   };
@@ -333,18 +341,19 @@
     const el = $('toast');
     if (!el || el.style.display === 'none') return;
     const top = topOverlay();
-    const head = top && top.querySelector('.modal-head, .sheet-top');
-    const box = head && head.closest('.modal-box, .sheet');
-    if (head && box) {
-      const hr = head.getBoundingClientRect(), br = box.getBoundingClientRect();
-      if (hr.height > 0 && br.width > 0) {
-        el.style.top = Math.max(8, Math.round(hr.top + (hr.height - Math.max(38, el.offsetHeight || 38)) / 2)) + 'px';
+    const box = top && top.querySelector('.modal-box, .sheet');
+    if (box) {
+      const br = box.getBoundingClientRect();
+      if (br.width > 0 && br.height > 0) {
+        el.style.top = Math.round(br.top + br.height / 2) + 'px';
+        el.style.left = Math.round(br.left + br.width / 2) + 'px';
         el.style.minWidth = '120px';
         el.style.maxWidth = Math.max(160, Math.round(br.width - 32)) + 'px';
         return;
       }
     }
     el.style.top = '';
+    el.style.left = '';
     el.style.minWidth = '';
     el.style.maxWidth = '';
   }
@@ -372,17 +381,27 @@
 
   let kbdNav = false;
   const setKbdNav = (on) => { document.documentElement.classList.toggle('kbd-nav', kbdNav = on); };
-  window.addEventListener('keydown', (e) => { if (e.key === 'Tab' || e.key.startsWith('Arrow')) setKbdNav(true); }, true);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') setKbdNav(true);
+    else if (e.key.startsWith('Arrow')) {
+      const ae = document.activeElement;
+      if (!/^(INPUT|TEXTAREA|SELECT)$/.test(ae?.tagName || '') && !ae?.isContentEditable) setKbdNav(true);
+    }
+  }, true);
   window.addEventListener('pointerdown', () => setKbdNav(false), true);
   const overlayFocus = new WeakMap();
   function topOverlay() {
     const modals = document.querySelectorAll('.modal-backdrop.open');
     return modals[modals.length - 1] || document.querySelector('.sheet-backdrop.open');
   }
-  let overlayLocked = false, overlayScrollY = 0, lastOverlayTop;
+  let overlayLocked = false, overlayScrollY = 0, lastOverlayTop, lastEmbeddedSheet = false;
+  const sheetCols = () => (window.innerWidth >= 1000 ? 3 : (window.innerWidth >= 720 ? 2 : 1));
   function syncOverlayLock() {
     const top = topOverlay();
     const locked = !!top;
+    const sheetOpen = !!$('sheetBackdrop')?.classList.contains('open');
+    const embedded = top === $('sheetBackdrop');
+    document.body.classList.toggle('sheet-embedded', sheetOpen);
     if (locked !== overlayLocked) {
       overlayLocked = locked;
       if (locked) {
@@ -397,11 +416,15 @@
         window.scrollTo(0, overlayScrollY);
       }
     }
-    if (top !== lastOverlayTop) {
+    if (top !== lastOverlayTop || embedded !== lastEmbeddedSheet) {
       lastOverlayTop = top;
-      document.querySelectorAll('header, main, .dock-wrap, .dl-bar').forEach((el) => { el.inert = locked; });
+      lastEmbeddedSheet = embedded;
+      document.querySelectorAll('header, .dock-wrap').forEach((el) => { el.inert = locked && !embedded; });
+      const mainEl = document.querySelector('main');
+      if (mainEl) mainEl.inert = locked;
       document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
     }
+    if (typeof syncSheetDockActive === 'function') syncSheetDockActive();
     syncToastPos();
     return top;
   }
@@ -410,11 +433,135 @@
     const target = emptyInput || (kbdNav ? (preferred || box.querySelector('button:not(:disabled), input, textarea, select, [tabindex="0"]')) : null);
     if (target) target.focus({ preventScroll: true });
   }
+  const EDGE_SEL = '.acc-list, .pl-pick-list, .dl-err-list, .about-scroll';
+  const edgePending = new Set();
+  let edgeRaf = 0;
+  function syncScrollEdges(el) {
+    if (!el) return;
+    const max = el.scrollHeight - el.clientHeight;
+    el.classList.toggle('edge-t', max > 2 && el.scrollTop > 2);
+    el.classList.toggle('edge-b', max > 2 && el.scrollTop < max - 2);
+  }
+  function queueScrollEdge(el) {
+    if (!el) return;
+    edgePending.add(el);
+    if (!edgeRaf) edgeRaf = requestAnimationFrame(() => { edgeRaf = 0; edgePending.forEach(syncScrollEdges); edgePending.clear(); });
+  }
+  const edgeRO = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => { entries.forEach((e) => queueScrollEdge(e.target)); }) : null;
+  document.querySelectorAll(EDGE_SEL).forEach((el) => {
+    el.addEventListener('scroll', () => syncScrollEdges(el), { passive: true });
+    if (edgeRO) edgeRO.observe(el);
+    new MutationObserver(() => queueScrollEdge(el)).observe(el, { childList: true, subtree: true });
+  });
+  function attachOverlayScrollbar(target, host, extraClass) {
+    if (!target || !host) return null;
+    const isWin = target === window;
+    const track = document.createElement('div');
+    track.className = 'ov-sb' + (extraClass ? ' ' + extraClass : '');
+    track.setAttribute('aria-hidden', 'true');
+    const thumb = document.createElement('div');
+    thumb.className = 'ov-sb-thumb';
+    track.appendChild(thumb);
+    host.appendChild(track);
+    let raf = 0, hideTimer = 0, dragging = false, pendingReveal = false;
+    const getMetrics = () => {
+      if (isWin) {
+        const de = document.documentElement;
+        return {
+          scrollHeight: Math.max(de.scrollHeight, document.body ? document.body.scrollHeight : 0),
+          clientHeight: window.innerHeight || de.clientHeight || 0,
+          scrollTop: window.scrollY || de.scrollTop || 0,
+        };
+      }
+      return { scrollHeight: target.scrollHeight, clientHeight: target.clientHeight, scrollTop: target.scrollTop };
+    };
+    const setScrollTop = (y) => { if (isWin) window.scrollTo(0, y); else target.scrollTop = y; };
+    const sync = () => {
+      raf = 0;
+      const wantReveal = pendingReveal;
+      pendingReveal = false;
+      const { scrollHeight, clientHeight, scrollTop } = getMetrics();
+      const maxScroll = scrollHeight - clientHeight;
+      const scrollable = maxScroll > 2 && clientHeight > 0;
+      track.classList.toggle('is-scrollable', scrollable);
+      if (!scrollable) {
+        clearTimeout(hideTimer);
+        track.classList.remove('is-active');
+        return;
+      }
+      const trackH = track.clientHeight;
+      if (trackH <= 0) return;
+      const thumbH = Math.max(28, Math.min(trackH, Math.round((clientHeight / scrollHeight) * trackH)));
+      const maxThumbY = Math.max(0, trackH - thumbH);
+      const ratio = maxScroll > 0 ? Math.max(0, Math.min(1, scrollTop / maxScroll)) : 0;
+      thumb.style.height = thumbH + 'px';
+      thumb.style.transform = 'translate3d(0,' + (ratio * maxThumbY).toFixed(1) + 'px,0)';
+      if (wantReveal && !(isWin && document.documentElement.classList.contains('overlay-open'))) {
+        track.classList.add('is-active');
+        clearTimeout(hideTimer);
+        if (!dragging) hideTimer = setTimeout(() => { track.classList.remove('is-active'); }, 900);
+      }
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(sync); };
+    const reveal = () => { pendingReveal = true; schedule(); };
+    target.addEventListener('scroll', reveal, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(schedule);
+      const els = isWin
+        ? [document.documentElement, document.body, document.querySelector('main')]
+        : [target, target.firstElementChild];
+      els.forEach((el) => { if (el) ro.observe(el); });
+    }
+    track.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const { scrollHeight, clientHeight } = getMetrics();
+      const maxScroll = scrollHeight - clientHeight;
+      const trackH = track.clientHeight;
+      if (maxScroll <= 2 || trackH <= 0) return;
+      e.preventDefault();
+      const thumbH = Math.max(28, Math.min(trackH, Math.round((clientHeight / scrollHeight) * trackH)));
+      const maxThumbY = Math.max(1, trackH - thumbH);
+      if (e.target !== thumb) {
+        const rect = track.getBoundingClientRect();
+        const ty = Math.max(0, Math.min(maxThumbY, e.clientY - rect.top - thumbH / 2));
+        setScrollTop((ty / maxThumbY) * maxScroll);
+      }
+      const startY = e.clientY, startTop = getMetrics().scrollTop;
+      dragging = true;
+      clearTimeout(hideTimer);
+      track.classList.add('is-dragging', 'is-active');
+      try { track.setPointerCapture(e.pointerId); } catch (_) {}
+      const onMove = (ev) => {
+        const dy = ev.clientY - startY;
+        const m = getMetrics(), ms = Math.max(0, m.scrollHeight - m.clientHeight);
+        setScrollTop(Math.max(0, Math.min(ms, startTop + (dy / maxThumbY) * ms)));
+      };
+      const onEnd = () => {
+        dragging = false;
+        track.classList.remove('is-dragging');
+        track.removeEventListener('pointermove', onMove);
+        track.removeEventListener('pointerup', onEnd);
+        track.removeEventListener('pointercancel', onEnd);
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => { track.classList.remove('is-active'); }, 900);
+      };
+      track.addEventListener('pointermove', onMove);
+      track.addEventListener('pointerup', onEnd);
+      track.addEventListener('pointercancel', onEnd);
+    });
+    schedule();
+    return { sync: schedule };
+  }
+  const pageOvSb = attachOverlayScrollbar(window, document.body, 'is-page');
+  const queueBoxForSb = document.querySelector('.queue-box');
+  const queueOvSb = queueBoxForSb ? attachOverlayScrollbar(queueBoxForSb, queueBoxForSb.parentElement, 'is-queue') : null;
   function openOverlay(box, preferred) {
     if (box.classList.contains('open')) return;
     overlayFocus.set(box, kbdNav ? document.activeElement : null);
     box.classList.add('open');
     box.querySelectorAll('.about-scroll, .acc-list, .pl-pick-list').forEach((el) => { el.scrollTop = 0; });
+    box.querySelectorAll(EDGE_SEL).forEach(queueScrollEdge);
     if (syncOverlayLock() === box) focusOverlay(box, preferred);
   }
   function closeOverlay(box) {
@@ -426,6 +573,7 @@
     const wasTop = topOverlay() === box;
     if (box.contains(document.activeElement)) document.activeElement.blur();
     box.classList.remove('open');
+    if (box.dataset.ephemeral) box.remove();
     const top = syncOverlayLock();
     const previous = overlayFocus.get(box);
     overlayFocus.delete(box);

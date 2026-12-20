@@ -384,7 +384,7 @@ internal fun PlayerActivity.showSearchHistoryDropdown(allowNonTouch: Boolean = f
         })
     }
     entries.add(DropEntry("", isDivider = true))
-    entries.add(DropEntry(tr("清空历史", "Clear history"), icon = MuzikoIcons.Kind.TRASH, muted = true) {
+    entries.add(DropEntry(tr("清空历史", "Clear"), icon = MuzikoIcons.Kind.TRASH, muted = true) {
         clearActiveSearchHistory()
     })
     showDropdownPopup(searchFieldBox, entries, alignRight = false, focusable = allowNonTouch, matchAnchorWidth = true)
@@ -502,6 +502,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
         activePlaylistQueueKey = pl.key
         activeLocalPlaylistId = localPl.id
         activeQueueTitle = localPl.name
+        trackAdapter.notifyDataSetChanged()
         if (openQueue) openNowPlaying(initialPanel = 1)
         return
     }
@@ -519,6 +520,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
                 playTracks(tracks, 0)
                 activePlaylistQueueKey = pl.key
                 activeQueueTitle = pl.title.ifEmpty { detailPl.title }
+                trackAdapter.notifyDataSetChanged()
                 if (openQueue) openNowPlaying(initialPanel = 1)
             }
         } catch (e: Throwable) {
@@ -645,10 +647,10 @@ internal fun PlayerActivity.loadCloudPlaylists(source: String, refresh: Boolean 
 internal fun PlayerActivity.showOnlinePlaylistContextMenu(anchor: View, pl: TrackItem, alignRight: Boolean = true) {
     val isLibDir = pl.source == "_libdir"
     val items = ArrayList<DropEntry>()
-    items.add(DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) { enterPlaylist(pl, openQueue = false) })
+    items.add(DropEntry(tr("立即播放", "Play"), icon = MuzikoIcons.Kind.PLAY) { enterPlaylist(pl, openQueue = false) })
     val localPl = if (pl.source == "_local") playlists.firstOrNull { it.id == pl.rid } else null
     if (!isLibDir && features.canWriteLibrary && (localPl == null || localPl.items.any { it.isDownloadable })) {
-        items.add(DropEntry(tr("下载歌单", "Download Playlist"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+        items.add(DropEntry(tr("下载歌单", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
             val dlDir = tr("歌单", "Playlists") + "/" + (localPl?.name ?: pl.title)
             if (localPl != null) enqueueDownloads(localPl.items, dlDir)
             else runIo {
@@ -662,7 +664,7 @@ internal fun PlayerActivity.showOnlinePlaylistContextMenu(anchor: View, pl: Trac
     fun addPush(srcs: List<String>, onPick: (String) -> Unit) {
         if (srcs.isEmpty()) return
         items.add(DropEntry("", isDivider = true))
-        for (s in srcs) items.add(DropEntry(tr("推至${features.sourceShortName(s)}", "Push ${features.sourceShortName(s)}"), icon = MuzikoIcons.Kind.EXT) { onPick(s) })
+        for (s in srcs) items.add(DropEntry(tr("推至${features.sourceShortName(s)}", "→${features.sourceShortName(s)}"), icon = MuzikoIcons.Kind.EXT) { onPick(s) })
     }
     if (localPl != null) {
         if (!libPushing && syncableTracks(localPl.items).isNotEmpty()) addPush(exportablePlaylistSources()) { pushPlaylist(it, name = localPl.name, rawItems = localPl.items) }
@@ -672,7 +674,7 @@ internal fun PlayerActivity.showOnlinePlaylistContextMenu(anchor: View, pl: Trac
     } else if (isLibDir) {
         if (!isPodcastDir(pl.rid) && !libPushing) addPush(exportablePlaylistSources()) { pushPlaylist(it, dir = pl.rid) }
     } else {
-        items.add(DropEntry(tr("存为歌单", "Save as Playlist"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { importOnlinePlaylistAsLocal(pl) })
+        items.add(DropEntry(tr("存为歌单", "Save"), icon = MuzikoIcons.Kind.PLAYLIST_ADD) { importOnlinePlaylistAsLocal(pl) })
         if (!libPushing) addPush(exportablePlaylistSources().filter { it != pl.source }) { pushPlaylist(it, name = pl.title, fromSource = pl.source, fromId = pl.rid) }
     }
     showDropdownPopup(anchor, items, alignRight = alignRight)
@@ -689,15 +691,12 @@ internal fun PlayerActivity.playTracks(list: List<TrackItem>, index: Int) {
         if (i == index) targetIdx = playable.size
         playable.add(item)
     }
-    val track = playable.getOrNull(targetIdx) ?: return
+    if (targetIdx !in playable.indices) return
     activePlaylistQueueKey = null
     activeLocalPlaylistId = ""
     activeQueueTitle = ""
     queueSortMode = ""
-    val savedSec = userStore.getProgressSec(track.key)
-    val resumeMs = if (savedSec > 5.0) (savedSec * 1000.0).toInt() else 0
-    eng.playList(playable, targetIdx, resumeMs)
-    if (resumeMs > 5000) toast(tr("已自动续播至 ${formatSec(resumeMs / 1000)}", "Resumed at ${formatSec(resumeMs / 1000)}"))
+    eng.playList(playable, targetIdx)
 }
 
 private fun PlayerActivity.podcastFeedOf(track: TrackItem): PodcastFeed? = if (track.kind == "podcast" && track.feedUrl.isNotEmpty()) {
@@ -743,12 +742,23 @@ private fun PlayerActivity.sortQueue(mode: String) {
     }
 }
 
+internal fun PlayerActivity.toggleNowPlayingPanel(panel: Int, fromMiniInfo: Boolean = false) {
+    val dlg = nowPlayingDialog?.takeIf { it.isShowing }
+    if (dlg != null) {
+        val cur = if (dlg.hasSplit && !dlg.isThreeCol && dlg.currentPanel != 1) 2 else dlg.currentPanel
+        if (dlg.isThreeCol || cur == panel || (fromMiniInfo && dlg.hasSplit)) dlg.dismiss() else dlg.switchPanelPublic(panel)
+        return
+    }
+    openNowPlaying(panel)
+}
+
 internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
     val eng = playerService?.engine ?: return
-    if (eng.currentTrack == null && eng.queue.isEmpty()) return
-    nowPlayingDialog?.dismiss()
+    nowPlayingDialog?.dismissImmediate()
     val prevFocus = currentFocus
-    nowPlayingDialog = NowPlayingDialog(
+    val fromDock = prevFocus != null && dockWrap.findFocus() === prevFocus
+    val dlg = NowPlayingDialog(
+        host = nowPlayingHost,
         ctx = this,
         engine = eng,
         themeProvider = { currentTheme },
@@ -756,28 +766,42 @@ internal fun PlayerActivity.openNowPlaying(initialPanel: Int = 0) {
         onToggleFavorite = { toggleFavorite(it) },
         onAddToPlaylist = { showPickOrCreatePlaylistDialog(it) },
         onToast = { toast(it) },
+        onOpenSettings = { showAboutDialog() },
+        hasUpdateBadge = { hasVisibleUpdateBadge() },
+        globalMenuEntries = { globalHeaderMenuEntries() },
+        onShowDropdown = { anchor, entries -> showDropdownPopup(anchor, entries, alignRight = true) },
+        dockOverflowProvider = { dockOverflowFlags() },
+        bottomInsetProvider = { dockWrap.height },
+        onPanelChanged = { updateMiniPlayer() },
         onDownload = if (features.canWriteLibrary) ({ track: TrackItem -> enqueueDownloads(listOf(track)) }) else null,
         onDeleteLocal = if (features.canWriteLibrary) ({ track: TrackItem -> confirmDeleteLocalTrack(track) }) else null,
         onBatchDownloadQueue = if (features.canWriteLibrary) ({ enqueueDownloads(eng.queue) }) else null,
         onSaveQueuePlaylist = { showCreatePlaylistDialog(eng.queue.filter { it.kind != "radio" && it.kind != "podcast" }, suggestedQueuePlaylistName()) },
         onShowTrackInfo = { showTrackInfoDialog(it) },
-        onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos) },
+        onQueueItemLongClick = { anchor, pos -> showTrackContextMenu(anchor, -1, pos, alignRight = true) },
         onRemoveFromQueue = { removeFromQueueSync(it) },
         onQueueCleared = { activeQueueTitle = ""; queueSortMode = "" },
         queueSortMode = { queueSortMode },
         onSortQueue = { sortQueue(it) },
+        onCancelDownload = { cancelDownloads() },
+        isVipUnlocked = { item ->
+            val vipSt = vips.firstOrNull { it.platform.equals(item.source, ignoreCase = true) }
+            if (vipSt != null) vipSt.loggedIn && vipSt.tokenState != "invalid" && (item.vipPlayable || item.vipTag.equals("VIP", ignoreCase = true)) else item.vipPlayable
+        },
         initialPanel = initialPanel
-    ).also {
-        it.setOnDismissListener {
+    )
+    nowPlayingDialog = dlg
+    dlg.setOnDismissListener {
+        val keepDock = dockWrap.findFocus() != null
+        listCardWrap.visibility = View.VISIBLE; updateTabStyles(); updateMiniPlayer(); syncBackCallback()
+        if (!keepDock) {
             restoreListFocusPending = true
-            if (prevFocus != null && prevFocus.isAttachedToWindow && prevFocus.isFocusable) {
-                prevFocus.post { prevFocus.requestFocus() }
-            } else {
-                restoreFocusAfterRefresh()
-            }
+            if (prevFocus != null && prevFocus.isAttachedToWindow && prevFocus.isFocusable) prevFocus.post { prevFocus.requestFocus() } else restoreFocusAfterRefresh()
         }
-        it.show()
     }
+    listCardWrap.visibility = View.INVISIBLE
+    dlg.show(autoFocus = !fromDock); updateTabStyles(); updateMiniPlayer(); syncBackCallback()
+    if (downloadRunning) syncNowPlayingDownloadBar()
 }
 
 private fun PlayerActivity.confirmDeleteLocalTrack(track: TrackItem) {
@@ -867,7 +891,7 @@ internal fun PlayerActivity.shouldCollapsePlainSources(plainLabels: List<String>
     if (plainLabels.size <= 1) return false
     val barW = searchBarBox.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))
     val avail = barW - dp(168)
-    val paint = android.graphics.Paint().apply { textSize = 14f * resources.displayMetrics.scaledDensity }
+    val paint = android.graphics.Paint().apply { textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f, resources.displayMetrics) }
     val plainW = plainLabels.sumOf { paint.measureText(it).toInt() + dp(20) }
     val regionW = regionLabels.sumOf { paint.measureText(it).toInt() + dp(32) }
     val expandedW = plainW + regionW + dp(10) + dp(2) * (plainLabels.size + regionLabels.size)
@@ -878,7 +902,7 @@ internal fun PlayerActivity.renderSearchLeftCapsule(block: (LinearLayout) -> Uni
     val hadFocus = searchLeftSlot.hasFocus()
     val host = prepareSearchLeftCapsule()
     block(host)
-    if (hadFocus) (host.getChildAt(0) ?: host).requestFocus()
+    if (hadFocus && !preservingBarFocus) (host.getChildAt(0) ?: host).requestFocus()
 }
 
 private fun PlayerActivity.prepareSearchLeftCapsule(): LinearLayout {
@@ -1073,13 +1097,13 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
         return
     }
     val fav = isTrackFavorited(item)
-    val favLabel = if (item.kind == "radio") tr("收藏电台", "Favorite") else tr("加入收藏", "Favorite")
+    val favLabel = if (item.kind == "radio") tr("收藏电台", "Like") else tr("加入收藏", "Like")
     val entries = ArrayList<DropEntry>()
-    entries.add(DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
+    entries.add(DropEntry(tr("立即播放", "Play"), icon = MuzikoIcons.Kind.PLAY) {
         if (queuePos >= 0) eng?.playIndex(queuePos) else onDataItemClick(dataIdx)
     })
     if (queuePos < 0 && !item.isLive) {
-        entries.add(DropEntry(tr("下一首播", "Play Next"), icon = MuzikoIcons.Kind.PLUS) {
+        entries.add(DropEntry(tr("下一首播", "Next"), icon = MuzikoIcons.Kind.PLUS) {
             val r = eng?.enqueueNext(item)
             if (r == 1 || r == 2) activeQueueTitle = ""
             when (r) {
@@ -1090,7 +1114,7 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
         })
     }
     entries.add(DropEntry(
-        if (fav) tr("取消收藏", "Unfavorite") else favLabel,
+        if (fav) tr("取消收藏", "Unlike") else favLabel,
         icon = if (fav) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
     ) { toggleFavorite(item) })
     if (item.kind != "radio") {
@@ -1104,15 +1128,15 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
         })
     }
     entries.add(DropEntry("", isDivider = true))
-    entries.add(DropEntry(tr("曲目详情", "Track Info"), icon = MuzikoIcons.Kind.INFO) {
+    entries.add(DropEntry(tr("曲目详情", "Info"), icon = MuzikoIcons.Kind.INFO) {
         showTrackInfoDialog(item)
     })
     if (queuePos >= 0) {
         entries.add(DropEntry("", isDivider = true))
-        entries.add(DropEntry(tr("移出队列", "Remove"), icon = MuzikoIcons.Kind.TRASH, destructive = true) { removeFromQueueSync(queuePos) })
+        entries.add(DropEntry(tr("移出队列", "Remove"), icon = MuzikoIcons.Kind.MINUS_CIRCLE, destructive = true) { removeFromQueueSync(queuePos) })
     } else if (features.canWriteLibrary && item.kind == "library" && item.localFile.isNotEmpty()) {
         entries.add(DropEntry("", isDivider = true))
-        entries.add(DropEntry(tr("从曲库删除", "Delete from library"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
+        entries.add(DropEntry(tr("删除曲目", "Delete"), icon = MuzikoIcons.Kind.TRASH, destructive = true) {
             confirmDeleteLocalTrack(item)
         })
     }
@@ -1120,6 +1144,8 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
 }
 
 private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
+    val dedupTag = "track_info"
+    if (MuzikoCardDialog.isTagShowing(this, dedupTag)) return
     val th = currentTheme
     val eng = playerService?.engine
     val isCur = eng?.currentTrack?.key == track.key
@@ -1153,6 +1179,9 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
     if (track.localFile.isNotEmpty()) rows.add(Triple(tr("本地路径", "File"), track.localFile, true))
     val seen = HashSet<String>()
     fun addUrl(lbl: String, u: String) { if (u.isNotEmpty() && seen.add(u)) rows.add(Triple(lbl, u, true)) }
+    if (isCur && eng?.currentPlaybackUrl?.isNotEmpty() == true) {
+        addUrl(if (eng.isProxied) tr("代理地址", "Proxy") else tr("播放地址", "Stream"), eng.currentPlaybackUrl)
+    }
     addUrl(tr("曲目地址", "Track"), track.url)
     addUrl(tr("直链地址", "Direct"), track.directUrl)
     addUrl(tr("来源地址", "Link"), track.rawUrl)
@@ -1161,7 +1190,7 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
     var dlgRef: Dialog? = null
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = cardBorderBg(th.card, th.line, dp(22))
+        background = if (!isTv) android.graphics.drawable.ColorDrawable(th.card) else cardBorderBg(th.card, th.line, dp(22))
         setPadding(dp(18), dp(16), dp(18), dp(16))
     }
     card.addView(dialogHeader(tr("曲目详情", "Track Info"), th, bottomPadDp = 10) { dlgRef?.dismiss() })
@@ -1172,19 +1201,14 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
     }
     fun addInfoRowView(lbl: String, value: String, copyable: Boolean, first: Boolean) {
         infoCard.addView(aboutCustomRow(lbl, th, first = first, flexibleValue = true) {
-            TextView(this@showTrackInfoDialog).apply {
+            focusableTextWrap(th, TextView(this@showTrackInfoDialog).apply {
                 text = value
                 textSize = 12.5f
                 setTextColor(th.text)
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.MIDDLE
-                if (copyable) {
-                    isFocusable = true
-                    background = focusableBg(Color.TRANSPARENT, dp(6), th.accent)
-                    setOnClickListener { copyToClipboard(value) }
-                }
-            }
+            }, if (copyable) ({ copyToClipboard(value) }) else null, wrapFlexible = true)
         })
     }
     rows.forEachIndexed { idx, (lbl, value, copyable) -> addInfoRowView(lbl, value, copyable, idx == 0) }
@@ -1194,11 +1218,11 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
         addView(infoCard)
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(12) })
     val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
-    foot.addView(dialogActionPill(tr("复制全部", "Copy All"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent)) {
+    foot.addView(dialogActionPill(tr("复制全部", "Copy All"), th.text, focusableBorderBg(th.bg, th.line, dp(18), th.accent), icon = "copy") {
         copyToClipboard(rows.joinToString("\n") { (l, v, _) -> "$l: $v" })
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
     card.addView(foot)
-    dlgRef = showCardDialog(card, maxWidthDp = 480)
+    dlgRef = showCardDialog(card, maxWidthDp = 500, fullScreen = true, sheetBgColor = th.card, dedupTag = dedupTag)
     if (isCur && eng?.isProxied == true && track.kind == "online" && track.source.isNotEmpty() && track.rid.isNotEmpty()) {
         val qVal = eng.audioQuality.value
         runIo {
@@ -1221,11 +1245,11 @@ private fun PlayerActivity.showTrackInfoDialog(track: TrackItem) {
 internal fun PlayerActivity.showPodcastFeedContextMenu(anchor: View, feed: PodcastFeed, dataIdx: Int, alignRight: Boolean = false) {
     val subbed = isPodcastSubscribed(feed.url)
     val entries = mutableListOf(
-        DropEntry(tr("立即播放", "Play Now"), icon = MuzikoIcons.Kind.PLAY) {
+        DropEntry(tr("立即播放", "Play"), icon = MuzikoIcons.Kind.PLAY) {
             enterPodcastChannel(feed, openQueue = false)
         }
     )
-    if (features.canWriteLibrary) entries.add(DropEntry(tr("下载频道", "Download Show"), icon = MuzikoIcons.Kind.DOWNLOAD) {
+    if (features.canWriteLibrary) entries.add(DropEntry(tr("下载频道", "Download"), icon = MuzikoIcons.Kind.DOWNLOAD) {
         runIo {
             runCatching { client.fetchPodcastEpisodes(feed) }
                 .onSuccess { eps -> main.post { enqueueDownloads(eps.map { it.copy(feedUrl = feed.url, feedName = feed.name.ifEmpty { it.artist }) }) } }
@@ -1233,10 +1257,10 @@ internal fun PlayerActivity.showPodcastFeedContextMenu(anchor: View, feed: Podca
         }
     })
     entries.add(DropEntry(
-        if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow Show"),
+        if (subbed) tr("取消订阅", "Unfollow") else tr("订阅频道", "Follow"),
         icon = if (subbed) MuzikoIcons.Kind.HEART_FILLED else MuzikoIcons.Kind.HEART_OUTLINE
     ) { togglePodcastSub(feed); renderActiveTab() })
-    if (feed.url.isNotEmpty()) entries.add(DropEntry(tr("复制链接", "Copy Link"), icon = MuzikoIcons.Kind.EXT) { copyToClipboard(feed.url) })
+    if (feed.url.isNotEmpty()) entries.add(DropEntry(tr("复制链接", "Copy"), icon = MuzikoIcons.Kind.EXT) { copyToClipboard(feed.url) })
     showDropdownPopup(anchor, entries, alignRight = alignRight, focusable = true)
 }
 
@@ -1268,9 +1292,8 @@ internal fun PlayerActivity.onDataItemClick(idx: Int) {
                 }
                 activeTab == "online" && onlineSearchMode -> {
                     requestNotificationPermOnce()
-                    val resumeSec = progressMap[item.key] ?: 0.0
                     activeQueueTitle = ""
-                    eng?.playInsertNext(item, if (resumeSec > 5.0) (resumeSec * 1000).toInt() else 0)
+                    eng?.playInsertNext(item)
                 }
                 else -> {
                     val playable = list.filter { it.kind != "playlist" }

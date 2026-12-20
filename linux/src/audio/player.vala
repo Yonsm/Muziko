@@ -25,6 +25,7 @@ namespace Muziko {
         public double volume { get { return user_store.volume; } }
         public GenericArray<VIPStatus> vips { get; private set; default = new GenericArray<VIPStatus> (); }
         public string active_playlist_key { get; set; default = ""; }
+        public string loading_playlist_key { get; set; default = ""; }
         public string queue_sort_mode = "";
 
         private Gst.Element? playbin = null;
@@ -50,12 +51,12 @@ namespace Muziko {
         private ulong bus_msg_handler_id = 0;
         private ulong source_setup_handler_id = 0;
         private uint stall_timer_id = 0;
-        private uint retry_next_timer_id = 0;
         private uint volume_save_timer_id = 0;
         private ulong net_handler_id = 0;
 
         public signal void track_changed ();
         public signal void playback_state_changed ();
+        public signal void playlist_loading_changed ();
         public signal void progress_updated (double pos, double dur);
         public signal void seeked (double pos);
         public signal void lyrics_updated ();
@@ -82,24 +83,29 @@ namespace Muziko {
             }
             var sort = user_store.sort;
             uint seq = ++play_seq;
+            loading_playlist_key = pl_key;
+            playlist_loading_changed ();
             new Thread<void> ("muziko-pl-open", () => {
                 try {
                     TrackItem? meta;
                     var tracks = new MuzikoClient ().fetch_online_playlist_detail (source, id, "", limit, 0, out meta);
                     string pl_title = meta != null ? meta.title : "";
                     Idle.add (() => {
+                        if (loading_playlist_key == pl_key) { loading_playlist_key = ""; playlist_loading_changed (); }
                         if (is_shutdown || seq != play_seq) return Source.REMOVE;
                         if (tracks.length == 0) { toast_requested (source == "_libdir" ? tr ("该目录暂无曲目", "No tracks in this folder") : tr ("该歌单暂无曲目", "No tracks in this playlist"), false); return Source.REMOVE; }
                         tracks = UserStore.sort_tracks (tracks, sort);
                         play_list (tracks, 0);
                         active_playlist_key = pl_key;
                         active_queue_title = pl_title;
+                        playback_state_changed ();
                         if (open_queue) open_queue_requested ();
                         return Source.REMOVE;
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
                     Idle.add (() => {
+                        if (loading_playlist_key == pl_key) { loading_playlist_key = ""; playlist_loading_changed (); }
                         if (is_shutdown || seq != play_seq) return Source.REMOVE;
                         toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
                         return Source.REMOVE;
@@ -166,9 +172,6 @@ namespace Muziko {
             }
         }
 
-        private void clear_retry_next_timer () {
-            if (retry_next_timer_id > 0) { Source.remove (retry_next_timer_id); retry_next_timer_id = 0; }
-        }
 
         public void shutdown () {
             is_shutdown = true;
@@ -176,7 +179,6 @@ namespace Muziko {
             wants_play = false;
             play_seq++;
             clear_stall_timer ();
-            clear_retry_next_timer ();
             flush_volume_save ();
             if (net_handler_id > 0) {
                 NetworkMonitor.get_default ().disconnect (net_handler_id);
@@ -610,14 +612,13 @@ namespace Muziko {
             if (track.kind != "radio") {
                 var saved = user_store.progress.lookup (active_track_key);
                 bool finished = saved != null && saved.played;
-                if (saved != null && !finished && saved.position > 5.0) {
+                if (saved != null && !finished && saved.position > 3.0) {
                     pending_resume = saved.position;
-                } else if (!finished && resume_from_queue > 5.0) {
+                } else if (!finished && resume_from_queue > 3.0) {
                     pending_resume = resume_from_queue;
                 }
             }
 
-            clear_retry_next_timer ();
             reset_pipeline ();
 
             track_changed ();
@@ -831,13 +832,14 @@ namespace Muziko {
             double clamped = sec < 0.0 ? 0.0 : sec;
             if (duration > 0.0 && clamped > duration) clamped = duration;
             int64 ns = (int64) (clamped * Gst.SECOND);
-            playbin.seek (
+            if (!playbin.seek (
                 current_speed (),
                 Gst.Format.TIME,
                 Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
                 Gst.SeekType.SET, ns,
                 Gst.SeekType.NONE, -1
-            );
+            )) return;
+            pending_resume = 0.0;
             position = clamped;
             progress_updated (position, duration);
             seeked (position);
@@ -1078,13 +1080,10 @@ namespace Muziko {
             }
 
             // 播客断点续播触发
-            if (pending_resume > 5.0 && duration > 0.0) {
-                double target = pending_resume;
-                pending_resume = 0.0;
-                if (target < duration - 5.0) {
-                    seek (target);
-                    toast_requested (tr (@"已续播至 $(format_time (target))", @"Resumed at $(format_time (target))"), false);
-                }
+            if (pending_resume > 3.0 && position > 3.0) pending_resume = 0.0;
+            if (pending_resume > 3.0 && duration > 0.0) {
+                if (pending_resume < duration - 2.0) seek (pending_resume);
+                else pending_resume = 0.0;
             }
 
             // 同步歌词高亮索引
@@ -1153,7 +1152,7 @@ namespace Muziko {
                     }
                     break;
                 case Gst.MessageType.EOS:
-                    if (!has_started_playback) break;
+                    if (!wants_play || !has_started_playback) break;
                     clear_stall_timer ();
                     var eos_t = current_track ();
                     if (eos_t != null && (eos_t.kind == "radio" || (duration > 20.0 && position > 1.0 && position < duration - 10.0 && position < duration * 0.95))) {
@@ -1181,7 +1180,7 @@ namespace Muziko {
             if (seq != play_seq || !wants_play) return;
             var track = current_track ();
             if (track == null) return;
-            if (track.kind != "radio" && position > 5.0 && pending_resume <= 0.0) {
+            if (track.kind != "radio" && position > 3.0 && pending_resume <= 0.0) {
                 pending_resume = position;
             }
 
@@ -1210,7 +1209,7 @@ namespace Muziko {
                 }
                 if (retry_stage < 2 && !user_store.force_proxy) {
                     retry_stage = 2;
-                    var q = config.audio_quality == AudioQuality.LOSSLESS ? AudioQuality.HIGH : config.audio_quality;
+                    var q = (track.kind == "online" && config.audio_quality == AudioQuality.LOSSLESS) ? AudioQuality.HIGH : config.audio_quality;
                     toast_requested (q != config.audio_quality ? tr ("直连失败，正在切换代理并临时降为高品…", "Direct stream failed, switching to proxy (High)…") : tr ("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"), false);
                     dispatch_retry (track, q, true, true, tr ("代理回退失败", "Proxy fallback failed"));
                     return;
@@ -1219,6 +1218,7 @@ namespace Muziko {
 
             if (!used_quality_fallback && track.kind == "online" && config.audio_quality != AudioQuality.STANDARD) {
                 used_quality_fallback = true;
+                toast_requested (tr ("当前音质暂不可播，正在降为标准音质重试…", "Current quality unavailable, retrying in Standard…"), false);
                 dispatch_retry (track, AudioQuality.STANDARD, true, true, tr ("标准音质回退失败", "Standard quality fallback failed"));
                 return;
             }
@@ -1255,16 +1255,29 @@ namespace Muziko {
             playback_state_changed ();
 
             var cur = current_track ();
-            bool is_radio = cur != null && cur.kind == "radio";
-            if (user_store.queue.length > 1 && consec_errors < 3 && !is_radio) {
+            int len = (int) user_store.queue.length;
+            int index = user_store.queue_index;
+            int target = -1;
+            if (cur != null && cur.kind != "radio" && len > 1 && consec_errors < 3 && config.play_mode != PlayMode.SINGLE) {
+                if (config.play_mode == PlayMode.SHUFFLE && cur.kind != "podcast") {
+                    target = (index + Random.int_range (1, len)) % len;
+                } else if (config.play_mode == PlayMode.SHUFFLE) {
+                    int count = 0;
+                    for (int i = 0; i < len; i++) {
+                        if (i == index || user_store.queue[i].kind != "podcast") continue;
+                        if (Random.int_range (0, ++count) == 0) target = i;
+                    }
+                } else {
+                    int next = (index + 1) % len;
+                    if ((next != 0 || config.play_mode != PlayMode.ORDER) &&
+                        (cur.kind != "podcast" || user_store.queue[next].kind == "podcast")) target = next;
+                }
+            }
+            if (target >= 0) {
                 toast_requested (tr (@"播放失败（$err_msg），已自动切换下一首", @"Playback failed ($err_msg), skipped to next"), true);
-                clear_retry_next_timer ();
-                retry_next_timer_id = Timeout.add (800, () => {
-                    retry_next_timer_id = 0;
-                    if (seq == play_seq) play_next (false);
-                    return Source.REMOVE;
-                });
+                play_index (target);
             } else {
+                consec_errors = 0;
                 toast_requested (tr (@"当前音频暂时无法播放：$err_msg", @"Unable to play: $err_msg"), true);
             }
         }

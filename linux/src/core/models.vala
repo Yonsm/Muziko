@@ -48,10 +48,10 @@ namespace Muziko {
 
         public string label () {
             switch (this) {
-                case SINGLE: return tr ("单曲循环", "Repeat One");
-                case SHUFFLE: return tr ("随机播放", "Shuffle");
-                case ORDER: return tr ("顺序播放", "Sequential");
-                default: return tr ("列表循环", "Repeat All");
+                case SINGLE: return tr ("单曲", "Single");
+                case SHUFFLE: return tr ("随机", "Shuffle");
+                case ORDER: return tr ("顺序", "Order");
+                default: return tr ("循环", "Repeat");
             }
         }
 
@@ -152,7 +152,7 @@ namespace Muziko {
         public string source_badge () {
             if (kind == "radio") return source.length > 0 ? lookup_source_name (source, "radio") : tr ("电台", "Radio");
             if (kind == "podcast") return source.length > 0 ? lookup_source_name (source, "podcast") : tr ("播客", "Podcast");
-            return kind == "library" ? tr ("曲库", "Library") : provider_short_name (source);
+            return kind == "library" ? tr ("曲库", "Lib") : provider_short_name (source);
         }
 
         public string subtitle () {
@@ -459,6 +459,16 @@ namespace Muziko {
         public bool received { get; set; default = false; }
         public ServiceSummary? health { get; set; default = null; }
         public GenericArray<VIPStatus>? vips { get; set; default = null; }
+    }
+
+    public class UpdateInfo : Object {
+        public string current_version = ""; public string latest_version = ""; public bool has_update = false;
+        public string published_at = ""; public string release_notes = ""; public string release_url = "";
+        public string download_url = ""; public string asset_name = ""; public int64 asset_size = 0;
+        public string current_ver () { var v = current_version.strip (); return v.length > 0 ? v : BuildInfo.version ().strip (); }
+        public string latest_ver () { return latest_version.strip (); }
+        public string preferred_url () { var dl = download_url.strip (); return dl.length > 0 ? dl : release_url.strip (); }
+        public bool is_actionable (UserStore store) { var lat = latest_ver (); return has_update && lat.length > 0 && lat != store.ignored_update_version.strip (); }
     }
 
     public class ServiceSummary : Object {

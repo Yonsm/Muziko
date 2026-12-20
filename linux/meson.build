@@ -88,6 +88,8 @@ sources = [
   'src/ui/dialogs/member_dialog.vala',
   'src/ui/dialogs/playlist_dialog.vala',
   'src/ui/dialogs/about_dialog.vala',
+  'src/ui/dialogs/sources_dialog.vala',
+  'src/ui/dialogs/update_dialog.vala',
   'src/ui/window.vala',
   resources,
 ]

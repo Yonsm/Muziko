@@ -54,6 +54,7 @@ class PlaybackEngine(context: Context) {
     }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val urlExecutor = java.util.concurrent.Executors.newFixedThreadPool(3)
+    private val releaseExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val queueSaveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val listeners = LinkedHashSet<Listener>()
 
@@ -66,6 +67,8 @@ class PlaybackEngine(context: Context) {
     var isPlaying: Boolean = false
         private set
     @Volatile var isProxied: Boolean = false
+        private set
+    @Volatile var currentPlaybackUrl: String = ""
         private set
     var isBuffering: Boolean = false
         private set
@@ -293,14 +296,14 @@ class PlaybackEngine(context: Context) {
         return idx
     }
 
-    fun playList(tracks: List<TrackItem>, startIndex: Int, resumeAtMs: Int = 0) {
+    fun playList(tracks: List<TrackItem>, startIndex: Int) {
         if (tracks.isEmpty()) return
         queue.clear()
         queue.addAll(tracks)
         currentIndex = startIndex.coerceIn(0, queue.lastIndex)
         saveQueue()
         consecutiveFailures = 0
-        playCurrent(stage = 0, resumeAtMs = resumeAtMs)
+        playCurrent(stage = 0, resumeAtMs = 0)
     }
 
     fun playIndex(index: Int) {
@@ -311,9 +314,9 @@ class PlaybackEngine(context: Context) {
         playCurrent(stage = 0, resumeAtMs = 0)
     }
 
-    fun playInsertNext(track: TrackItem, resumeAtMs: Int = 0) {
+    fun playInsertNext(track: TrackItem) {
         if (queue.isEmpty()) {
-            playList(listOf(track), 0, resumeAtMs)
+            playList(listOf(track), 0)
             return
         }
         val existing = queue.indexOfFirst { it.key == track.key }
@@ -330,7 +333,7 @@ class PlaybackEngine(context: Context) {
         currentIndex = insertIdx
         saveQueue()
         consecutiveFailures = 0
-        playCurrent(stage = 0, resumeAtMs = resumeAtMs)
+        playCurrent(stage = 0, resumeAtMs = 0)
     }
 
     fun enqueueNext(track: TrackItem): Int {
@@ -379,7 +382,6 @@ class PlaybackEngine(context: Context) {
         userPaused = true
         pendingPlayOnFocusGain = false
         pausedByTransientFocusLoss = false
-        isPrepared = false
         releasePlayer()
         abandonAudioFocus()
         activeTrack = null
@@ -387,6 +389,7 @@ class PlaybackEngine(context: Context) {
         currentIndex = -1
         isPlaying = false
         isProxied = false
+        currentPlaybackUrl = ""
         isBuffering = false
         clearStallWatchdog()
         stopProgressTicker()
@@ -558,6 +561,10 @@ class PlaybackEngine(context: Context) {
                 return
             }
         }
+        startSelectedTrack()
+    }
+
+    private fun startSelectedTrack() {
         saveQueue()
         playCurrent(stage = 0, resumeAtMs = 0)
     }
@@ -614,10 +621,10 @@ class PlaybackEngine(context: Context) {
         flushActiveProgress()
         playSeq++
         userPaused = true
-        isPrepared = false
         releasePlayer()
         abandonAudioFocus()
         urlExecutor.shutdownNow()
+        releaseExecutor.shutdown()
         queueSaveExecutor.shutdown()
     }
 
@@ -633,11 +640,11 @@ class PlaybackEngine(context: Context) {
         val effectiveResumeMs = if (resumeAtMs > 0 || track.isLive) resumeAtMs else (resumePositionProvider?.invoke(track) ?: 0)
         activeTrack = track
         retryStage = stage
-        isPrepared = false
         userPaused = false
         pausedByTransientFocusLoss = false
         pendingPlayOnFocusGain = false
         isProxied = false
+        currentPlaybackUrl = ""
         currentPositionMs = effectiveResumeMs
         durationMs = 0
         lyrics = emptyList()
@@ -675,7 +682,11 @@ class PlaybackEngine(context: Context) {
         }
         val fresh = stage >= 1
         val proxy = stage >= 2 || forceProxy
-        val quality = if (stage >= 2 && audioQuality == AudioQuality.LOSSLESS) AudioQuality.HIGH else audioQuality
+        val quality = when {
+            stage >= 3 -> AudioQuality.STANDARD
+            stage >= 2 && audioQuality == AudioQuality.LOSSLESS -> AudioQuality.HIGH
+            else -> audioQuality
+        }
         val nextTrack = if (stage == 0) peekNextOnlineTrack() else null
         urlExecutor.execute {
             val result = runCatching { resolver(track, quality, fresh, proxy, nextTrack) }
@@ -712,6 +723,7 @@ class PlaybackEngine(context: Context) {
 
     private fun startMediaPlayer(seq: Int, track: TrackItem, targetUrl: String, headers: Map<String, String>, effectiveResumeMs: Int) {
         isProxied = targetUrl.contains("/net/")
+        currentPlaybackUrl = targetUrl
         val mp = MediaPlayer().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -720,24 +732,21 @@ class PlaybackEngine(context: Context) {
                     .build()
             )
             setOnPreparedListener { ready ->
-                if (seq != playSeq || userPaused || !hasAudioFocus) {
-                    // 晚到回调守卫：会话失效、用户已暂停或焦点已丢失时绝不自动开播
-                    try { ready.pause() } catch (_: Throwable) {}
-                    if (seq == playSeq) {
-                        this@PlaybackEngine.isBuffering = false
-                        this@PlaybackEngine.isPlaying = false
-                        notifyState()
-                    }
+                if (seq != playSeq) return@setOnPreparedListener
+                if (userPaused || !hasAudioFocus) {
+                    this@PlaybackEngine.isBuffering = false
+                    this@PlaybackEngine.isPlaying = false
+                    notifyState()
                     return@setOnPreparedListener
                 }
                 isPrepared = true
-                consecutiveFailures = 0
                 durationMs = if (track.isLive) 0 else ready.duration.coerceAtLeast(0)
                 if (effectiveResumeMs > 2_000 && !track.isLive && (durationMs <= 0 || effectiveResumeMs < durationMs - 2_000)) {
                     try { ready.seekTo(effectiveResumeMs) } catch (_: Throwable) {}
                 }
                 try {
                     ready.start()
+                    consecutiveFailures = 0
                     applySpeedToPlayer()
                     clearStallWatchdog()
                     this@PlaybackEngine.isBuffering = false
@@ -770,6 +779,10 @@ class PlaybackEngine(context: Context) {
                 clearStallWatchdog()
                 stopProgressTicker()
                 val t = activeTrack
+                if (t != null && t.isLive) {
+                    handleFailure(seq, tr("直播流中断", "Live stream interrupted"))
+                    return@setOnCompletionListener
+                }
                 val pos = try { mp.currentPosition.coerceAtLeast(currentPositionMs) } catch (_: Throwable) { currentPositionMs }
                 if (t != null && !t.isLive && durationMs > 20_000 && pos in 1..(durationMs - 10_000) && pos < durationMs * 95L / 100L) {
                     currentPositionMs = pos
@@ -811,11 +824,12 @@ class PlaybackEngine(context: Context) {
     private fun handleFailure(seq: Int, reason: String) {
         if (seq != playSeq || userPaused) return
         val track = currentTrack ?: return
-        isPrepared = false
+        clearStallWatchdog()
         isBuffering = false
         isPlaying = false
         stopProgressTicker()
         if (track.kind != "library" && !isNetworkOnline()) {
+            playSeq++
             releasePlayer()
             waitingNetworkResume = true
             notifyToast(tr("网络已断开，恢复后自动续播", "Network offline — will resume when back online"))
@@ -830,19 +844,35 @@ class PlaybackEngine(context: Context) {
                 return
             }
             if (retryStage < 2 && !forceProxy) {
-                notifyToast(if (audioQuality == AudioQuality.LOSSLESS) tr("直连受限，正在切换代理并临时降为高品…", "Direct failed, retrying via proxy (High)…") else tr("直连受限，正在切换代理重试…", "Direct stream failed, retrying via proxy…"))
+                notifyToast(if (track.kind == "online" && audioQuality == AudioQuality.LOSSLESS) tr("直连受限，正在切换代理并临时降为高品…", "Direct failed, retrying via proxy (High)…") else tr("直连受限，正在切换代理重试…", "Direct stream failed, retrying via proxy…"))
                 playCurrent(stage = 2, resumeAtMs = currentPositionMs)
+                return
+            }
+            if (retryStage < 3 && track.kind == "online" && audioQuality != AudioQuality.STANDARD) {
+                notifyToast(tr("当前音质暂不可播，正在降为标准音质重试…", "Current quality unavailable, retrying in Standard…"))
+                playCurrent(stage = 3, resumeAtMs = currentPositionMs)
                 return
             }
         }
         consecutiveFailures++
-        val nextTrack = queue.getOrNull((currentIndex + 1) % queue.size)
-        if (consecutiveFailures < 3 && queue.size > 1 && playMode != PlayMode.SINGLE && (track.kind != "podcast" || nextTrack?.kind == "podcast")) {
+        val target = when {
+            consecutiveFailures >= 3 || queue.size < 2 || playMode == PlayMode.SINGLE || track.isLive -> null
+            playMode == PlayMode.ORDER && currentIndex == queue.lastIndex -> null
+            playMode == PlayMode.SHUFFLE && track.kind == "podcast" ->
+                queue.indices.filter { it != currentIndex && queue[it].kind == "podcast" }.randomOrNull()
+            playMode == PlayMode.SHUFFLE -> (currentIndex + Random.nextInt(1, queue.size)) % queue.size
+            else -> ((currentIndex + 1) % queue.size).takeIf { track.kind != "podcast" || queue[it].kind == "podcast" }
+        }
+        if (target != null) {
             notifyToast(tr("「${track.title}」播放失败，已自动跳至下一首", "Failed to play \"${track.title}\", skipping to next"))
-            next(userInitiated = false)
+            currentIndex = target
+            startSelectedTrack()
         } else {
             notifyToast(tr("「${track.title}」播放失败：$reason", "Failed to play \"${track.title}\": $reason"))
             consecutiveFailures = 0
+            playSeq++
+            releasePlayer()
+            abandonAudioFocus()
             notifyState()
         }
     }
@@ -869,12 +899,18 @@ class PlaybackEngine(context: Context) {
     }
 
     private fun releasePlayer() {
+        val prepared = isPrepared
         isPrepared = false
-        player?.let { mp ->
-            try { mp.reset() } catch (_: Throwable) {}
-            try { mp.release() } catch (_: Throwable) {}
-        }
+        val mp = player ?: return
         player = null
+        // 网络准备中的 release 可能等待连接超时，已起播的实例则需立即停音。
+        val release = Runnable { runCatching { mp.release() } }
+        if (prepared) return release.run()
+        try {
+            releaseExecutor.execute(release)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            release.run()
+        }
     }
 
     private fun requestAudioFocus(): Int {
@@ -916,11 +952,12 @@ class PlaybackEngine(context: Context) {
     fun reloadFromStore() {
         playSeq++
         userPaused = true
-        isPrepared = false
         releasePlayer()
         abandonAudioFocus()
         activeTrack = null
         isPlaying = false
+        isProxied = false
+        currentPlaybackUrl = ""
         isBuffering = false
         stopProgressTicker()
         currentPositionMs = 0

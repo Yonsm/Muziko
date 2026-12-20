@@ -2,24 +2,25 @@
   function pausePlayback() {
     ++playbackRequest;
     state.wantsPlayback = false;
+    state.waitOnlineResume = false;
+    state.consecErrors = 0;
     clearTimeout(autoSkipTimer);
     autoSkipTimer = null;
     clearStallTimer();
     audio.pause();
+    if (hlsInst && audio.readyState === 0) destroyHls();
     setBuffering(false);
     setPlayIcon(false);
     applyPendingSwUpdate();
   }
   async function resumePlayback() {
     state.wantsPlayback = true;
-    const request = ++playbackRequest, seq = state.playSeq;
-    const pending = () => request === playbackRequest && seq === state.playSeq && state.wantsPlayback;
-    if (!audio.hasAttribute('src')) {
+    if (!audio.hasAttribute('src') || (state.mediaItem?.kind === 'radio' && audio.ended)) {
       if (state.queue.length) {
         const idx = state.current >= 0 && state.current < state.queue.length ? state.current : 0;
         const resumePos = state.queue[idx] === state.mediaItem ? state.pendingResume : null;
         playIndex(idx);
-        if (resumePos !== null) armRouteResume(state.playSeq, resumePos, false);
+        if (resumePos !== null) armRouteResume(state.playSeq, resumePos);
         return;
       }
       const list = currentTabPlayableList();
@@ -30,7 +31,7 @@
       const feed = firstVisiblePodcastFeed();
       if (feed) { enterPodcast(feed, false); return; }
       showToast(tr('暂无可播放内容', 'Nothing to play'));
-      if (pending()) pausePlayback();
+      pausePlayback();
       return;
     }
     if (audio.error) {
@@ -39,16 +40,20 @@
       if (cur && needsHlsFor(cur, url) && state.current >= 0 && state.current < state.queue.length) {
         const resumePos = cur.kind !== 'radio' ? currentRoutePosition() : null;
         playIndex(state.current);
-        if (resumePos !== null) armRouteResume(state.playSeq, resumePos, false);
+        if (resumePos !== null) armRouteResume(state.playSeq, resumePos);
         return;
       }
-      if (cur && cur.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
+      if (cur && cur.kind !== 'radio') armRouteResume(state.playSeq, currentRoutePosition());
       if (url) audio.src = url;
       audio.load();
     }
+    return playLoadedMedia();
+  }
+  async function playLoadedMedia() {
+    const request = ++playbackRequest, seq = state.playSeq;
     try { await audio.play(); }
     catch (err) {
-      if (!pending() || err.name === 'AbortError' || audio.error) return;
+      if (request !== playbackRequest || seq !== state.playSeq || !state.wantsPlayback || err.name === 'AbortError' || audio.error) return;
       pausePlayback();
       showToast(tr('播放失败：', 'Playback failed: ') + err.message, true);
     }
@@ -105,7 +110,7 @@
     const idx = peekNextIndex();
     if (idx < 0) return;
     const item = state.queue[idx];
-    if (!item || item.kind === 'radio' || item.kind === 'library') return;
+    if (!item || item.kind !== 'online') return;
     const key = itemKey(item);
     if (!key || key === prefetchedKey) return;
     prefetchedKey = key;
@@ -118,11 +123,8 @@
 
   if ($('btnLoadMore')) $('btnLoadMore').onclick = loadMoreBoard;
   $('btnPlay').onclick = togglePlay;
-  $('sheetPlay').onclick = togglePlay;
   $('btnPrev').onclick = playPrev;
-  $('sheetPrev').onclick = playPrev;
   $('btnNext').onclick = () => playNext(false);
-  $('sheetNext').onclick = () => playNext(false);
 
 
   if ($('mineFilterForm')) $('mineFilterForm').onsubmit = (e) => {
@@ -136,17 +138,17 @@
     }
   };
   if ($('mineFilter')) $('mineFilter').addEventListener('input', () => renderFavOrHist(true));
-  if ($('sheetDownload')) $('sheetDownload').onclick = () => {
-    const item = currentTrack();
-    if (item) enqueueDownloads([item]);
-  };
-  if ($('sheetInfo')) $('sheetInfo').onclick = () => { const item = currentTrack(); if (item) openTrackInfo(item); };
-  if ($('sheetDelete')) $('sheetDelete').onclick = async (e) => {
+  const dlCurrent = () => { const item = currentTrack(); if (item) enqueueDownloads([item]); };
+  const infoCurrent = () => { const item = currentTrack(); if (item) openTrackInfo(item); };
+  const delCurrent = async (e) => {
     const btn = e.currentTarget, item = currentTrack();
     if (!item || item.kind !== 'library' || !item.file || btn.disabled) return;
     btn.disabled = true;
     try { await deleteLocalTrackItem(item); } finally { btn.disabled = false; }
   };
+  if ($('embDownload')) $('embDownload').onclick = dlCurrent;
+  if ($('embInfo')) $('embInfo').onclick = infoCurrent;
+  if ($('embDelete')) $('embDelete').onclick = delCurrent;
   function suggestedQueuePlaylistName() {
     return (state.queue && state.queue._title) || '';
   }
@@ -169,8 +171,8 @@
     timeUI.cur = timeUI.tot = '00:00';
     timeUI.val = timeUI.buf = -1;
     timeUI.live = false;
-    [elCurTime, elTotTime, elSheetCurTime, elSheetTotTime].forEach((el) => { if (el) el.textContent = '00:00'; });
-    [$('seekBar'), $('sheetSeekBar')].forEach((bar) => { if (bar) { bar.value = '0'; bar.style.setProperty('--buf', '0%'); } });
+    [elCurTime, elTotTime].forEach((el) => { if (el) el.textContent = '00:00'; });
+    if ($('seekBar')) { $('seekBar').value = '0'; $('seekBar').style.setProperty('--buf', '0%'); }
     updateSeekVisual(0);
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = null;
@@ -198,28 +200,22 @@
 
   function updateSeekVisual(pct) {
     $('seekBar').style.setProperty('--pct', pct + '%');
-    if ($('sheetSeekBar')) $('sheetSeekBar').style.setProperty('--pct', pct + '%');
   }
-  [$('seekBar'), $('sheetSeekBar')].forEach((bar) => {
-    if (!bar) return;
+  if ($('seekBar')) {
+    const bar = $('seekBar');
     bar.addEventListener('input', () => {
       state.seeking = true;
-      const v = bar.value;
-      $('seekBar').value = v;
-      if ($('sheetSeekBar')) $('sheetSeekBar').value = v;
-      const pct = parseInt(v, 10) / 10;
+      const pct = parseInt(bar.value, 10) / 10;
       updateSeekVisual(pct);
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        const t = fmtTime((pct / 100) * audio.duration);
-        $('curTime').textContent = t;
-        if ($('sheetCurTime')) $('sheetCurTime').textContent = t;
+        $('curTime').textContent = fmtTime((pct / 100) * audio.duration);
       }
     });
     bar.addEventListener('change', () => {
       seekPlayback((parseInt(bar.value, 10) / 1000) * audio.duration);
       state.seeking = false;
     });
-  });
+  }
   [$('volBar'), $('sheetVolBar')].forEach((bar) => {
     if (bar) bar.addEventListener('input', () => setVolumeUI(parseFloat(bar.value)));
   });
@@ -248,18 +244,22 @@
         showToast(tr('音频流缓冲超时，请稍后重试', 'Stream buffering timed out'), true);
         return;
       }
-      if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
-      const useProxy = state.usedProxyFallback || state.forceProxy || (item.kind === 'online' && item.url && item.url.includes('/net/')) || !!(item.directUrl && item.url);
-      if (useProxy && !state.forceProxy) state.usedProxyFallback = true;
+      if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition());
+      const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
+      const useProxy = state.playProxied || onlineRoute || !!(item.directUrl && item.url);
+      if (onlineRoute) {
+        const nextQ = stallRetries >= 2 ? '128k' : (state.effectiveQuality === 'lossless' ? '320k' : state.effectiveQuality);
+        if (nextQ !== state.effectiveQuality) { state.effectiveQuality = nextQ; renderBigMetaTags(item); }
+      }
       const url = resolvedPlayUrl(item, useProxy, state.effectiveQuality, true);
       if (url) audio.src = url;
       audio.load();
       resumePlayback();
     }, waitMs);
   }
-  audio.addEventListener('loadstart', () => { if (currentTrack()) setBuffering(true); });
-  audio.addEventListener('waiting', () => { if (currentTrack()) { setBuffering(true); armStallTimer(); } });
-  audio.addEventListener('stalled', () => { if (currentTrack() && !hlsInst) { if (audio.readyState < 3) setBuffering(true); armStallTimer(); } });
+  audio.addEventListener('loadstart', () => { if (state.wantsPlayback) { setBuffering(true); armStallTimer(); } });
+  audio.addEventListener('waiting', () => { if (state.wantsPlayback) { setBuffering(true); armStallTimer(); } });
+  audio.addEventListener('stalled', () => { if (state.wantsPlayback && !hlsInst) { if (audio.readyState < 3) setBuffering(true); armStallTimer(); } });
   audio.addEventListener('canplay', () => { clearStallTimer(); setBuffering(false); });
   audio.addEventListener('emptied', () => { clearStallTimer(); setBuffering(false); });
   audio.addEventListener('loadedmetadata', () => { trackRoutePosition(); updateMediaSessionPosition(); syncTransportStates(); });
@@ -271,6 +271,7 @@
     setPlayIcon(true);
   });
   audio.addEventListener('playing', () => {
+    if (!state.wantsPlayback || audio.paused || audio.ended) return;
     clearStallTimer();
     stallRetries = 0;
     retriedOnce = false;
@@ -287,7 +288,7 @@
   audio.addEventListener('pause', () => {
     clearStallTimer();
     if (!audio.paused || !state.mediaItem) return;
-    if (!isSwitchingTrack && !audio.ended && audio.readyState > 0) state.wantsPlayback = false;
+    if (!isSwitchingTrack && !audio.ended && !audio.error && audio.readyState > 0) state.wantsPlayback = false;
     trackRoutePosition();
     setBuffering(false);
     setPlayIcon(false);
@@ -299,6 +300,14 @@
     clearStallTimer();
     if (!audio.ended || !state.mediaItem || !state.wantsPlayback) return;
     setBuffering(false);
+    if (state.mediaItem.kind === 'radio') {
+      const url = proxyFallbackUrl(state.mediaItem);
+      if (url && hlsInst) { hlsInst.loadSource(url); return; }
+      if (url) { audio.src = url; audio.load(); resumePlayback(); return; }
+      pausePlayback();
+      showToast(tr('直播流已中断，请稍后重试', 'Live stream interrupted'), true);
+      return;
+    }
     saveCurrentProgress();
     saveQueueState(false);
     playNext(true);
@@ -349,31 +358,28 @@
     }
     const reroute = (url) => {
       if (!stillFailed()) return;
-      if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition(), false);
+      if (item.kind !== 'radio') armRouteResume(seq, currentRoutePosition());
       if (url) audio.src = url;
       audio.load();
       resumePlayback();
     };
     // 网络抖动先原地刷新直链重试一次，再降档或走代理。
-    if (!retriedOnce && error.code !== 4) {
+    if (!retriedOnce && item.kind === 'online' && error.code !== 4) {
       retriedOnce = true;
       clearTimeout(autoSkipTimer);
-      autoSkipTimer = setTimeout(() => { autoSkipTimer = null; reroute(resolvedPlayUrl(item, state.usedProxyFallback, state.effectiveQuality, true)); }, 800);
+      autoSkipTimer = setTimeout(() => { autoSkipTimer = null; reroute(resolvedPlayUrl(item, state.playProxied, state.effectiveQuality, true)); }, 800);
       return;
     }
     const onlineRoute = item.kind === 'online' && item.url && item.url.includes('/net/');
-    if (!state.usedProxyFallback && !state.forceProxy && (onlineRoute || (item.directUrl && item.url))) {
-      const q = (onlineRoute && state.effectiveQuality === 'lossless') ? '320k' : state.effectiveQuality;
-      const url = resolvedPlayUrl(item, true, q);
-      if (url) {
-        state.usedProxyFallback = true;
-        if (q !== state.effectiveQuality) { state.effectiveQuality = q; renderBigMetaTags(item); }
-        reroute(url);
-        return;
-      }
+    const q = (onlineRoute && state.effectiveQuality === 'lossless') ? '320k' : state.effectiveQuality;
+    const proxyUrl = proxyFallbackUrl(item, q);
+    if (proxyUrl) {
+      if (q !== state.effectiveQuality) { state.effectiveQuality = q; renderBigMetaTags(item); }
+      reroute(proxyUrl);
+      return;
     }
     if (onlineRoute && state.effectiveQuality !== '128k') {
-      const url = resolvedPlayUrl(item, state.usedProxyFallback, '128k');
+      const url = resolvedPlayUrl(item, state.playProxied, '128k');
       if (url) {
         state.effectiveQuality = '128k';
         renderBigMetaTags(item);
@@ -386,10 +392,25 @@
     if (!stillFailed()) return;
     state.consecErrors++;
     const errMsg = specificErr || tr('当前音频暂时无法播放', 'Audio unavailable');
-    if (state.queue.length > 1 && state.consecErrors < 3 && item.kind !== 'radio') {
+    const mode = PLAY_MODES[state.playModeIdx].id;
+    const len = state.queue.length;
+    let target = -1;
+    if (len > 1 && state.consecErrors < 3 && item.kind !== 'radio' && mode !== 'single') {
+      if (mode === 'shuffle' && item.kind !== 'podcast') {
+        target = (state.current + 1 + Math.floor(Math.random() * (len - 1))) % len;
+      } else if (mode === 'shuffle') {
+        let count = 0;
+        state.queue.forEach((entry, i) => {
+          if (i !== state.current && entry.kind === 'podcast' && Math.random() * ++count < 1) target = i;
+        });
+      } else {
+        const next = (state.current + 1) % len;
+        if ((next || mode !== 'order') && (item.kind !== 'podcast' || state.queue[next].kind === 'podcast')) target = next;
+      }
+    }
+    if (target >= 0) {
       showToast(errMsg + tr('，已自动切换下一首', ', skipping to next'), true);
-      clearTimeout(autoSkipTimer);
-      autoSkipTimer = setTimeout(() => { autoSkipTimer = null; if (stillFailed()) playNext(false); }, 800);
+      playIndex(target);
       return;
     }
     pausePlayback();
@@ -403,16 +424,14 @@
     if (pct === timeUI.buf) return;
     timeUI.buf = pct;
     $('seekBar').style.setProperty('--buf', pct + '%');
-    if ($('sheetSeekBar')) $('sheetSeekBar').style.setProperty('--buf', pct + '%');
   });
-  const elCurTime = $('curTime'), elTotTime = $('totTime'), elSheetCurTime = $('sheetCurTime'), elSheetTotTime = $('sheetTotTime');
+  const elCurTime = $('curTime'), elTotTime = $('totTime');
   function paintTimeUI() {
     if (!state.mediaItem) return;
     if (isLiveTrack(state.mediaItem)) {
       if (!timeUI.live) {
         timeUI.live = true;
         $('seekBar').value = '0';
-        if ($('sheetSeekBar')) $('sheetSeekBar').value = '0';
         updateSeekVisual(0);
       }
       return;
@@ -423,7 +442,6 @@
     if (cur !== timeUI.cur) {
       timeUI.cur = cur;
       elCurTime.textContent = cur;
-      if (elSheetCurTime) elSheetCurTime.textContent = cur;
     }
     if (dur > 0) {
       if (timeUI.live) { timeUI.live = false; timeUI.tot = ''; timeUI.val = -1; }
@@ -431,21 +449,17 @@
       if (tot !== timeUI.tot) {
         timeUI.tot = tot;
         elTotTime.textContent = tot;
-        if (elSheetTotTime) elSheetTotTime.textContent = tot;
       }
       const val = Math.round((t / dur) * 1000);
       if (val === timeUI.val) return;
       timeUI.val = val;
       $('seekBar').value = String(val);
-      if ($('sheetSeekBar')) $('sheetSeekBar').value = String(val);
       updateSeekVisual(val / 10);
     } else if (!timeUI.live) {
       timeUI.live = true;
       timeUI.tot = '00:00';
       elTotTime.textContent = '00:00';
-      if (elSheetTotTime) elSheetTotTime.textContent = '00:00';
       $('seekBar').value = '0';
-      if ($('sheetSeekBar')) $('sheetSeekBar').value = '0';
       updateSeekVisual(0);
     }
   }
@@ -466,8 +480,7 @@
   function closeTopOverlay() {
     const top = topOverlay();
     if (!top) return false;
-    if (top.querySelector('[data-dl-close]')) top.querySelector('[data-dl-close]').click();
-    else closeOverlay(top);
+    closeOverlay(top);
     return true;
   }
   window.addEventListener('keydown', (e) => {
@@ -511,15 +524,22 @@
     else if (e.key === 'i' || e.key === 'I') { const cur = currentTrack(); if (cur) openTrackInfo(cur); }
     else if ((e.key === 'r' || e.key === 'R') && !sheetOpen) { e.preventDefault(); refreshCurrentTab(); }
     else if (e.key === 'l' || e.key === 'L' || e.key === 'q' || e.key === 'Q') {
-      const wantQ = e.key === 'q' || e.key === 'Q', inQ = $('sheetTabQueue').classList.contains('active');
-      if (sheetOpen && inQ === wantQ) closeSheet(); else openSheet(wantQ ? 'queue' : 'lyric');
-    } else if (e.key >= '1' && e.key <= '5' && !sheetOpen) {
+      const wantQ = e.key === 'q' || e.key === 'Q';
+      if (!wantQ && sheetCols() === 1 && !supportsLyrics(currentTrack())) toggleNowPlayingPanel('cover', false);
+      else toggleNowPlayingPanel(wantQ ? 'queue' : 'lyric', false);
+    } else if (e.key >= '1' && e.key <= '5') {
       const btns = [...document.querySelectorAll('.tab-btn')].filter((b) => b.offsetParent !== null);
       const target = btns[Number(e.key) - 1]?.dataset?.tab;
       if (target) { e.preventDefault(); switchTab(target); }
     } else if (e.key === '/' && !sheetOpen) {
       const el = $({ online: 'searchInput', library: 'localFilter', podcast: 'podcastDiscoverInput', radio: 'radioFilter', mine: 'mineFilter' }[state.activeTab]);
       if (el && el.offsetParent !== null) { e.preventDefault(); el.focus(); ({ online: searchHist, podcast: podcastHist, radio: radioHist }[state.activeTab]?.show()); }
+    }
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 3 && topOverlay() === $('sheetBackdrop')) {
+      e.preventDefault();
+      closeSheet();
     }
   });
 
@@ -568,12 +588,21 @@
       else playPrev();
     }, { passive: true });
   }
+  const floatPlayerEl = document.querySelector('.float-player');
+  let dockRaf = 0;
+  if (floatPlayerEl && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      if (dockRaf) return;
+      dockRaf = requestAnimationFrame(() => { dockRaf = 0; syncDockTools(); });
+    }).observe(floatPlayerEl);
+  }
   let resizeRaf = 0;
   window.addEventListener('resize', () => {
     if (resizeRaf) return;
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = 0;
       closeRegionPopover(); Object.values(chipStrips).forEach(([, sync]) => sync());
+      syncDockTools();
     });
   }, { passive: true });
 
@@ -586,11 +615,12 @@
       const item = currentTrack();
       const pos = item && item.kind !== 'radio' ? currentRoutePosition() : 0;
       playIndex(state.current);
-      if (pos > 0) armRouteResume(state.playSeq, pos, false);
+      if (pos > 0) armRouteResume(state.playSeq, pos);
     }
   });
 
   restoreQueueState();
+  syncDockTools();
   void loadFavoritesAndHistory();
   renderLyricDrawer();
   renderQueue();

@@ -94,7 +94,8 @@
     renderSubChips({
       wrapId: 'boardTabsWrap', tabsId: 'boardTabs', syncArrows: syncBoardArrows,
       isRemote: true, searching: state.onlineMode !== 'board', resultCount: state.search.length,
-      boards, activeBoard: state.activeBoard, hideEmpty: !boards.length && state.onlineMode === 'board',
+      boards, activeBoard: state.activeBoard,
+      loading: !boards.length && state.onlineMode === 'board' && boardsLoading,
       onBoard: (id) => loadBoardTracks(id),
     });
   }
@@ -122,13 +123,13 @@
         const q = state.boardQuery || '';
         renderListError(box, q ? tr('未找到与「' + q + '」匹配的歌单', 'No playlists matched ' + q) : tr('暂无推荐歌单', 'No playlists available'));
       } else {
-        box.innerHTML = '<div class="empty">' + (filteredBoards().length ? tr('选择榜单或输入歌名搜索', 'Pick a chart or search') : tr('输入歌名或歌手搜索', 'Search by song or artist')) + '</div>';
+        renderListError(box, filteredBoards().length ? tr('选择榜单或输入歌名搜索', 'Pick a chart or search') : tr('输入歌名或歌手搜索', 'Search by song or artist'));
       }
       return;
     }
     box.innerHTML = '';
     const frag = document.createDocumentFragment();
-    const isSearch = state.onlineMode === 'search', showBadge = isSearch && !state.onlineSource;
+    const isSearch = state.onlineMode === 'search', showBadge = isSearch && !state.onlineSource && (state.onlineSources || []).length > 1;
     list.forEach((t, i) => {
       if (t.kind !== 'playlist') t._sub = [t.artist, t.album, t.duration].filter(Boolean).join(' · ') || tr('音乐', 'Music');
       frag.appendChild(buildTrackRow(t, i, list, showBadge ? (srcNames[t.source] || (t.source ? t.source.toUpperCase() : '')) : '', { insertNext: isSearch }));
@@ -140,15 +141,21 @@
     }
   }
 
-  let onlineRequest = null, boardOffset = 0, boardPage = null, searchOffset = 0, searchPage = null, boardsRequest;
+  let onlineRequest = null, boardOffset = 0, boardPage = null, searchOffset = 0, searchPage = null, boardsRequest, boardsLoading = false;
   async function ensureBoardsLoaded() {
     const wasLoading = !!$('onlineList')?.dataset.loading;
-    if (!boardsRequest && !state.boardTracks.length) setListLoading($('onlineList'));
-    // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
-    const request = boardsRequest || (boardsRequest = rpc('boards', { first: true, limit: 30 }));
+    if (!boardsRequest) {
+      if (!state.boardTracks.length) setListLoading($('onlineList'));
+      boardsLoading = true;
+      // first=1：目录与首个榜单首页一次取回，首屏少一次往返。
+      boardsRequest = rpc('boards', { first: true, limit: 30 });
+    }
+    const request = boardsRequest;
+    if (!state.boards.length && state.activeTab === 'online') renderBoardTabs();
     try {
       const data = await request;
       if (boardsRequest !== request) return;
+      boardsLoading = false;
       state.boards = data.boards || [];
       if (state.activeTab !== 'online' || state.onlineMode !== 'board') { clearListLoading($('onlineList')); renderBoardTabs(); return; }
       if (state.activeBoard) {
@@ -173,9 +180,11 @@
         showCurrentBoard();
       }
     } catch (err) {
-      if (boardsRequest === request) boardsRequest = null;
-      if (state.activeTab === 'online' && state.onlineMode === 'board') renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => { boardsRequest = null; ensureBoardsLoaded(); });
-      else clearListLoading($('onlineList'));
+      if (boardsRequest === request) { boardsRequest = null; boardsLoading = false; }
+      if (state.activeTab === 'online' && state.onlineMode === 'board') {
+        renderBoardTabs();
+        renderListError($('onlineList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => { boardsRequest = null; ensureBoardsLoaded(); });
+      } else clearListLoading($('onlineList'));
     }
   }
   function beginOnline(mode) {
@@ -244,9 +253,7 @@
       const badge = opts.showBadge ? (srcNames[t.source] || (t.source ? t.source.toUpperCase() : '')) : '';
       frag.appendChild(buildTrackRow(t, startIdx + j, list, badge, opts.rowOpts));
     });
-    const banner = box.querySelector('.partial-banner');
-    if (banner) box.insertBefore(frag, banner);
-    else box.appendChild(frag);
+    box.appendChild(frag);
     return added.length;
   }
   async function loadMoreBoard() {
@@ -288,7 +295,7 @@
       if (request !== searchPage) return;
       const page = boardItems(data.tracks || []);
       searchOffset += SEARCH_PAGE_SIZE;
-      const added = appendOnlineTracks(state.search, page, { showBadge: !state.onlineSource, rowOpts: { insertNext: true } });
+      const added = appendOnlineTracks(state.search, page, { showBadge: !state.onlineSource && (state.onlineSources || []).length > 1, rowOpts: { insertNext: true } });
       state.searchHasMore = !!data.hasMore && added > 0 && searchOffset < 300;
       renderBoardTabs();
       updateLoadMore();

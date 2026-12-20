@@ -18,7 +18,7 @@ private fun PlayerActivity.isInSearchMode(): Boolean = when (activeTab) {
 
 internal fun PlayerActivity.syncBackCallback(unregister: Boolean = false) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    val need = !unregister && (isTv || activeDropdown != null || isInSearchMode())
+    val need = !unregister && (isTv || activeDropdown != null || isInSearchMode() || nowPlayingDialog?.isShowing == true)
     if (need && backInvokedCallback == null) {
         val cb = android.window.OnBackInvokedCallback { if (!handleBackAction()) finish() }
         onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
@@ -31,6 +31,7 @@ internal fun PlayerActivity.syncBackCallback(unregister: Boolean = false) {
 
 internal fun PlayerActivity.handleBackAction(): Boolean {
     if (activeDropdown != null) { activeDropdown?.dismiss(); activeDropdown = null; syncBackCallback(); return true }
+    if (nowPlayingDialog?.isShowing == true) { nowPlayingDialog?.handleBack(); return true }
     if (isInSearchMode()) {
         onlineSearchMode = false; podcastSearchMode = false; podcastSearchResults = emptyList(); radioSearchMode = false
         when (activeTab) {
@@ -97,7 +98,7 @@ internal fun PlayerActivity.pinHeaderToTop() {
 }
 
 internal fun PlayerActivity.moveFocusInGroup(items: List<View>, focused: View, forward: Boolean) {
-    val idx = items.indexOfFirst { isDescendantOf(focused, it) }
+    val idx = items.indexOf(focused).takeIf { it >= 0 } ?: items.indexOfFirst { isDescendantOf(focused, it) }
     if (idx >= 0) {
         val next = idx + (if (forward) 1 else -1)
         if (next in items.indices) items[next].requestFocus()
@@ -174,23 +175,23 @@ internal fun PlayerActivity.focusContentFromDock() {
     }
 }
 
-internal fun PlayerActivity.findVisibleCellView(rowPos: Int, colIdx: Int, fallback: Boolean = true): View? {
+internal fun PlayerActivity.findVisibleCellView(rowPos: Int, colIdx: Int, fallback: Boolean = true, subIdx: Int = 1): View? {
     val listPos = rowPos + trackListView.headerViewsCount
     val childIdx = listPos - trackListView.firstVisiblePosition
     if (childIdx !in 0 until trackListView.childCount) return null
     val rowView = trackListView.getChildAt(childIdx) ?: return null
     val cols = activeListCols().coerceAtLeast(1)
-    if (cols == 1) return rowView.takeIf { it.visibility == View.VISIBLE && it.isFocusable }
+    if (cols == 1) return rowView.takeIf { it.visibility == View.VISIBLE }?.let { trackCellSubView(it, subIdx) }
     val vg = rowView as? ViewGroup ?: return null
-    val direct = vg.getChildAt(colIdx)?.takeIf { it.visibility == View.VISIBLE && it.isFocusable }
+    val direct = vg.getChildAt(colIdx)?.takeIf { it.visibility == View.VISIBLE }?.let { trackCellSubView(it, subIdx) }
     if (direct != null || !fallback) return direct
     for (c in (vg.childCount - 1) downTo 0) {
-        vg.getChildAt(c)?.takeIf { it.visibility == View.VISIBLE && it.isFocusable }?.let { return it }
+        vg.getChildAt(c)?.takeIf { it.visibility == View.VISIBLE }?.let { trackCellSubView(it, subIdx) }?.let { return it }
     }
     return null
 }
 
-internal fun PlayerActivity.focusListCell(targetRow: Int, targetCol: Int, movingDown: Boolean = true) {
+internal fun PlayerActivity.focusListCell(targetRow: Int, targetCol: Int, movingDown: Boolean = true, subIdx: Int = 1) {
     val rowCount = currentListAdapter()?.count ?: 0
     if (rowCount <= 0) return
     val row = targetRow.coerceIn(0, rowCount - 1)
@@ -201,7 +202,7 @@ internal fun PlayerActivity.focusListCell(targetRow: Int, targetCol: Int, moving
     val safeBottom = (trackListView.height - trackListView.paddingBottom).coerceAtLeast(safeTop + dp(64))
     val childIdx = listPos - trackListView.firstVisiblePosition
     val rowView = if (childIdx in 0 until trackListView.childCount) trackListView.getChildAt(childIdx) else null
-    val cell = findVisibleCellView(row, col)
+    val cell = findVisibleCellView(row, col, subIdx = subIdx)
     if (rowView != null && cell != null && rowView.top >= safeTop && rowView.bottom <= safeBottom) {
         cell.requestFocus()
         return
@@ -211,7 +212,7 @@ internal fun PlayerActivity.focusListCell(targetRow: Int, targetCol: Int, moving
     trackListView.setSelectionFromTop(listPos, targetY)
     trackListView.post {
         if (!isUiAlive()) return@post
-        findVisibleCellView(row, col)?.requestFocus()
+        findVisibleCellView(row, col, subIdx = subIdx)?.requestFocus()
     }
 }
 
@@ -222,14 +223,13 @@ internal fun PlayerActivity.focusNearestVisibleListCell(fromBottom: Boolean) {
     val safeBottom = (trackListView.height - trackListView.paddingBottom).coerceAtLeast(safeTop + dp(64))
     val headerCount = trackListView.headerViewsCount
     val range = if (fromBottom) (trackListView.childCount - 1) downTo 0 else 0 until trackListView.childCount
-    for (i in range) {
-        val listPos = trackListView.firstVisiblePosition + i
-        val dataRow = listPos - headerCount
-        if (dataRow !in 0 until rowCount) continue
-        val v = trackListView.getChildAt(i) ?: continue
-        if (v.bottom > safeTop + dp(8) && v.top < safeBottom - dp(8)) {
-            focusListCell(dataRow, 0, movingDown = fromBottom)
-            return
+    for (strict in listOf(true, false)) {
+        for (i in range) {
+            val dataRow = trackListView.firstVisiblePosition + i - headerCount
+            if (dataRow !in 0 until rowCount) continue
+            val v = trackListView.getChildAt(i) ?: continue
+            val ok = if (strict) v.top >= safeTop && v.bottom <= safeBottom else v.bottom > safeTop + dp(8) && v.top < safeBottom - dp(8)
+            if (ok) { focusListCell(dataRow, 0, movingDown = fromBottom); return }
         }
     }
     focusListCell(if (fromBottom) rowCount - 1 else 0, 0, movingDown = fromBottom)
@@ -264,7 +264,7 @@ internal fun PlayerActivity.preserveFocusInContainer(container: ViewGroup, rebui
         }
     }
     rebuild()
-    if (hadFocus && (!rootLayout.isInTouchMode || isTv)) {
+    if (hadFocus && (!container.isInTouchMode || isTv)) {
         val items = container.collectFocusables()
         if (items.isNotEmpty()) {
             val target = savedKey?.let { k -> items.firstOrNull { it.focusKey() == k } }
@@ -279,25 +279,23 @@ internal fun PlayerActivity.preserveFocusInContainer(container: ViewGroup, rebui
 
 internal fun PlayerActivity.notifyAdapterPreservingFocus(adapter: BaseAdapter) {
     val focused = rootLayout.findFocus()
-    val wasCell = focused != null && focused.getTag(R_GRID_IDX_TAG) != null && isDescendantOf(focused, trackListView)
-    val savedRow = focused?.getTag(R_GRID_ROW_TAG) as? Int ?: 0
-    val savedCol = focused?.getTag(R_GRID_COL_TAG) as? Int ?: 0
+    val saved = focused?.takeIf { isDescendantOf(it, trackListView) }?.let(::findCellFocusInfo)
     adapter.notifyDataSetChanged()
-    if (wasCell && (!rootLayout.isInTouchMode || isTv)) {
+    if (saved != null && (!rootLayout.isInTouchMode || isTv)) {
         trackListView.post {
             if (!isUiAlive()) return@post
             val cur = rootLayout.findFocus()
             if (cur == null || cur === trackListView || isDescendantOf(cur, headerWrap)) {
                 val count = currentListAdapter()?.count ?: 0
-                if (count > 0) focusListCell(savedRow.coerceAtMost(count - 1), savedCol)
+                if (count > 0) focusListCell(saved.rowPos.coerceAtMost(count - 1), saved.colIdx, subIdx = saved.subIdx)
             }
         }
     }
 }
 
 internal fun PlayerActivity.restoreFocusAfterRefresh() {
-    if (trackListView.visibility == View.VISIBLE && (currentListAdapter()?.count ?: 0) > 0 &&
-        (restoreListFocusPending || currentFocus == null)) {
+    if ((!rootLayout.isInTouchMode || isTv) && trackListView.visibility == View.VISIBLE &&
+        (currentListAdapter()?.count ?: 0) > 0 && (restoreListFocusPending || currentFocus == null)) {
         restoreListFocusPending = false
         val cols = activeListCols().coerceAtLeast(1)
         val idx = lastFocusedListPos.coerceAtLeast(0)

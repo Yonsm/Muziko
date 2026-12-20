@@ -12,7 +12,7 @@ STAMP_FILE="${OUT_LIB}.stamp"
 mkdir -p "${TARGET_TEMP_DIR}"
 [ -n "${GOCACHE:-}" ] || { export GOCACHE="${PROJECT_TEMP_DIR:-${TARGET_TEMP_DIR}}/go-build-cache"; mkdir -p "${GOCACHE}"; }
 
-APP_VERSION="${MARKETING_VERSION:-0.5.0}"
+APP_VERSION="${MARKETING_VERSION:-1.0.0}"
 [ -f "${ROOT_DIR}/version.sh" ] && APP_VERSION="$(bash "${ROOT_DIR}/version.sh" "${MUZIKO_VERSION:-}" 2>/dev/null || echo "${APP_VERSION}")"
 
 PLATFORM="${PLATFORM_NAME:-macosx}"
@@ -23,22 +23,19 @@ case "${PLATFORM}" in
   *) echo "error: 不支持的平台: ${PLATFORM}" >&2; exit 1 ;;
 esac
 
-# 按当前平台将仓库现有 icon-512.png 写入 Xcode 产物资源目录（不污染仓库工作区）
-ICON_SRC="${ROOT_DIR}/server/web/icon-512.png"
+# 按当前平台通过统一纯矢量脚本生成系统级自适应 AppIcon（Assets.car + 兜底 .icns/PNG，不污染仓库工作区）
+ICON_GEN="${SRCROOT}/Xcode/gen-appicon.sh"
 RES_DIR="${TARGET_BUILD_DIR:+${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:-}}"
-if [ -n "${RES_DIR}" ] && [ -f "${ICON_SRC}" ]; then
+if [ -n "${RES_DIR}" ] && [ -f "${ICON_GEN}" ]; then
   mkdir -p "${RES_DIR}"
   case "${PLATFORM}" in
     macosx)
-      if [ ! -f "${RES_DIR}/AppIcon.icns" ] || [ "${ICON_SRC}" -nt "${RES_DIR}/AppIcon.icns" ]; then
-        sips -s format icns "${ICON_SRC}" --out "${RES_DIR}/AppIcon.icns" >/dev/null
+      if [ ! -f "${RES_DIR}/AppIcon.icns" ] || [ ! -f "${RES_DIR}/Assets.car" ] || [ "${ICON_GEN}" -nt "${RES_DIR}/AppIcon.icns" ]; then
+        bash "${ICON_GEN}" macos "${RES_DIR}" "${MACOSX_DEPLOYMENT_TARGET:-14.0}"
       fi ;;
     iphoneos|iphonesimulator)
-      if [ ! -f "${RES_DIR}/AppIcon60x60@3x.png" ] || [ "${ICON_SRC}" -nt "${RES_DIR}/AppIcon60x60@3x.png" ]; then
-        sips -s format png -z 120 120 "${ICON_SRC}" --out "${RES_DIR}/AppIcon60x60@2x.png" >/dev/null
-        sips -s format png -z 180 180 "${ICON_SRC}" --out "${RES_DIR}/AppIcon60x60@3x.png" >/dev/null
-        sips -s format png -z 152 152 "${ICON_SRC}" --out "${RES_DIR}/AppIcon76x76@2x~ipad.png" >/dev/null
-        sips -s format png -z 167 167 "${ICON_SRC}" --out "${RES_DIR}/AppIcon83.5x83.5@2x~ipad.png" >/dev/null
+      if [ ! -f "${RES_DIR}/AppIcon60x60@3x.png" ] || [ ! -f "${RES_DIR}/Assets.car" ] || [ "${ICON_GEN}" -nt "${RES_DIR}/AppIcon60x60@3x.png" ]; then
+        bash "${ICON_GEN}" ios "${RES_DIR}" "${IPHONEOS_DEPLOYMENT_TARGET:-16.0}"
       fi ;;
   esac
 fi

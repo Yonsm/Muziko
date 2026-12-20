@@ -30,6 +30,22 @@ public actor MuzikoClient {
         _ = try await invoke("set_remote", ["url": url])
     }
 
+    // MARK: - 检查更新
+    public func checkUpdate(clientVersion: String = "", force: Bool = false) async throws -> UpdateCheckResult {
+        #if os(macOS)
+        var args: [String: Any] = ["platform": "macos", "packageType": "dmg"]
+        #else
+        var args: [String: Any] = ["platform": "ios"]
+        #endif
+        #if arch(x86_64)
+        args["arch"] = "amd64"
+        #else
+        args["arch"] = "arm64"
+        #endif
+        if !clientVersion.isEmpty { args["clientVersion"] = clientVersion }; if force { args["force"] = true }
+        return UpdateCheckResult(from: try await invoke("check_update", args))
+    }
+
     // MARK: - 状态与曲库
 
     public func fetchFeatures() async throws -> ServerFeatures {

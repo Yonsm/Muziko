@@ -14,6 +14,7 @@ struct MainShellView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var player: PlaybackManager
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let activeTabs: [MuzikoTab]
     @Binding var selectedTab: MuzikoTab
@@ -23,8 +24,17 @@ struct MainShellView: View {
     @State private var sweepShownAt: Date? = nil
     @Binding var nowPlayingInitialPanel: Int
 
+    #if os(iOS)
     @State private var showAboutSheet: Bool = false
+    @State private var initialAboutRows: [[String]] = []
+    @State private var settingsOpening: Bool = false
+    @State private var sourcesSheetPayload: SourcesSheetPayload? = nil
+    @State private var sourcesOpening: Bool = false
     @State private var showVIPSheet: Bool = false
+    @State var showNewPlaylistAlert: Bool = false
+    @State var addToPlaylistTrack: TrackItem? = nil
+    @State var trackInfoTarget: TrackItem? = nil
+    #endif
     @State var onlineQuery: String = ""
     @State var localQueryInput: String = ""
     @State var podcastQuery: String = ""
@@ -33,17 +43,21 @@ struct MainShellView: View {
     @State var mineQuery: String = ""
     @State var mineMode: MineTabMode = .favorites
 
-    @State var showNewPlaylistAlert: Bool = false
-    @State var newPlaylistName: String = ""
     @State var renamePlaylistTarget: PlaylistInfo? = nil
     @State var renamePlaylistName: String = ""
     @State var deletePlaylistTarget: PlaylistInfo? = nil
     @State var deletingLocalTrack: TrackItem? = nil
     @State var confirmClearHistory: Bool = false
-    @State var addToPlaylistTrack: TrackItem? = nil
-    @State var trackInfoTarget: TrackItem? = nil
     @State private var refreshSeq: Int = 0
     @State var podcastPresetCat: String = ""
+    @State private var npQueueLocateToken: Int = 0
+    @State private var npQueueTopToken: Int = 0
+    @State private var npQueueToggleToken: Int = 0
+    @State private var npLyricLocateToken: Int = 0
+    @State private var npCoverTopToken: Int = 0
+    @State private var npPodcastUnplayedOnly: Bool = false
+    @State private var showSaveQueueAlert: Bool = false
+    @State private var saveQueueName: String = ""
     #if os(macOS)
     @State private var keyMonitor: Any? = nil
     @State private var mouseMonitor: Any? = nil
@@ -58,6 +72,7 @@ struct MainShellView: View {
     @State var isImportingAudio: Bool = false
     @State var audioImportTask: Task<Void, Never>? = nil
     @State private var pendingImportAudio: Bool = false
+    @State private var ios26TabSize: CGSize = UIScreen.main.bounds.size
     #endif
 
 
@@ -203,7 +218,7 @@ struct MainShellView: View {
         .onValueChange(of: state.radioSubs.isEmpty) { if $0 && mineMode == .radio { mineMode = .history; state.setMineTab("hist") } }
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .muzikoShowAbout)) { _ in
-            showAboutSheet = true
+            openSettings()
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoPickMusicFolder)) { _ in
             guard !state.features.isRemote else { return }
@@ -226,7 +241,7 @@ struct MainShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoShowTrackInfo)) { _ in
             guard !hasBlockingModal, let cur = player.currentTrack else { return }
-            trackInfoTarget = cur
+            openTrackInfo(cur)
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleFavorite)) { _ in
             guard !hasBlockingModal, let cur = player.currentTrack else { return }
@@ -234,11 +249,11 @@ struct MainShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleLyrics)) { _ in
             guard !hasBlockingModal else { return }
-            if showNowPlaying && nowPlayingInitialPanel != 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }
+            toggleLyricsPanel()
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoToggleQueue)) { _ in
             guard !hasBlockingModal else { return }
-            if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }
+            toggleNowPlayingPanel(1, cols: currentNowPlayingCols)
         }
         .onReceive(NotificationCenter.default.publisher(for: .muzikoDownloadCurrent)) { _ in
             guard !hasBlockingModal, state.features.canWriteLibrary, let cur = player.currentTrack, cur.isDownloadable else { return }
@@ -251,8 +266,8 @@ struct MainShellView: View {
                 list = player.queue
             } else if selectedTab == .online {
                 list = activeOnlineTracks
-            } else if selectedTab == .mine && mineMode != .podcast && mineMode != .radio {
-                list = activeMineTracks
+            } else if selectedTab == .mine && mineMode != .radio {
+                list = mineMode == .podcast ? state.podcastFavEpisodes : activeMineTracks
             } else {
                 list = []
             }
@@ -263,39 +278,40 @@ struct MainShellView: View {
             }
         }
         #endif
-        .sheet(isPresented: $showAboutSheet, onDismiss: {
-            #if os(iOS)
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showAboutSheet, onDismiss: {
             guard pendingImportAudio else { return }
             pendingImportAudio = false
             guard !isImportingAudio else { return }
             showFileImporter = true
-            #endif
         }) {
             SettingsView(
                 onClose: { showAboutSheet = false },
                 onPickMusicFolder: {
-                    #if os(macOS)
-                    pickMusicFolder()
-                    #else
                     pendingImportAudio = true
                     showAboutSheet = false
-                    #endif
-                }
+                },
+                initialAboutRows: initialAboutRows
             )
                 .environmentObject(state)
                 .environmentObject(player)
         }
-        .sheet(isPresented: $showVIPSheet) {
+        #endif
+        #if os(iOS)
+        .fullScreenCover(item: $sourcesSheetPayload) { payload in
+            SourcesManageSheet(initial: payload.result) { sourcesSheetPayload = nil }.environmentObject(state)
+        }
+        .fullScreenCover(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false }).environmentObject(state)
         }
-        .alert(tr("新建歌单", "New Playlist"), isPresented: $showNewPlaylistAlert) {
-            TextField(tr("歌单名称", "Playlist name"), text: $newPlaylistName)
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-            Button(tr("创建", "Create")) {
-                let name = newPlaylistName
-                Task { if await state.createPlaylist(name: name) != nil { mineMode = .localPlaylists; state.setMineTab("localpls") } }
-            }
+        .fullScreenCover(isPresented: $showNewPlaylistAlert) {
+            AddToPlaylistModal(pal: pal, track: nil, onCreated: { _ in
+                mineMode = .localPlaylists
+                state.setMineTab("localpls")
+            }, onClose: { showNewPlaylistAlert = false })
+                .environmentObject(state)
         }
+        #endif
         .alert(tr("重命名歌单", "Rename Playlist"), isPresented: Binding(get: { renamePlaylistTarget != nil }, set: { if !$0 { renamePlaylistTarget = nil } }), presenting: renamePlaylistTarget) { pl in
             TextField(tr("新歌单名称", "New playlist name"), text: $renamePlaylistName)
             Button(tr("取消", "Cancel"), role: .cancel) {}
@@ -327,24 +343,20 @@ struct MainShellView: View {
         } message: {
             Text(tr("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."))
         }
-        .sheet(item: $addToPlaylistTrack) { track in
-            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
-                .environmentObject(state)
+        .alert(tr("存为歌单", "Save as Playlist"), isPresented: $showSaveQueueAlert) {
+            TextField(tr("歌单名称", "Playlist name"), text: $saveQueueName)
+            Button(tr("取消", "Cancel"), role: .cancel) {}
+            Button(tr("保存", "Save")) {
+                let name = saveQueueName
+                let tracks = player.queue.filter { $0.kind != "radio" && $0.kind != "podcast" }
+                Task { await state.saveTracksAsPlaylist(name: name, tracks: tracks) }
+            }
+        } message: {
+            Text(tr("将当前队列中的音乐曲目存为新歌单", "Save music tracks from the current queue as a new playlist"))
         }
-        .sheet(item: $trackInfoTarget) { track in
-            TrackInfoSheet(
-                pal: pal,
-                track: track,
-                playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
-                isProxied: player.currentTrack?.key == track.key && player.isProxied,
-                quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
-                onCopy: { state.showToast(tr("已复制", "Copied")) },
-                onClose: { trackInfoTarget = nil }
-            )
-            .environmentObject(state)
-            .preferredColorScheme(state.resolvedPreferredColorScheme)
-            .tint(pal.accent)
-        }
+        #if os(iOS)
+        .muzikoTrackModals(pal: pal, addToPlaylistTrack: $addToPlaylistTrack, trackInfoTarget: $trackInfoTarget)
+        #endif
 
         #if os(iOS)
         .fileImporter(
@@ -387,61 +399,74 @@ struct MainShellView: View {
     // MARK: - Top Brand & Contextual Action Header
 
     private func topHeader(winW: CGFloat) -> some View {
-        let showTagline = winW >= 800
-        return HStack(spacing: 12) {
-            let isBrandHover: Bool = {
-                #if os(macOS)
-                return brandHovered
-                #else
-                return false
-                #endif
-            }()
-            Button {
-                showAboutSheet = true
-            } label: {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(isBrandHover ? pal.cardHover : pal.card)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(isBrandHover ? pal.lineStrong : pal.line, lineWidth: 1)
-                            )
-                            .shadow(color: pal.shadowColor, radius: 6, y: 2)
-                        MuzikoBrandGlyph(color: pal.accent, size: muzikoNavSide == 40 ? 26 : 24)
+        let npCols = showNowPlaying ? nowPlayingColumnCount(winW: winW) : 3
+        let showNpSeg = showNowPlaying
+        let showBrandTitle = !showNpSeg || winW >= 580
+        return ZStack {
+            HStack(spacing: 12) {
+                let isBrandHover: Bool = {
+                    #if os(macOS)
+                    return brandHovered
+                    #else
+                    return false
+                    #endif
+                }()
+                Button {
+                    openSettings()
+                } label: {
+                    HStack(spacing: 11) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(isBrandHover ? pal.cardHover : pal.card)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .stroke(isBrandHover ? pal.lineStrong : pal.line, lineWidth: 1)
+                                )
+                                .shadow(color: pal.shadowColor, radius: 6, y: 2)
+                            MuzikoBrandGlyph(color: pal.accent, size: muzikoNavSide == 40 ? 26 : 24)
+                        }
+                        .frame(width: muzikoNavSide, height: muzikoNavSide)
+                        .overlay(alignment: .topTrailing) {
+                            if state.hasAvailableUpdate {
+                                Circle().fill(pal.danger).frame(width: 8, height: 8).overlay(Circle().stroke(pal.bg, lineWidth: 1.5)).offset(x: 2, y: -2).allowsHitTesting(false)
+                            }
+                        }
+
+                        if showBrandTitle {
+                            Text(tr("众乐乐", "Muziko"))
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(isBrandHover ? pal.accent : pal.text)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
-                    .frame(width: muzikoNavSide, height: muzikoNavSide)
-
-                    Text(tr("众乐乐", "Muziko"))
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(isBrandHover ? pal.accent : pal.text)
-                        .fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, showBrandTitle ? 6 : 0)
+                    .background(isBrandHover ? pal.cardHover.opacity(0.65) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .padding(.trailing, 6)
-                .background(isBrandHover ? pal.cardHover.opacity(0.65) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.muzikoPlain)
-            #if os(macOS)
-            .onHover { brandHovered = $0 }
-            #endif
-            .help(tr("偏好设置", "Settings"))
+                .buttonStyle(.muzikoPlain)
+                #if os(macOS)
+                .onHover { brandHovered = $0 }
+                #endif
+                .help(tr("偏好设置", "Settings"))
 
-            if showTagline {
-                Text(tr("独乐乐 · 不如众乐乐", "One World · One Rhythm"))
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(pal.text3)
-                    .lineLimit(1)
-                    .layoutPriority(-1)
-                    .allowsHitTesting(false)
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
+                Spacer(minLength: winW <= 430 ? 6 : 12)
+
+                MuzikoMenuButton(pal: pal) { headerMenuItems(winW: winW) }
             }
 
-            Spacer(minLength: winW <= 430 ? 6 : 12)
-
-            MuzikoMenuButton(pal: pal) { headerMenuItems() }
+            if showNpSeg {
+                NowPlayingSheetView.segmentBar(cols: npCols, selectedPanel: nowPlayingInitialPanel, player: player, pal: pal, reduceMotion: reduceMotion) { panel in
+                    let eff = (npCols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel
+                    if npCols >= 3 || panel == eff {
+                        if panel == 1 { npQueueToggleToken += 1 }
+                        else if panel == 2 { npLyricLocateToken += 1 }
+                        else { npCoverTopToken += 1 }
+                    } else {
+                        nowPlayingInitialPanel = panel
+                    }
+                }
+            }
         }
-        .animation(.easeInOut(duration: 0.18), value: showTagline)
         .frame(maxWidth: .infinity, minHeight: muzikoNavSide, maxHeight: muzikoNavSide)
         .background {
             #if os(macOS)
@@ -453,7 +478,7 @@ struct MainShellView: View {
     }
 
     private var topStatusOverlay: some View {
-        let showPill = state.toastMessage == nil && (state.isDownloading || (showSlowHint && activeNetworkLoading))
+        let showPill = state.toastMessage == nil && !state.isDownloading && showSlowHint && activeNetworkLoading
         return ZStack(alignment: .top) {
             #if os(macOS)
             Color.clear
@@ -470,36 +495,22 @@ struct MainShellView: View {
             }
 
             if showPill {
-                let isDl = state.isDownloading
                 HStack(spacing: 8) {
-                    if isDl { ProgressView().controlSize(.mini).tint(pal.accent).fixedSize() }
-                    Text(isDl ? state.downloadStatusText : tr("网络较慢", "Slow"))
-                        .font(.system(size: 12.5, weight: isDl ? .medium : .regular))
+                    Text(tr("网络较慢", "Slow"))
+                        .font(.system(size: 12.5, weight: .regular))
                         .monospacedDigit()
-                        .foregroundStyle(isDl ? pal.text : pal.text2)
+                        .foregroundStyle(pal.text2)
                         .lineLimit(1)
-                        .frame(minWidth: isDl ? (MuzikoL10n.isZh ? 82 : 114) : nil, alignment: .leading)
-                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: isDl ? .danger : .secondary, size: .sm) {
-                        if isDl { state.cancelDownloads() } else { state.cancelTabLoading(selectedTab.rawValue) }
+                    MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .sm) {
+                        state.cancelTabLoading(selectedTab.rawValue)
                     }
                     .fixedSize()
                 }
-                .padding(.leading, isDl ? 12 : 14).padding(.trailing, 8).padding(.vertical, 5)
+                .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 5)
                 .background(pal.card)
-                .overlay(alignment: .bottomLeading) {
-                    if isDl {
-                        Rectangle()
-                            .fill(pal.accent)
-                            .frame(height: 2.5)
-                            .scaleEffect(x: max(0.06, min(1, state.downloadProgress)), y: 1, anchor: .leading)
-                            .animation(.easeOut(duration: 0.22), value: state.downloadProgress)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(pal.lineStrong, lineWidth: 1))
                 .shadow(color: pal.shadowColor, radius: 12, y: 4)
-                .help(isDl ? state.downloadHoverTitle : "")
                 .padding(.top, 8)
                 .transition(.opacity)
             }
@@ -538,7 +549,22 @@ struct MainShellView: View {
 
 
 
-    private func headerMenuItems() -> [MuzikoContextItem] {
+    private func headerMenuItems(winW: CGFloat) -> [MuzikoContextItem] {
+        if showNowPlaying {
+            let queueVisible = (nowPlayingColumnCount(winW: winW) == 3) || (nowPlayingInitialPanel == 1)
+            var items: [MuzikoContextItem] = queueVisible ? NowPlayingSheetView.makeQueueMenuItems(
+                state: state,
+                player: player,
+                podcastUnplayedOnly: npPodcastUnplayedOnly,
+                onToggleUnplayed: { npPodcastUnplayedOnly.toggle() },
+                onSavePlaylist: { saveQueueName = state.suggestedQueuePlaylistName; showSaveQueueAlert = true },
+                onLocate: { npQueueLocateToken += 1 },
+                onScrollTop: { npQueueTopToken += 1 }
+            ) : []
+            if !items.isEmpty { items.append(.divider()) }
+            items.append(contentsOf: globalHeaderMenuItems())
+            return items
+        }
         var items: [MuzikoContextItem] = []
         let playable: [TrackItem] = {
             switch selectedTab {
@@ -617,7 +643,7 @@ struct MainShellView: View {
         #endif
         if selectedTab == .mine, mineMode == .localPlaylists {
             items.append(MuzikoContextItem(title: tr("新建歌单", "Create"), symbol: "text.badge.plus") {
-                newPlaylistName = ""; showNewPlaylistAlert = true
+                openNewPlaylist()
             })
         }
 
@@ -647,14 +673,83 @@ struct MainShellView: View {
             items.append(contentsOf: pushItems)
         }
 
-        items.append(.divider())
-        if !state.features.vipSourceMetas.isEmpty {
-            items.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { showVIPSheet = true })
-        }
-        items.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape") {
-            showAboutSheet = true
-        })
+        if !items.isEmpty { items.append(.divider()) }
+        items.append(contentsOf: globalHeaderMenuItems())
         return items
+    }
+
+    private func globalHeaderMenuItems() -> [MuzikoContextItem] {
+        var out: [MuzikoContextItem] = []
+        if !state.features.readOnly {
+            out.append(MuzikoContextItem(title: tr("动态音源", "Sources"), symbol: "slider.horizontal.3") { openSources() })
+        }
+        if !state.features.vipSourceMetas.isEmpty {
+            out.append(MuzikoContextItem(title: tr("平台账号", "Accounts"), symbol: "person") { openVIP() })
+        }
+        out.append(MuzikoContextItem(title: tr("偏好设置", "Settings"), symbol: "gearshape") {
+            openSettings()
+        })
+        return out
+    }
+
+    private func openSettings() {
+        #if os(macOS)
+        MacDialogRouter.presentSettings(state: state, player: player, onPickMusicFolder: { pickMusicFolder() })
+        #else
+        guard !settingsOpening else { return }
+        settingsOpening = true
+        Task { @MainActor in
+            let rows = await fetchAboutRows()
+            settingsOpening = false
+            initialAboutRows = rows
+            showAboutSheet = true
+        }
+        #endif
+    }
+    private func openSources() {
+        #if os(macOS)
+        MacDialogRouter.presentSources(state: state)
+        #else
+        guard !sourcesOpening else { return }
+        sourcesOpening = true
+        Task { @MainActor in
+            defer { sourcesOpening = false }
+            if let initial = await fetchSourcesOrToast(state: state) {
+                sourcesSheetPayload = SourcesSheetPayload(result: initial)
+            }
+        }
+        #endif
+    }
+    private func openVIP() {
+        #if os(macOS)
+        MacDialogRouter.presentVIP(state: state, player: player)
+        #else
+        showVIPSheet = true
+        #endif
+    }
+    private func openNewPlaylist() {
+        #if os(macOS)
+        MacDialogRouter.presentAddToPlaylist(track: nil, pal: pal, state: state) { _ in
+            mineMode = .localPlaylists
+            state.setMineTab("localpls")
+        }
+        #else
+        showNewPlaylistAlert = true
+        #endif
+    }
+    private func openAddToPlaylist(_ track: TrackItem) {
+        #if os(macOS)
+        MacDialogRouter.presentAddToPlaylist(track: track, pal: pal, state: state)
+        #else
+        addToPlaylistTrack = track
+        #endif
+    }
+    private func openTrackInfo(_ track: TrackItem) {
+        #if os(macOS)
+        MacDialogRouter.presentTrackInfo(track: track, pal: pal, state: state, player: player)
+        #else
+        trackInfoTarget = track
+        #endif
     }
 
     #if os(macOS)
@@ -667,18 +762,31 @@ struct MainShellView: View {
     }
 
     private var hasBlockingModal: Bool {
-        NSApp.keyWindow?.sheetParent != nil || showAboutSheet || showVIPSheet || showNewPlaylistAlert || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || addToPlaylistTrack != nil || trackInfoTarget != nil
+        MacDialogHost.shared.hasOpenDialog || NSApp.keyWindow?.sheetParent != nil || renamePlaylistTarget != nil || deletePlaylistTarget != nil || deletingLocalTrack != nil || confirmClearHistory || showSaveQueueAlert
+    }
+
+    private func toggleLyricsPanel() {
+        let cols = currentNowPlayingCols
+        let curPanel = (cols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel
+        if showNowPlaying && (cols == 3 || curPanel == 2) { showNowPlaying = false; return }
+        guard player.currentTrack?.supportsLyrics == true else { return }
+        toggleNowPlayingPanel(2, cols: cols)
     }
 
     private func installKeyMonitor() {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard event.window?.sheetParent == nil, !hasBlockingModal else { return event }
+                guard event.window?.sheetParent == nil else { return event }
                 let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
                 if mods == .command && !event.isARepeat && event.charactersIgnoringModifiers?.lowercased() == "w" {
-                    event.window?.performClose(nil)
+                    if MacDialogHost.shared.hasOpenDialog {
+                        MacDialogHost.shared.closeTopDialog()
+                    } else if !hasBlockingModal {
+                        event.window?.performClose(nil)
+                    }
                     return nil
                 }
+                guard !hasBlockingModal else { return event }
                 let canSearch = !showNowPlaying
                 if mods == .shift && !(NSApp.keyWindow?.firstResponder is NSTextView) && (event.keyCode == 123 || event.keyCode == 124) {
                     if let cur = player.currentTrack, !cur.isLive, player.timeState.duration > 0 {
@@ -715,15 +823,28 @@ struct MainShellView: View {
                 switch event.charactersIgnoringModifiers?.lowercased() {
                 case "m": player.toggleMute(); return nil
                 case "f": if let cur = player.currentTrack { Task { await state.toggleFavorite(cur) } }; return nil
-                case "l": if showNowPlaying && nowPlayingInitialPanel != 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 2; showNowPlaying = true }; return nil
-                case "q": if showNowPlaying && nowPlayingInitialPanel == 1 { showNowPlaying = false } else { nowPlayingInitialPanel = 1; showNowPlaying = true }; return nil
+                case "l": toggleLyricsPanel(); return nil
+                case "q": toggleNowPlayingPanel(1, cols: currentNowPlayingCols); return nil
                 case "/": if canSearch { searchFocusSeq += 1; return nil }; return event
                 default: return event
                 }
             }
         }
         if mouseMonitor == nil {
-            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .otherMouseUp]) { event in
+                if event.type == .otherMouseUp {
+                    if event.buttonNumber == 3 {
+                        if MacDialogHost.shared.hasOpenDialog {
+                            MacDialogHost.shared.closeTopDialog()
+                            return nil
+                        }
+                        if event.window?.sheetParent == nil, !hasBlockingModal, showNowPlaying {
+                            showNowPlaying = false
+                            return nil
+                        }
+                    }
+                    return event
+                }
                 if let win = event.window, win.sheetParent == nil, let editor = win.firstResponder as? NSTextView {
                     let fieldView: NSView = (editor.delegate as? NSView) ?? editor
                     let fieldRect = fieldView.convert(fieldView.bounds, to: nil).insetBy(dx: -36, dy: -16)
@@ -893,17 +1014,99 @@ struct MainShellView: View {
         }
     }
 
+    private var npTransitionAnimation: Animation? {
+        reduceMotion ? nil : (showNowPlaying ? .easeOut(duration: 0.24) : .easeInOut(duration: 0.17))
+    }
+
+    private var npBodyTransition: AnyTransition {
+        #if os(macOS)
+        let y: CGFloat = 10
+        let scale: CGFloat = 0.988
+        #else
+        let y: CGFloat = 16
+        let scale: CGFloat = 0.985
+        #endif
+        return reduceMotion ? .identity : .offset(y: y).combined(with: .scale(scale: scale, anchor: .bottom))
+    }
+
+    private func embeddedNowPlayingContainer(
+        winW: CGFloat,
+        hPad: CGFloat,
+        isCompact: Bool,
+        topPad: CGFloat,
+        bottomPad: CGFloat,
+        dockPlayerWidth: CGFloat,
+        dockHasProgress: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            topHeader(winW: winW)
+                .padding(.horizontal, hPad)
+                .padding(.top, topPad)
+            NowPlayingSheetView(
+                initialPanel: nowPlayingInitialPanel,
+                windowWidth: winW,
+                hPad: hPad,
+                isCompact: isCompact,
+                dockPlayerWidth: dockPlayerWidth,
+                dockHasProgress: dockHasProgress,
+                bottomInset: bottomPad,
+                externalLocateToken: npQueueLocateToken,
+                externalTopToken: npQueueTopToken,
+                externalToggleToken: npQueueToggleToken,
+                externalLyricLocateToken: npLyricLocateToken,
+                externalCoverTopToken: npCoverTopToken,
+                externalPodcastUnplayedOnly: $npPodcastUnplayedOnly,
+                onPanelChange: { nowPlayingInitialPanel = $0 }
+            )
+            .environmentObject(player.timeState)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(npBodyTransition)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(pal.bg.ignoresSafeArea())
+        .transition(.opacity)
+    }
+
     #if os(iOS)
     @available(iOS 26.0, *)
     private var ios26LiquidGlassShell: some View {
-        TabView(selection: $selectedTab) {
+        let tabSelection = Binding<MuzikoTab>(
+            get: { selectedTab },
+            set: { next in
+                if showNowPlaying { showNowPlaying = false }
+                selectedTab = next
+            }
+        )
+        return TabView(selection: tabSelection) {
             ForEach(activeTabs) { tab in
                 Tab(value: tab) {
-                    GeometryReader { proxy in
-                        let m = shellMetrics(proxy.size)
-                        ZStack {
-                            pal.bg.ignoresSafeArea()
-                            shellScrollContent(tab: tab, winW: proxy.size.width, winH: proxy.size.height, m: m, bottomPad: 0, sharedScroll: false)
+                    let m = shellMetrics(ios26TabSize)
+                    ZStack {
+                        shellScrollContent(tab: tab, winW: ios26TabSize.width, m: m, sharedScroll: false)
+                            .opacity(showNowPlaying ? 0 : 1)
+                            .allowsHitTesting(!showNowPlaying)
+                            .accessibilityHidden(showNowPlaying)
+
+                        if showNowPlaying {
+                            embeddedNowPlayingContainer(
+                                winW: ios26TabSize.width,
+                                hPad: m.hPad,
+                                isCompact: m.isCompact,
+                                topPad: 8,
+                                bottomPad: muzikoContentGap,
+                                dockPlayerWidth: 0,
+                                dockHasProgress: false
+                            )
+                            .tint(pal.accent)
+                            .zIndex(1)
+                        }
+                    }
+                    .animation(npTransitionAnimation, value: showNowPlaying)
+                    .background(pal.bg.ignoresSafeArea())
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { sz in
+                        guard sz.width > 0, sz.height > 0 else { return }
+                        if abs(sz.width - ios26TabSize.width) > 1 || abs(sz.height - ios26TabSize.height) > 1 {
+                            ios26TabSize = sz
                         }
                     }
                     .ignoresSafeArea(.keyboard)
@@ -916,21 +1119,27 @@ struct MainShellView: View {
                 }
             }
         }
+        .tint(showNowPlaying ? pal.text3 : pal.accent)
         .tabViewStyle(.tabBarOnly)
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(.never)
         .tabViewBottomAccessory {
             IOS26PlayerAccessoryHost(
                 pal: pal,
-                isLoadingFallback: state.loadingPodcastURL != nil,
+                isLoadingFallback: state.loadingPodcastURL != nil || state.loadingPlaylistKey != nil,
                 onPlayFallback: player.currentTrack == nil ? dockFallbackAction : nil,
-                onOpenNowPlaying: { panel in
-                    nowPlayingInitialPanel = panel
-                    showNowPlaying = true
+                isNowPlayingOpen: showNowPlaying,
+                activeNowPlayingPanel: showNowPlaying ? nowPlayingInitialPanel : -1,
+                onOpenNowPlaying: { panel, fromMini in
+                    toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: 1)
                 }
             )
+            .tint(pal.accent)
         }
         .ignoresSafeArea(.keyboard)
-        .onValueChange(of: selectedTab) { _ in dismissKeyboard() }
+        .onValueChange(of: selectedTab) { _ in
+            if showNowPlaying { showNowPlaying = false }
+            dismissKeyboard()
+        }
     }
     #endif
 
@@ -940,35 +1149,51 @@ struct MainShellView: View {
             let m = shellMetrics(proxy.size)
             #if os(iOS)
             let isUnifiedDock = winW >= 720 || (winW > winH && winH < 500)
-            let bottomPad: CGFloat = isUnifiedDock ? 84 : 132
-            let dockBottomInset: CGFloat = max(8, proxy.safeAreaInsets.bottom - 14)
+            let dockBottomInset: CGFloat = proxy.safeAreaInsets.bottom > 0 ? 0 : 12
+            let topPad: CGFloat = 8
             #else
             let isUnifiedDock = winW >= 720
-            let bottomPad: CGFloat = isUnifiedDock ? 120 : 186
             let dockBottomInset: CGFloat = 12
+            let topPad: CGFloat = 6
             #endif
 
+            let playerW = dockPlayerWidth(winW: winW, isUnified: isUnifiedDock)
             ScrollViewReader { scrollProxy in
-                ZStack(alignment: .bottom) {
-                    pal.bg.ignoresSafeArea()
-
-                    shellScrollContent(tab: selectedTab, winW: winW, winH: winH, m: m, bottomPad: bottomPad, sharedScroll: true)
+                ZStack {
+                    shellScrollContent(tab: selectedTab, winW: winW, m: m, sharedScroll: true)
                         .muzikoTabScrollMemory(selectedTab: selectedTab)
+                        .opacity(showNowPlaying ? 0 : 1)
+                        .allowsHitTesting(!showNowPlaying)
+                        .accessibilityHidden(showNowPlaying)
 
-                    floatingDock(winW: winW, isUnified: isUnifiedDock) {
-                        withAnimation(.easeOut(duration: 0.25)) {
+                    if showNowPlaying {
+                        embeddedNowPlayingContainer(
+                            winW: winW,
+                            hPad: m.hPad,
+                            isCompact: m.isCompact,
+                            topPad: topPad,
+                            bottomPad: muzikoContentGap,
+                            dockPlayerWidth: playerW,
+                            dockHasProgress: true
+                        )
+                        .zIndex(1)
+                    }
+                }
+                .frame(width: winW > 0 ? winW : nil)
+                .animation(npTransitionAnimation, value: showNowPlaying)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    floatingDock(winW: winW, isUnified: isUnifiedDock, playerW: playerW) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
                             scrollProxy.scrollTo("__top__", anchor: .top)
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, m.hPad)
                     .padding(.bottom, dockBottomInset)
-                    #if os(iOS)
-                    .ignoresSafeArea(.container, edges: .bottom)
-                    #endif
-                    .animation(.snappy(duration: 0.22), value: isUnifiedDock)
-                    .animation(.snappy(duration: 0.2), value: winW < 1024)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: isUnifiedDock)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: winW < Self.dockCompactWideBreak)
                 }
+                .background(pal.bg.ignoresSafeArea())
                 .onValueChange(of: selectedTab) { _ in
                     #if os(iOS)
                     dismissKeyboard()
@@ -987,11 +1212,14 @@ struct MainShellView: View {
     }
 
     @ViewBuilder
-    private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, winH: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), bottomPad: CGFloat, sharedScroll: Bool) -> some View {
-        let topChrome: CGFloat = tab == .library ? 64 : 112
-        let surfaceMinH = max(240, winH - 58 - 8 - bottomPad - topChrome)
-        let scroll = ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+    private func shellScrollContent(tab: MuzikoTab, winW: CGFloat, m: (popMaxH: CGFloat, colCount: Int, isCompact: Bool, hPad: CGFloat), sharedScroll: Bool) -> some View {
+        #if os(macOS)
+        let topPad: CGFloat = 6
+        #else
+        let topPad: CGFloat = 8
+        #endif
+        ScrollView {
+            VStack(alignment: .leading, spacing: muzikoContentGap) {
                 topHeader(winW: winW)
                 switch tab {
                 case .online: discoverPanel(winW: winW, hPad: m.hPad, colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
@@ -1001,16 +1229,10 @@ struct MainShellView: View {
                 case .mine: minePanel(colCount: m.colCount, isCompact: m.isCompact, popMaxH: m.popMaxH)
                 }
             }
-            .environment(\.muzikoListSurfaceMinHeight, surfaceMinH)
-            .animation(sharedScroll ? .easeOut(duration: 0.14) : nil, value: selectedTab)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, m.hPad)
-            #if os(macOS)
-            .padding(.top, 6)
-            #else
-            .padding(.top, 8)
-            #endif
-            .padding(.bottom, bottomPad)
+            .padding(.top, topPad)
+            .padding(.bottom, muzikoContentGap)
             #if os(iOS)
             .background(Color.clear.contentShape(Rectangle()).onTapGesture { dismissKeyboard() })
             #endif
@@ -1022,11 +1244,7 @@ struct MainShellView: View {
         #endif
         .scrollIndicators(.automatic)
         .overlay(alignment: .top) { if sharedScroll || tab == selectedTab { topStatusOverlay } }
-        #if os(iOS)
-        if #available(iOS 26.0, *) { scroll.scrollEdgeEffectStyle(.soft, for: .top) } else { scroll }
-        #else
-        scroll
-        #endif
+        .muzikoScrollEdgeSoft([.top, .bottom])
     }
 
     // MARK: - Shared Web-Style Building Blocks
@@ -1102,7 +1320,7 @@ struct MainShellView: View {
                     .padding(.top, 2)
             }
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 52)
+        .frame(maxWidth: .infinity).padding(.vertical, 20)
     }
 
     func emptySurfaceText(_ text: String) -> some View {
@@ -1110,7 +1328,7 @@ struct MainShellView: View {
             .font(.system(size: 15))
             .foregroundStyle(pal.text3)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 60)
+            .padding(.vertical, 20)
     }
 
     func responsiveTrackGrid(
@@ -1122,7 +1340,7 @@ struct MainShellView: View {
         onRemoveFromPlaylist: ((TrackItem) -> Void)? = nil,
         onAppearIndex: ((Int) -> Void)? = nil
     ) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: muzikoColumnGap, alignment: .top), count: max(1, colCount))
         return LazyVGrid(columns: columns, spacing: 4) {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, item in
                 Group {
@@ -1136,8 +1354,8 @@ struct MainShellView: View {
                             onPlay: { onPlay(idx) },
                             onRemoveFromPlaylist: onRemoveFromPlaylist.map { fn in { fn(item) } },
                             onDeleteLocal: (state.features.canWriteLibrary && item.kind == "library" && !item.localFile.isEmpty) ? { deletingLocalTrack = item } : nil,
-                            onAddToPlaylist: { addToPlaylistTrack = item },
-                            onShowTrackInfo: { trackInfoTarget = item },
+                            onAddToPlaylist: { openAddToPlaylist(item) },
+                            onShowTrackInfo: { openTrackInfo(item) },
                             isCompact: isCompact
                         )
                     }

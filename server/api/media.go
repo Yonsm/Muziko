@@ -4,13 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"muziko/netx"
@@ -19,8 +17,6 @@ import (
 )
 
 var audioProxyClient = netx.SafeProxyHTTPClient(12*time.Second, 64, 0)
-
-var proxyCopyBufPool = sync.Pool{New: func() any { b := make([]byte, 32*1024); return &b }}
 
 func onlineErrStatus(err error) int {
 	switch {
@@ -116,10 +112,10 @@ func (s *Handler) handleNet(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.handleNetOnline(w, r, rest)
+	s.handleNetOnline(w, r, rest, false)
 }
 
-func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest string) {
+func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest string, defaultProxy bool) {
 	if s.svc.Providers == nil {
 		writeJSONError(w, http.StatusNotFound, "在线音源未启用")
 		return
@@ -135,7 +131,8 @@ func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest s
 	artist := r.URL.Query().Get("artist")
 
 	// 显式 proxy=1 表示播放失败后的兜底重试；仅首段请求强制重解析，续传 Range 复用缓存避免触发上游限流或文件长度漂移。
-	proxyMode := r.URL.Query().Get("proxy") == "1"
+	proxyParam := r.URL.Query().Get("proxy")
+	proxyMode := proxyParam == "1"
 	rng := r.Header.Get("Range")
 	fresh := (proxyMode || r.URL.Query().Get("fresh") == "1") && (rng == "" || strings.HasPrefix(rng, "bytes=0-"))
 	directURL, err := s.resolveURL(r, src, rid, quality, title, artist, fresh)
@@ -146,7 +143,7 @@ func (s *Handler) handleNetOnline(w http.ResponseWriter, r *http.Request, rest s
 		writeJSONError(w, onlineErrStatus(err), err.Error())
 		return
 	}
-	if proxyMode {
+	if proxyMode || ((defaultProxy || len(s.svc.PlaybackHeaders(src, directURL)) > 0) && proxyParam != "0") {
 		s.proxyAudioStream(w, r, directURL, src, rid, quality, title, artist, fresh)
 		return
 	}
@@ -158,18 +155,35 @@ func (s *Handler) openProxyStream(r *http.Request, targetURL, src string) (*http
 	if u, err := url.Parse(targetURL); err != nil || netx.ValidateProxyURL(r.Context(), u) != nil {
 		return nil, http.StatusForbidden, "拒绝代理受限地址"
 	}
-	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, nil)
-	if err != nil {
-		return nil, http.StatusBadGateway, "构造上游音频请求失败"
+	doReq := func(method, rng string) (*http.Response, error) {
+		upReq, err := http.NewRequestWithContext(r.Context(), method, targetURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		upReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+		for k, v := range s.svc.PlaybackHeaders(src, targetURL) {
+			upReq.Header.Set(k, v)
+		}
+		if rng != "" {
+			upReq.Header.Set("Range", rng)
+		}
+		return audioProxyClient.Do(upReq)
 	}
-	upReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-	for k, v := range s.svc.PlaybackHeaders(src, targetURL) {
-		upReq.Header.Set(k, v)
+	resp, err := doReq(r.Method, r.Header.Get("Range"))
+	if err == nil && r.Method == http.MethodHead && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented) {
+		resp.Body.Close()
+		resp, err = doReq(http.MethodGet, "bytes=0-0")
+		if err == nil && resp.StatusCode == http.StatusPartialContent {
+			resp.StatusCode = http.StatusOK
+			cr := resp.Header.Get("Content-Range")
+			resp.Header.Del("Content-Range")
+			if _, total, ok := strings.Cut(cr, "/"); ok && total != "" && total != "*" {
+				resp.Header.Set("Content-Length", total)
+			} else {
+				resp.Header.Del("Content-Length")
+			}
+		}
 	}
-	if rng := r.Header.Get("Range"); rng != "" {
-		upReq.Header.Set("Range", rng)
-	}
-	resp, err := audioProxyClient.Do(upReq)
 	if err != nil {
 		if errors.Is(err, netx.ErrRestrictedURL) {
 			return nil, http.StatusForbidden, err.Error()
@@ -197,25 +211,8 @@ func (s *Handler) proxyAudioStream(w http.ResponseWriter, r *http.Request, targe
 		return
 	}
 	defer resp.Body.Close()
-	w.Header().Set("Content-Type", netx.NormalizeMediaContentType(resp.Header.Get("Content-Type"), targetURL))
-	if cl := resp.Header.Get("Content-Length"); cl != "" {
-		w.Header().Set("Content-Length", cl)
-	}
-	if cr := resp.Header.Get("Content-Range"); cr != "" {
-		w.Header().Set("Content-Range", cr)
-	}
-	if ar := resp.Header.Get("Accept-Ranges"); ar != "" {
-		w.Header().Set("Accept-Ranges", ar)
-	} else {
-		w.Header().Set("Accept-Ranges", "bytes")
-	}
 	w.Header().Set("Cache-Control", "private, max-age=300")
-	w.WriteHeader(resp.StatusCode)
-	if r.Method != http.MethodHead {
-		bp := proxyCopyBufPool.Get().(*[]byte)
-		_, _ = io.CopyBuffer(w, resp.Body, *bp)
-		proxyCopyBufPool.Put(bp)
-	}
+	netx.CopyMediaResponse(w, resp, targetURL, r.Method == http.MethodHead)
 }
 
 func (s *Handler) resolveURL(r *http.Request, src, rid, quality, hintTitle, hintArtist string, fresh bool) (string, error) {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">众乐壳</string>
+    <string name="app_name">众乐源</string>
     <string name="daemon_status_init">状态：初始化中...</string>
     <string name="daemon_status_stopped">状态：未运行</string>
     <string name="daemon_status_fmt">状态：%1$s</string>

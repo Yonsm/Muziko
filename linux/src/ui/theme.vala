@@ -187,13 +187,23 @@ namespace Muziko {
         }
     }
 
-    /// 统一桌面端弹窗尺寸：弹出时按主窗口宽高夹紧，避免窄/矮窗口下弹窗撑出主窗。
-    public void clamp_dialog_size (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1) {
-        int pw = (parent != null && parent.get_width () > 0) ? parent.get_width () : 1180;
-        int ph = (parent != null && parent.get_height () > 0) ? parent.get_height () : 780;
-        dlg.default_width = int.min (ideal_w, int.max (320, pw - 36));
-        if (ideal_h > 0) {
-            dlg.default_height = int.min (ideal_h, int.max (360, ph - 48));
+    /// 获取父窗口有效高度（优先实测高度，回退默认高度与标准桌面高度）。
+    public int modal_parent_height (Gtk.Window? parent) {
+        if (parent != null && parent.get_height () > 0) return parent.get_height ();
+        if (parent != null && parent.default_height > 0) return parent.default_height;
+        return 740;
+    }
+
+    /// 统一桌面端弹窗尺寸：按父窗口宽高夹紧，支持自适应、等高与撑满父高三档策略。
+    public void clamp_dialog_size (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1, bool fill_height = false) {
+        int pw = (parent != null && parent.get_width () > 0) ? parent.get_width () : ((parent != null && parent.default_width > 0) ? parent.default_width : 1140);
+        int ph = modal_parent_height (parent);
+        dlg.default_width = int.min (ideal_w, int.max (320, pw - 24));
+        int max_h = int.max (260, ph - 48);
+        if (fill_height) {
+            dlg.default_height = max_h;
+        } else if (ideal_h > 0) {
+            dlg.default_height = int.min (ideal_h, max_h);
         }
     }
 
@@ -222,8 +232,8 @@ namespace Muziko {
             toast_lbl.add_css_class ("mz-toast");
             toast_lbl.add_css_class ("mz-toast-dialog");
             toast_lbl.halign = Gtk.Align.CENTER;
-            toast_lbl.valign = Gtk.Align.START;
-            toast_lbl.margin_top = top_margin;
+            toast_lbl.valign = Gtk.Align.CENTER;
+            toast_lbl.margin_top = 0;
             toast_lbl.margin_start = 16;
             toast_lbl.margin_end = 16;
             toast_lbl.wrap = true;
@@ -297,49 +307,23 @@ namespace Muziko {
 
     public delegate void ModalActionCallback ();
 
-    /// 跨对话框统一顶栏（对标 macOS MuzikoModalHeader：左上 36×36 返回/关闭圆钮 + 居中标题或分段胶囊 + 可选右侧操作，支持窗口拖拽）。
-    public class ModalHeader : Gtk.Box {
-        private Gtk.CenterBox center_box;
-        private Gtk.Button btn_back;
+    /// 原生 GTK4 系统标题栏封装（保留 GNOME/KDE/Wayland 原生关闭按钮、拖拽与阴影，支持居中标题或分段胶囊）。
+    public class ModalHeader : Object {
+        public Gtk.HeaderBar bar { get; private set; }
         private Gtk.Label title_lbl;
         private Gtk.Widget? current_center = null;
-        private ModalActionCallback? back_cb = null;
+        private Gtk.Widget? current_end = null;
 
-        public ModalHeader (string title, owned ModalActionCallback? on_back = null) {
-            Object (orientation: Gtk.Orientation.VERTICAL, spacing: 0);
-            this.back_cb = (owned) on_back;
-            add_css_class ("mz-modal-header");
-
-            center_box = new Gtk.CenterBox ();
-            center_box.hexpand = true;
-
-            btn_back = new Gtk.Button.from_icon_name ("mz-chev-l-symbolic");
-            btn_back.add_css_class ("mz-modal-back");
-            btn_back.halign = Gtk.Align.START;
-            btn_back.valign = Gtk.Align.CENTER;
-            btn_back.tooltip_text = tr ("返回", "Back");
-            btn_back.clicked.connect (() => {
-                if (this.back_cb != null) this.back_cb ();
-            });
-            center_box.start_widget = btn_back;
+        public ModalHeader (string title) {
+            bar = new Gtk.HeaderBar ();
+            bar.show_title_buttons = true;
+            bar.add_css_class ("mz-modal-header");
 
             title_lbl = new Gtk.Label (title);
             title_lbl.add_css_class ("mz-modal-title");
             title_lbl.ellipsize = Pango.EllipsizeMode.END;
-            title_lbl.halign = Gtk.Align.CENTER;
-            title_lbl.valign = Gtk.Align.CENTER;
             current_center = title_lbl;
-            center_box.center_widget = title_lbl;
-
-            // 右侧等宽占位，确保居中标题严格水平居中
-            var right_pad = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
-            right_pad.set_size_request (36, 36);
-            center_box.end_widget = right_pad;
-
-            var handle = new Gtk.WindowHandle ();
-            handle.hexpand = true;
-            handle.child = center_box;
-            append (handle);
+            bar.title_widget = title_lbl;
         }
 
         public void set_title_text (string text) {
@@ -350,32 +334,120 @@ namespace Muziko {
             var target = w ?? (Gtk.Widget) title_lbl;
             if (current_center == target) return;
             current_center = target;
-            center_box.center_widget = target;
+            bar.title_widget = target;
         }
 
         public void set_end_widget (Gtk.Widget? w) {
-            if (w != null) {
-                center_box.end_widget = w;
-            } else {
-                var right_pad = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
-                right_pad.set_size_request (36, 36);
-                center_box.end_widget = right_pad;
-            }
-        }
-
-        public void set_back_sensitive (bool on) {
-            btn_back.sensitive = on;
+            if (current_end != null) bar.remove (current_end);
+            current_end = w;
+            if (w != null) bar.pack_end (w);
         }
     }
 
-    /// 统一配置无原生右上角关闭栏的模态弹窗（隐藏系统 HeaderBar，统一使用 ModalHeader）。
-    public void prepare_modal_window (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1) {
-        clamp_dialog_size (dlg, parent, ideal_w, ideal_h);
+    /// 统一配置原生模态弹窗尺寸与主题类（使用原生 Gtk.HeaderBar 作为标题栏）。
+    public void prepare_modal_window (Gtk.Window dlg, Gtk.Window? parent, int ideal_w, int ideal_h = -1, bool fill_height = false) {
+        clamp_dialog_size (dlg, parent, ideal_w, ideal_h, fill_height);
         dlg.add_css_class ("muziko-window");
         dlg.add_css_class ("mz-modal-window");
-        var empty_tb = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
-        empty_tb.visible = false;
-        dlg.set_titlebar (empty_tb);
+    }
+
+    public delegate bool ModalCloseGuard ();
+
+    /// 统一原生模态弹窗容器：收口 transient_for、modal、尺寸夹紧、HeaderBar、Toast 宿主与 Esc 关闭守卫。
+    public class ModalWindow : Gtk.Window {
+        public ModalHeader modal_header { get; private set; }
+        private ModalCloseGuard? close_guard = null;
+
+        public ModalWindow (Gtk.Window? parent, string title, int ideal_w, int ideal_h = -1, bool fill_height = false) {
+            Object (modal: true, title: title);
+            if (parent != null) transient_for = parent;
+            prepare_modal_window (this, parent, ideal_w, ideal_h, fill_height);
+            modal_header = new ModalHeader (title);
+            set_titlebar (modal_header.bar);
+            close_request.connect (() => !can_close_modal ());
+            var kc = new Gtk.EventControllerKey ();
+            kc.key_pressed.connect ((kv, kc2, st) => {
+                if (kv == Gdk.Key.Escape) {
+                    if (can_close_modal ()) close ();
+                    return true;
+                }
+                return false;
+            });
+            ((Gtk.Widget) this).add_controller (kc);
+        }
+
+        public void set_close_guard (owned ModalCloseGuard? guard) {
+            close_guard = (owned) guard;
+        }
+
+        protected virtual bool can_close_modal () {
+            return close_guard == null || close_guard ();
+        }
+
+        public void set_modal_body (Gtk.Widget content, PlaybackController? ctrl = null, int toast_top_margin = 10) {
+            child = ctrl != null ? (Gtk.Widget) wrap_dialog_with_toast (this, content, ctrl, toast_top_margin, false) : content;
+        }
+    }
+
+    /// 响应式根容器：允许窗口缩小至最小尺寸（360×480）而不被子控件瞬态最小宽度顶大，同时避免 ScrolledWindow(EXTERNAL) 导致 Viewport 放宽子控件自然宽度。
+    public class ResponsiveBox : Gtk.Widget {
+        private Gtk.Widget? content = null;
+        private int last_w = -1;
+        private int last_h = -1;
+
+        public signal void size_allocated ();
+
+        public ResponsiveBox (Gtk.Widget child) {
+            this.overflow = Gtk.Overflow.HIDDEN;
+            this.content = child;
+            child.set_parent (this);
+        }
+
+        public override void dispose () {
+            if (content != null) {
+                content.unparent ();
+                content = null;
+            }
+            base.dispose ();
+        }
+
+        public override Gtk.SizeRequestMode get_request_mode () {
+            return content != null ? content.get_request_mode () : Gtk.SizeRequestMode.CONSTANT_SIZE;
+        }
+
+        public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural, out int minimum_baseline, out int natural_baseline) {
+            minimum = 0;
+            natural = 0;
+            minimum_baseline = -1;
+            natural_baseline = -1;
+            if (content == null) return;
+            int fs = for_size;
+            if (orientation == Gtk.Orientation.VERTICAL && fs >= 0) {
+                int cmin_w, cnat_w, mb, nb;
+                content.measure (Gtk.Orientation.HORIZONTAL, -1, out cmin_w, out cnat_w, out mb, out nb);
+                if (fs < cmin_w) fs = cmin_w;
+            }
+            content.measure (orientation, fs, out minimum, out natural, out minimum_baseline, out natural_baseline);
+            if (orientation == Gtk.Orientation.HORIZONTAL) {
+                minimum = 0;
+            }
+        }
+
+        public override void size_allocate (int width, int height, int baseline) {
+            if (content != null) {
+                int cmin_w, cnat_w, cmin_h, cnat_h, mb, nb;
+                content.measure (Gtk.Orientation.HORIZONTAL, -1, out cmin_w, out cnat_w, out mb, out nb);
+                int alloc_w = int.max (width, cmin_w);
+                content.measure (Gtk.Orientation.VERTICAL, alloc_w, out cmin_h, out cnat_h, out mb, out nb);
+                int alloc_h = int.max (height, cmin_h);
+                content.allocate (alloc_w, alloc_h, baseline, null);
+            }
+            if (width != last_w || height != last_h) {
+                last_w = width;
+                last_h = height;
+                size_allocated ();
+            }
+        }
     }
 
     /// 在默认浏览器中打开外部链接（优先 GTK4 UriLauncher，回退 AppInfo 与 xdg-open）。

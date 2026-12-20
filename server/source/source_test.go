@@ -1612,3 +1612,172 @@ func TestOnlineSourceIsStubAndDashRoundTrip(t *testing.T) {
 		t.Fatalf("含 {\"en\":\"-\"} 二次往返异常: err=%v got=%+v", err, got2)
 	}
 }
+
+func TestURLWithHintSkipsUnusedSearchState(t *testing.T) {
+	// 1. ops.url 未引用 search.state（如 TXQQ 的 sid 仅用于歌单导出），不应触发多余搜索
+	unusedSrc := OnlineSource{En: "TXMOCK", Name: "腾讯测"}
+	unusedSrc.Ops.Search = &OpSpec{
+		URL:   "https://tx.invalid/search?w={q}",
+		List:  "list",
+		Map:   map[string]string{"rid": "mid", "title": "name"},
+		State: map[string]string{"sid": "songid"},
+	}
+	unusedSrc.Ops.URL = &OpSpec{
+		URL:  "https://tx.invalid/url?mid={rid}",
+		Pick: "url",
+	}
+	var unusedSearchHits atomic.Int32
+	pUnused := NewOnlineProvider(unusedSrc, nil, "")
+	pUnused.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "search") {
+			unusedSearchHits.Add(1)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"mid":"m1","name":"晴天","songid":"100"}]}`)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":"https://cdn.invalid/m1.mp3"}`)), Header: make(http.Header)}, nil
+	})}
+	if u, err := pUnused.URLWithHint(context.Background(), "m1", "", "晴天", "周杰伦"); err != nil || u != "https://cdn.invalid/m1.mp3" {
+		t.Fatalf("URLWithHint(unused state) 失败: u=%q err=%v", u, err)
+	}
+	if unusedSearchHits.Load() != 0 {
+		t.Fatalf("ops.url 未引用 search.state 时不应触发预搜索，实际搜索 %d 次", unusedSearchHits.Load())
+	}
+
+	// 2. ops.url 引用了 search.state（如 KUGO/MIGU 的 cid），缺失时仍应触发搜索恢复
+	usedSrc := OnlineSource{En: "MGMOCK", Name: "咪咕测"}
+	usedSrc.Ops.Search = &OpSpec{
+		URL:   "https://mg.invalid/search?w={q}",
+		List:  "list",
+		Map:   map[string]string{"rid": "id", "title": "name"},
+		State: map[string]string{"cid": "contentId"},
+	}
+	usedSrc.Ops.URL = &OpSpec{
+		URL:  "https://mg.invalid/url?cid={cid}",
+		Pick: "url",
+	}
+	var usedSearchHits atomic.Int32
+	pUsed := NewOnlineProvider(usedSrc, nil, "")
+	pUsed.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "search") {
+			usedSearchHits.Add(1)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"id":"r1","name":"晴天","contentId":"c99"}]}`)), Header: make(http.Header)}, nil
+		}
+		if req.URL.Query().Get("cid") != "c99" {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":""}`)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":"https://cdn.invalid/c99.mp3"}`)), Header: make(http.Header)}, nil
+	})}
+	if u, err := pUsed.URLWithHint(context.Background(), "r1", "", "晴天", "周杰伦"); err != nil || u != "https://cdn.invalid/c99.mp3" {
+		t.Fatalf("URLWithHint(used state) 失败: u=%q err=%v", u, err)
+	}
+	if usedSearchHits.Load() != 1 {
+		t.Fatalf("ops.url 引用 search.state 且缺失时应触发 1 次搜索恢复，实际 %d 次", usedSearchHits.Load())
+	}
+
+	// 3. ops.url 通过裸 Pick 引用 search.state 变量时也应识别为需要状态
+	pickSrc := OnlineSource{En: "PKMOCK", Name: "直链测"}
+	pickSrc.Ops.Search = &OpSpec{
+		URL:   "https://pk.invalid/search?w={q}",
+		List:  "list",
+		Map:   map[string]string{"rid": "id", "title": "name"},
+		State: map[string]string{"direct": "url"},
+	}
+	pickSrc.Ops.URL = &OpSpec{Pick: "direct|https"}
+	if !NewOnlineProvider(pickSrc, nil, "").urlNeedsState {
+		t.Fatalf("ops.url 裸 Pick 引用 search.state 变量时应判定 urlNeedsState=true")
+	}
+}
+
+func TestCrossFallbackConcurrentRaceAndMatchURL(t *testing.T) {
+	originSrc := OnlineSource{En: "ORIG", Name: "原源"}
+	originSrc.Ops.URL = &OpSpec{URL: "https://orig.invalid/url?id={rid}", Pick: "url"}
+	origin := NewOnlineProvider(originSrc, nil, "")
+	origin.cli = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":""}`)), Header: make(http.Header)}, nil
+	})}
+
+	slowSrc := OnlineSource{En: "SLOW", Name: "慢源"}
+	slowSrc.Ops.Search = &OpSpec{
+		URL:  "https://slow.invalid/search?q={q}",
+		List: "list",
+		Map:  map[string]string{"rid": "id", "title": "title"},
+	}
+	slowSrc.Ops.URL = &OpSpec{URL: "https://slow.invalid/url?id={rid}", Pick: "url"}
+	slow := NewOnlineProvider(slowSrc, nil, "")
+	slow.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		select {
+		case <-time.After(2 * time.Second):
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[]}`)), Header: make(http.Header)}, nil
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
+	})}
+
+	fastSrc := OnlineSource{En: "FAST", Name: "快源"}
+	fastSrc.Ops.Search = &OpSpec{
+		URL:  "https://fast.invalid/search?q={q}",
+		List: "list",
+		Map:  map[string]string{"rid": "id", "title": "title", "artist": "artist"},
+	}
+	fastSrc.Ops.URL = &OpSpec{URL: "https://fast.invalid/url?id={rid}", Pick: "url"}
+	var fastSearchHits atomic.Int32
+	fast := NewOnlineProvider(fastSrc, nil, "")
+	fast.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "search") {
+			fastSearchHits.Add(1)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"id":"f1","title":"晴天","artist":"周杰伦"}]}`)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":"https://fast-cdn.invalid/f1.mp3"}`)), Header: make(http.Header)}, nil
+	})}
+
+	soloSrc := OnlineSource{En: "SOLO", Name: "独源", Solo: true}
+	soloSrc.Ops.Search = &OpSpec{URL: "https://solo.invalid/search?q={q}", List: "list", Map: map[string]string{"rid": "id", "title": "title"}}
+	soloSrc.Ops.URL = &OpSpec{URL: "https://solo.invalid/url?id={rid}", Pick: "url"}
+	var soloHits atomic.Int32
+	solo := NewOnlineProvider(soloSrc, nil, "")
+	solo.cli = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		soloHits.Add(1)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[]}`)), Header: make(http.Header)}, nil
+	})}
+
+	reg := NewOnlineRegistry()
+	reg.Register(slow) // 排在前面，若串行会阻塞 2 秒
+	reg.Register(solo)
+	reg.Register(origin)
+	reg.Register(fast)
+
+	start := time.Now()
+	u, err := reg.URLWithMeta(context.Background(), "ORIG", "r1", "", "晴天", "周杰伦")
+	elapsed := time.Since(start)
+	if err != nil || u != "https://fast-cdn.invalid/f1.mp3" {
+		t.Fatalf("跨源并发兜底失败: u=%q err=%v", u, err)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("快源应并发胜出而不被前置慢源阻塞，实际耗时 %v", elapsed)
+	}
+	if fastSearchHits.Load() != 1 {
+		t.Fatalf("MatchURL 首轮命中后不应再发起纯歌名二次搜索，实际搜索 %d 次", fastSearchHits.Load())
+	}
+	if soloHits.Load() != 0 {
+		t.Fatalf("跨源兜底不应触发 Solo 源，实际请求 %d 次", soloHits.Load())
+	}
+
+	// MatchURL 首轮（歌手+歌名）命中的曲目不可播时，仍应回退纯歌名搜索召回可播曲目
+	var fbSearches atomic.Int32
+	fbProv := NewOnlineProvider(fastSrc, nil, "")
+	fbProv.cli = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "search") {
+			fbSearches.Add(1)
+			if strings.Contains(req.URL.Query().Get("q"), "周杰伦") {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"id":"bad1","title":"晴天","artist":"周杰伦"}]}`)), Header: make(http.Header)}, nil
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"list":[{"id":"good2","title":"晴天","artist":"周杰伦"}]}`)), Header: make(http.Header)}, nil
+		}
+		if req.URL.Query().Get("id") == "good2" {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":"https://fast-cdn.invalid/good2.mp3"}`)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"url":""}`)), Header: make(http.Header)}, nil
+	})}
+	if u2, err := fbProv.MatchURL(context.Background(), "晴天", "周杰伦"); err != nil || u2 != "https://fast-cdn.invalid/good2.mp3" || fbSearches.Load() != 2 {
+		t.Fatalf("MatchURL 首轮无有效链时应回退纯歌名搜索: u=%q err=%v searches=%d", u2, err, fbSearches.Load())
+	}
+}

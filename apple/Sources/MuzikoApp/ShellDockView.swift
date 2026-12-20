@@ -7,7 +7,8 @@ import UIKit
 #endif
 
 extension MainShellView {
-    // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <760pt 自动拆为上下同宽双条）
+    // MARK: - Bottom Floating Dock（宽窗单条合一并随窗宽伸展，窄窗 <720pt 自动拆为上下同宽双条）
+    static let dockCompactWideBreak: CGFloat = 1120
 
     func playPodcastFeed(_ feed: PodcastFeed, openQueue: Bool = true) {
         if player.currentTrack?.kind == "podcast",
@@ -109,15 +110,46 @@ extension MainShellView {
         return (popMaxH, colCount, isCompact, isCompact ? 12 : 16)
     }
 
+    func dockPlayerWidth(winW: CGFloat, isUnified: Bool) -> CGFloat {
+        let isCompactDock = winW <= 430
+        if !isUnified { return winW - (isCompactDock ? 44 : 60) }
+        let isCompactWide = winW < Self.dockCompactWideBreak
+        let tabsW = CGFloat(activeTabs.count) * (isCompactWide ? 58 : 66)
+            + CGFloat(max(0, activeTabs.count - 1)) * 4
+            + (isCompactWide ? 45 : 65)
+        return winW - 32 - tabsW
+    }
+
+    func nowPlayingColumnCount(winW: CGFloat) -> Int {
+        NowPlayingSheetView.columnCount(for: winW)
+    }
+
+    #if os(macOS)
+    var currentNowPlayingCols: Int {
+        nowPlayingColumnCount(winW: NSApp.mainWindow?.contentLayoutRect.width ?? NSApp.keyWindow?.contentLayoutRect.width ?? 1000)
+    }
+    #endif
+
+    func toggleNowPlayingPanel(_ panel: Int, fromMiniInfo: Bool = false, cols: Int = 1) {
+        let curPanel = (cols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel
+        if showNowPlaying && (cols == 3 || curPanel == panel || (fromMiniInfo && cols > 1)) {
+            showNowPlaying = false
+            return
+        }
+        nowPlayingInitialPanel = panel
+        showNowPlaying = true
+    }
+
     @ViewBuilder
-    func floatingDock(winW: CGFloat, isUnified: Bool, onReselectTab: @escaping () -> Void) -> some View {
+    func floatingDock(winW: CGFloat, isUnified: Bool, playerW: CGFloat, onReselectTab: @escaping () -> Void) -> some View {
         let isLive = player.currentTrack?.isLive ?? false
         let fallbackPlay = player.currentTrack == nil ? dockFallbackAction : nil
         let isCompactDock = winW <= 430
-        let isCompactWide = winW < 1024
+        let isCompactWide = winW < Self.dockCompactWideBreak
         let dockShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let npCols = nowPlayingColumnCount(winW: winW)
+        let activePanel = showNowPlaying ? (npCols == 3 ? 3 : ((npCols == 2 && nowPlayingInitialPanel != 1) ? 2 : nowPlayingInitialPanel)) : -1
         if !isUnified {
-            let playerW = winW - (isCompactDock ? 44 : 60)
             #if os(iOS)
             let stackGap: CGFloat = 6
             let playerH: CGFloat = 64
@@ -129,7 +161,7 @@ extension MainShellView {
             let tabBarH: CGFloat = 68
             let tabBtnH: CGFloat = 56
             #endif
-            VStack(spacing: stackGap) {
+            let stacked = VStack(spacing: stackGap) {
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
@@ -137,10 +169,9 @@ extension MainShellView {
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
                     isCompact: isCompactDock,
-                    onOpenNowPlaying: { panel in
-                        nowPlayingInitialPanel = panel
-                        showNowPlaying = true
-                    }
+                    isNowPlayingOpen: showNowPlaying,
+                    activeNowPlayingPanel: activePanel,
+                    onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: npCols) }
                 )
                 .padding(.horizontal, isCompactDock ? 10 : 14)
                 .frame(maxWidth: .infinity)
@@ -157,7 +188,15 @@ extension MainShellView {
                 .frame(height: tabBarH)
                 .modifier(DockGlassSurfaceModifier(pal: pal, shape: dockShape))
             }
-            .transition(.opacity)
+            if #available(iOS 26.0, macOS 26.0, *) {
+                GlassEffectContainer(spacing: stackGap) {
+                    stacked
+                }
+                .transition(.opacity)
+            } else {
+                stacked
+                    .transition(.opacity)
+            }
         } else {
             #if os(iOS)
             let unifiedH: CGFloat = 66
@@ -169,7 +208,7 @@ extension MainShellView {
             HStack(spacing: 0) {
                 HStack(spacing: 4) {
                     ForEach(activeTabs) { tab in
-                        dockTabButton(tab, width: isCompactWide ? 52 : 66, height: unifiedTabH, onReselect: onReselectTab)
+                        dockTabButton(tab, width: isCompactWide ? 58 : 66, height: unifiedTabH, onReselect: onReselectTab)
                     }
                 }
 
@@ -178,19 +217,15 @@ extension MainShellView {
                     .frame(width: 1, height: 34)
                     .padding(.horizontal, isCompactWide ? 10 : 16)
 
-                let tabsW = CGFloat(activeTabs.count) * (isCompactWide ? 52 : 66)
-                    + CGFloat(max(0, activeTabs.count - 1)) * 4
-                    + (isCompactWide ? 45 : 65)
                 DockPlayerConsole(
                     pal: pal,
                     isLive: isLive,
                     isLoadingFallback: state.loadingPodcastURL != nil || state.loadingPlaylistKey != nil,
                     onPlayFallback: fallbackPlay,
-                    playerWidth: winW - 32 - tabsW,
-                    onOpenNowPlaying: { panel in
-                        nowPlayingInitialPanel = panel
-                        showNowPlaying = true
-                    }
+                    playerWidth: playerW,
+                    isNowPlayingOpen: showNowPlaying,
+                    activeNowPlayingPanel: activePanel,
+                    onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: npCols) }
                 )
                 .frame(maxWidth: .infinity)
             }
@@ -203,10 +238,13 @@ extension MainShellView {
     }
 
     func dockTabButton(_ tab: MuzikoTab, width: CGFloat?, height: CGFloat, onReselect: @escaping () -> Void) -> some View {
-        let active = (selectedTab == tab)
+        let active = (!showNowPlaying && selectedTab == tab)
         return DockTabButtonView(tab: tab, active: active, width: width, height: height, pal: pal) {
             muzikoHaptic(.light)
-            if active {
+            if showNowPlaying {
+                showNowPlaying = false
+                selectedTab = tab
+            } else if active {
                 onReselect()
             } else {
                 selectedTab = tab
@@ -239,7 +277,7 @@ private struct DockTabButtonView: View {
             VStack(spacing: 3) {
                 MuzikoSymbolView(tab == .library ? "muziko.music" : tab.sfSymbol, size: 20, weight: active ? .semibold : .regular)
                     .frame(height: 22)
-                Text(tab.title)
+                Text(tab.title).lineLimit(1).minimumScaleFactor(0.85)
                     #if os(iOS)
                     .font(.system(size: 10.5, weight: .medium))
                     #else
@@ -256,6 +294,7 @@ private struct DockTabButtonView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.muzikoPlain)
+        .animation(.easeOut(duration: 0.16), value: active)
         #if os(macOS)
         .onHover { isHovered = $0 }
         #endif
@@ -373,7 +412,9 @@ struct DockPlayerConsole: View {
     var isCompact: Bool = false
     var showProgressRow: Bool = true
     var isInlineAccessory: Bool = false
-    let onOpenNowPlaying: (Int) -> Void
+    var isNowPlayingOpen: Bool = false
+    var activeNowPlayingPanel: Int = -1
+    let onOpenNowPlaying: (Int, Bool) -> Void
     private static let optTransition: AnyTransition = .opacity.combined(with: .scale(scale: 0.88))
     #if os(macOS)
     @State private var infoHovered: Bool = false
@@ -381,23 +422,41 @@ struct DockPlayerConsole: View {
     @State private var speedHovered: Bool = false
     #endif
 
-    // 4→10 通用优先级预算：1=歌词 2=上一首 3=循环 4=倍速 5=定时 6=音量
-    private var optLevel: Int {
-        var left = playerWidth - 385
-        var n = 0
-        for c: CGFloat in [38, 38, 38, 48, 38, 106] {
-            guard left >= c else { break }
-            left -= c
-            n += 1
+    enum Tool: Int, CaseIterable {
+        case fav, loop, speed, sleep, volumeMute, volumeSlider
+    }
+
+    static func speedText(rate: Float, isLive: Bool) -> String {
+        guard !isLive else { return "1.0x" }
+        return rate.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.1fx", rate) : String(format: "%gx", rate)
+    }
+
+    // 播放器全局控制宽度预算（宽度不足时从右往左逐个隐藏，不随播放页开关跳动）：收藏 → 循环 → 倍速 → 休眠 → 音量
+    static func visibleTools(for playerWidth: CGFloat, canFavorite: Bool) -> Set<Tool> {
+        var left = playerWidth - 410
+        var out = Set<Tool>()
+        let candidates: [(Tool, CGFloat, Bool)] = [
+            (.fav, 36, canFavorite),
+            (.loop, 36, true),
+            (.speed, 44, true),
+            (.sleep, 36, true),
+            (.volumeMute, 32, true),
+            (.volumeSlider, 74, true),
+        ]
+        for (tool, cost, enabled) in candidates where enabled {
+            guard left >= cost else { break }
+            left -= cost
+            out.insert(tool)
         }
-        return n
+        return out
     }
 
     var body: some View {
         let track = player.currentTrack
         let hasQueue = !player.queue.isEmpty
         let hasTrack = track != nil
-        let opt = isInlineAccessory ? 0 : optLevel
+        let canFav = track == nil || state.canFavorite(track!)
+        let tools: Set<Tool> = isInlineAccessory ? [] : Self.visibleTools(for: playerWidth, canFavorite: canFav)
         let dense = isCompact || !showProgressRow
         let coverSize: CGFloat = isInlineAccessory ? 28 : (!showProgressRow ? 32 : (isCompact ? 34 : 38))
         let coverRadius: CGFloat = isInlineAccessory ? 7 : (!showProgressRow ? 8 : (isCompact ? 9 : 10))
@@ -410,8 +469,7 @@ struct DockPlayerConsole: View {
 
             HStack(spacing: isInlineAccessory || isCompact ? 6 : 10) {
                 Button {
-                    let hasCover = !(track?.pic.isEmpty ?? true)
-                    onOpenNowPlaying((hasCover || !(track?.supportsLyrics ?? false)) ? 0 : 2)
+                    onOpenNowPlaying(0, true)
                 } label: {
                     HStack(spacing: dense ? 8 : 10) {
                         ZStack {
@@ -429,7 +487,7 @@ struct DockPlayerConsole: View {
                         }
                         .frame(width: coverSize, height: coverSize)
                         .clipShape(RoundedRectangle(cornerRadius: coverRadius, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: coverRadius, style: .continuous).stroke(pal.line, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: coverRadius, style: .continuous).stroke(isNowPlayingOpen ? pal.accent : pal.line, lineWidth: isNowPlayingOpen ? 1.5 : 1))
 
                         VStack(alignment: .leading, spacing: 1) {
                             Text(track?.title ?? tr("未在播放", "Not Playing"))
@@ -459,37 +517,35 @@ struct DockPlayerConsole: View {
                 #if os(macOS)
                 .onHover { infoHovered = $0 }
                 #endif
-                .help(tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
+                .help(isNowPlayingOpen ? tr("收起正在播放", "Close Now Playing") : tr("展开正在播放与歌词", "Open Now Playing & Lyrics"))
 
                 HStack(spacing: dense ? 1 : 3) {
-                    if !isInlineAccessory, track == nil || state.canFavorite(track!) {
-                        let isFav = track.map { state.isFavorite($0) } ?? false
+                    if !isInlineAccessory {
+                        if !isCompact {
+                            let canLyric = track?.supportsLyrics ?? false
+                            dockIconButton(
+                                "muziko.lyrics",
+                                active: activeNowPlayingPanel == 2 || activeNowPlayingPanel == 3,
+                                disabled: !canLyric,
+                                help: (!hasTrack || canLyric) ? tr("同步歌词", "Lyrics") : tr("播客与电台不支持歌词", "Lyrics unavailable for podcasts & radio")
+                            ) {
+                                guard canLyric else { return }
+                                onOpenNowPlaying(2, false)
+                            }
+                        }
+
                         dockIconButton(
-                            isFav ? "heart.fill" : "heart",
-                            active: isFav,
-                            disabled: !hasTrack,
-                            help: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")
+                            "muziko.queue",
+                            active: activeNowPlayingPanel == 1 || activeNowPlayingPanel == 3,
+                            help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")
                         ) {
-                            guard let track else { return }
-                            muzikoHaptic(.light)
-                            Task { await state.toggleFavorite(track) }
+                            onOpenNowPlaying(1, false)
                         }
                     }
 
-                    if opt >= 3 {
-                        dockIconButton(player.playMode.sfSymbol, active: player.playMode != .list, help: tr("播放模式：\(player.playMode.label)", "Loop mode: \(player.playMode.label)")) {
-                            let m = player.cyclePlayMode()
-                            state.showToast(m.label)
-                        }
-                        .transition(Self.optTransition)
-                    }
-
-                    if opt >= 2 {
-                        dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (←)", "Previous (←)")) {
-                            muzikoHaptic(.light)
-                            player.previous()
-                        }
-                        .transition(Self.optTransition)
+                    dockIconButton("backward.end.fill", disabled: !hasQueue, help: tr("上一首 (←)", "Previous (←)")) {
+                        muzikoHaptic(.light)
+                        player.previous()
                     }
 
                     Button {
@@ -521,13 +577,32 @@ struct DockPlayerConsole: View {
                         player.next(userInitiated: true)
                     }
 
-                    if opt >= 4 {
+                    if tools.contains(.fav) {
+                        let isFav = track.map { state.isFavorite($0) } ?? false
+                        dockIconButton(
+                            isFav ? "heart.fill" : "heart",
+                            active: isFav,
+                            disabled: !hasTrack,
+                            help: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")
+                        ) {
+                            guard let track else { return }
+                            muzikoHaptic(.light)
+                            Task { await state.toggleFavorite(track) }
+                        }
+                        .transition(Self.optTransition)
+                    }
+
+                    if tools.contains(.loop) {
+                        dockIconButton(player.playMode.sfSymbol, active: player.playMode != .list, help: tr("播放模式：\(player.playMode.label)", "Loop mode: \(player.playMode.label)")) {
+                            let m = player.cyclePlayMode()
+                            state.showToast(m.label)
+                        }
+                        .transition(Self.optTransition)
+                    }
+
+                    if tools.contains(.speed) {
                         let speedActive = !isLive && abs(player.playbackRate - 1.0) > 0.05
-                        let speedText = isLive
-                            ? "1.0x"
-                            : ((player.playbackRate.truncatingRemainder(dividingBy: 1) == 0)
-                                ? String(format: "%.1fx", player.playbackRate)
-                                : String(format: "%gx", player.playbackRate))
+                        let speedText = Self.speedText(rate: player.playbackRate, isLive: isLive)
                         Button {
                             guard !isLive else { return }
                             let r = player.cyclePlaybackRate()
@@ -558,7 +633,7 @@ struct DockPlayerConsole: View {
                         .transition(Self.optTransition)
                     }
 
-                    if opt >= 5 {
+                    if tools.contains(.sleep) {
                         Group {
                             if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
                                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
@@ -578,44 +653,25 @@ struct DockPlayerConsole: View {
                         .transition(Self.optTransition)
                     }
 
-                    if opt >= 1 {
-                        let canLyric = track?.supportsLyrics ?? false
-                        dockIconButton(
-                            "muziko.lyrics",
-                            active: canLyric && !player.lyrics.isEmpty,
-                            disabled: !canLyric,
-                            help: (!hasTrack || canLyric) ? tr("同步歌词", "Lyrics") : tr("播客与电台不支持歌词", "Lyrics unavailable for podcasts & radio")
-                        ) {
-                            guard canLyric else { return }
-                            onOpenNowPlaying(2)
-                        }
-                        .transition(Self.optTransition)
-                    }
-
-                    if !isInlineAccessory {
-                        dockIconButton("muziko.queue", help: tr("播放队列 (\(player.queue.count))", "Playback queue (\(player.queue.count))")) {
-                            onOpenNowPlaying(1)
-                        }
-                    }
-
                     #if os(macOS)
-                    if opt >= 6 {
-                        HStack(spacing: 5) {
-                            MuzikoIconBtn(player.volume <= 0.01 ? "speaker.slash" : "speaker.wave.2", pal: pal, size: 28, iconSize: 13, active: player.volume <= 0.01, tint: pal.text3) {
-                                player.toggleMute()
-                            }
-                            .help(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
-
-                            Slider(value: $player.volume, in: 0...1)
-                                .controlSize(.mini)
-                                .frame(width: 68)
+                    if tools.contains(.volumeMute) {
+                        MuzikoIconBtn(player.volume <= 0.01 ? "speaker.slash" : "speaker.wave.2", pal: pal, size: 28, iconSize: 13, active: player.volume <= 0.01, tint: pal.text3) {
+                            player.toggleMute()
                         }
-                        .padding(.leading, 4)
+                        .help(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
                         .transition(Self.optTransition)
+                    }
+                    if tools.contains(.volumeSlider) {
+                        Slider(value: $player.volume, in: 0...1)
+                            .controlSize(.mini)
+                            .frame(width: 68)
+                            .padding(.leading, 2)
+                            .transition(Self.optTransition)
                     }
                     #endif
                 }
-                .animation(.snappy(duration: 0.2), value: opt)
+                .animation(.snappy(duration: 0.2), value: tools.count)
+                .animation(.snappy(duration: 0.2), value: isNowPlayingOpen)
             }
             .frame(height: 44)
         }
@@ -646,7 +702,9 @@ struct IOS26PlayerAccessoryHost: View {
     let pal: WebPalette
     let isLoadingFallback: Bool
     let onPlayFallback: (() -> Void)?
-    let onOpenNowPlaying: (Int) -> Void
+    var isNowPlayingOpen: Bool = false
+    var activeNowPlayingPanel: Int = -1
+    let onOpenNowPlaying: (Int, Bool) -> Void
 
     var body: some View {
         let isInline = placement == .inline
@@ -660,6 +718,8 @@ struct IOS26PlayerAccessoryHost: View {
             isCompact: accessoryWidth <= 430,
             showProgressRow: false,
             isInlineAccessory: isInline,
+            isNowPlayingOpen: isNowPlayingOpen,
+            activeNowPlayingPanel: activeNowPlayingPanel,
             onOpenNowPlaying: onOpenNowPlaying
         )
         .padding(.horizontal, isInline ? 6 : 12)
@@ -683,12 +743,13 @@ private struct IOS26AccessoryProgressLine: View {
     var body: some View {
         let pct = timeState.duration > 0 ? min(1, max(0, timeState.currentTime / timeState.duration)) : 0
         GeometryReader { geo in
-            Rectangle()
+            Capsule()
                 .fill(accent.opacity(0.75))
                 .frame(width: geo.size.width * pct, height: 2)
         }
         .frame(height: 2)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 22)
+        .padding(.bottom, 1)
         .allowsHitTesting(false)
     }
 }
@@ -699,31 +760,23 @@ struct DockGlassSurfaceModifier: ViewModifier {
     let shape: RoundedRectangle
     var wide: Bool = false
 
+    @ViewBuilder
     func body(content: Content) -> some View {
         #if os(iOS)
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(.regular.tint(pal.card.opacity(0.35)), in: shape)
-                .shadow(color: pal.dockShadow, radius: wide ? 18 : 14, y: wide ? 8 : 6)
-        } else {
-            content
-                .background(.ultraThinMaterial, in: shape)
-                .background(pal.card.opacity(0.62), in: shape)
-                .overlay(shape.stroke(pal.lineStrong, lineWidth: 0.75))
-                .shadow(color: pal.dockShadow, radius: wide ? 18 : 14, y: wide ? 8 : 6)
-        }
+        let shadowR: CGFloat = wide ? 18 : 14, shadowY: CGFloat = wide ? 8 : 6, lineW: CGFloat = 0.75
         #else
-        if #available(macOS 26.0, *) {
-            content
-                .glassEffect(.regular.tint(pal.card.opacity(0.35)), in: shape)
-                .shadow(color: pal.dockShadow, radius: wide ? 22 : 18, y: wide ? 10 : 8)
-        } else {
-            content
-                .background(.ultraThinMaterial, in: shape)
-                .background(pal.card.opacity(0.72), in: shape)
-                .overlay(shape.stroke(pal.lineStrong, lineWidth: 1))
-                .shadow(color: pal.dockShadow, radius: wide ? 22 : 18, y: wide ? 10 : 8)
-        }
+        let shadowR: CGFloat = wide ? 22 : 18, shadowY: CGFloat = wide ? 10 : 8, lineW: CGFloat = 1
         #endif
+        if #available(iOS 26.0, macOS 26.0, *) {
+            let tintAlpha: Double = pal.theme == .paper ? 0.38 : 0.30
+            content.glassEffect(.regular.tint(pal.card.opacity(tintAlpha)), in: shape)
+        } else {
+            let cardAlpha: Double = pal.theme.isDark ? 0.52 : 0.48
+            content
+                .background(pal.card.opacity(cardAlpha), in: shape)
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(pal.lineStrong, lineWidth: lineW))
+                .shadow(color: pal.dockShadow, radius: shadowR, y: shadowY)
+        }
     }
 }

@@ -507,34 +507,61 @@ func (r *OnlineRegistry) crossFallbackWithMeta(ctx context.Context, source, rid 
 		if name == source {
 			continue
 		}
-		if cand, exists := r.providers[name]; exists {
+		if cand, exists := r.providers[name]; exists && !cand.src.Solo &&
+			(cand.src.Remote != "" || (cand.src.Ops.Search != nil && cand.src.Ops.URL != nil)) {
 			candidates = append(candidates, cand)
 		}
 	}
+	perTimeout := r.perSourceTimeout
 	r.mu.RUnlock()
+	if len(candidates) == 0 {
+		return ""
+	}
+	if perTimeout <= 0 {
+		perTimeout = defaultPerSourceTimeout
+	}
 
-	fbCtx, fbCancel := context.WithTimeout(ctx, 12*time.Second)
+	targetArtist := artist
+	// UP 主名称等非规范歌手字段跨源匹配常规曲库时置空可提高命中率。
+	if origin.src.Loose {
+		targetArtist = ""
+	}
+
+	fbCtx, fbCancel := context.WithTimeout(ctx, 8*time.Second)
 	defer fbCancel()
 
+	resCh := make(chan string, 1)
+	var wg sync.WaitGroup
 	for _, cand := range candidates {
-		if fbCtx.Err() != nil {
-			break
-		}
+		wg.Add(1)
+		go func(c *OnlineProvider) {
+			defer wg.Done()
+			sem, semErr := r.acquire(fbCtx)
+			if semErr != nil {
+				return
+			}
+			defer func() { <-sem }()
+			pCtx, pCancel := context.WithTimeout(fbCtx, perTimeout)
+			defer pCancel()
+			if u, err := c.MatchURL(pCtx, title, targetArtist); err == nil && isHTTPURL(u) {
+				select {
+				case resCh <- u:
+				default:
+				}
+			}
+		}(cand)
+	}
+	go func() {
+		wg.Wait()
+		close(resCh)
+	}()
 
-		targetArtist := artist
-		// UP 主名称等非规范歌手字段跨源匹配常规曲库时置空可提高命中率。
-		if origin.src.Loose {
-			targetArtist = ""
-		}
-		sem, semErr := r.acquire(fbCtx)
-		if semErr != nil {
-			break
-		}
-		u, err := cand.MatchURL(fbCtx, title, targetArtist)
-		<-sem
-		if err == nil && isHTTPURL(u) {
+	select {
+	case u, ok := <-resCh:
+		if ok {
 			return u
 		}
+	case <-fbCtx.Done():
 	}
 	return ""
 }

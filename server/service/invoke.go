@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"muziko/config"
+	"muziko/internal/update"
 	"muziko/library"
 	"muziko/source"
 )
@@ -122,6 +123,17 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		}](raw)
 		return json.Marshal(map[string]any{"rows": s.AboutRows(opts.StartedAt, a.Lang, a.Fav, a.Pl, a.Hist)})
 
+	case "check_update":
+		a, err := decodeInvokeArgs[update.Request](raw)
+		if err != nil {
+			return nil, err
+		}
+		res, err := s.CheckUpdate(ctx, a)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(res)
+
 	case "search":
 		a, err := decodeInvokeArgs[struct {
 			Source, Q, Lang string
@@ -172,7 +184,7 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		if err != nil {
 			return nil, err
 		}
-		if a.Proxy && kind != "library" && opts.RemoteProxy != nil {
+		if kind != "library" && (a.Proxy || (a.ProxyHeaders && len(res.Headers) > 0)) && opts.RemoteProxy != nil {
 			if proxied := opts.RemoteProxy(a.PlayRequest, res); proxied != "" {
 				res.URL = proxied
 				res.Headers = nil

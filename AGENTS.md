@@ -55,3 +55,10 @@
 2. 在临时分支用路径级快照回放（先匹配 `server/web/` 再匹配 `server/`，同模块快照严格按时间递增，显式 `git rm` 已删/重命名文件，保留原提交时间戳）。
 3. 校验 `git diff <backup> <target>` 为 **0 字节差异** 且每笔提交严格单目录后，再原子更新目标分支。
 4. 不动各平台基线分支与发布分支，不自动强推远端。
+
+## 7. 发布前验证与质量门禁
+
+发布前验证流程、P0/P1 跨端核心用例矩阵、六端审计导航与放行报告格式见 [docs/VERIFY.md](docs/VERIFY.md)：
+
+- **日常提交**：运行 `bash verify.sh` 执行确定性回归与卫生检查（不触发 AI 审计）。
+- **发版封板（必跑）**：代码与 `CHANGELOG.md` 收齐、拆回 6 分支与触发 `release.yml` 之前，新开独立干净会话，按 [docs/VERIFY.md](docs/VERIFY.md) 执行发布前验证（含 `bash verify.sh all` / `release <tag>` 与六端一致性审计）并输出对话内放行报告（报告不入库）。

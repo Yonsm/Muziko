@@ -12,9 +12,9 @@ object MuzikoIcons {
     enum class Kind {
         DISCOVER, LIBRARY, PODCAST, RADIO, MINE,
         PLAY, PAUSE, PREV, NEXT, HEART_OUTLINE, HEART_FILLED, FILTER, BRAND,
-        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, CHECK, INFO, ALERT, BACK,
+        MENU, MORE, USER, PLAYLIST_PLAY, DOWNLOAD, SETTINGS, CHEVRON_DOWN, FOLDER, TRASH, MINUS_CIRCLE, CHECK, INFO, ALERT,
         CLOSE, EXIT, PLUS, QUEUE, MODE_LIST, MODE_SINGLE, MODE_SHUFFLE, MODE_ORDER, SPEED, SLEEP,
-        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, RETURN, COPY, EDIT, CHEVRON_RIGHT, EXT, QR, SLIDERS, SWITCH, SAFARI
+        PLAYLIST_ADD, DRAG_HANDLE, CLOCK, LYRICS, SEARCH, RETURN, COPY, EDIT, CHEVRON_RIGHT, EXT, QR, SLIDERS, SWITCH, SAFARI, REFRESH
     }
 
     private data class Glyph(val stroke: Path? = null, val fill: Path? = null)
@@ -160,10 +160,13 @@ object MuzikoIcons {
                 poly(5.6f, 6.2f, 6.8f, 20.6f, 17.2f, 20.6f, 18.4f, 6.2f)
                 line(9.2f, 9.8f, 9.5f, 17.2f); line(12f, 9.8f, 12f, 17.2f); line(14.8f, 9.8f, 14.5f, 17.2f)
             }
+            Kind.MINUS_CIRCLE -> stroke {
+                addCircle(12f, 12f, 9f, Path.Direction.CW); line(8.5f, 12f, 15.5f, 12f)
+            }
             Kind.CHECK -> stroke { poly(5f, 12.5f, 9.8f, 17.2f, 19f, 7.2f) }
             Kind.INFO -> glyph({ addCircle(12f, 12f, 9f, Path.Direction.CW); line(12f, 11f, 12f, 16f) }, { addCircle(12f, 8f, 1f, Path.Direction.CW) })
             Kind.ALERT -> glyph({ addCircle(12f, 12f, 9f, Path.Direction.CW); line(12f, 7.6f, 12f, 12.8f) }, { addCircle(12f, 16.1f, 1.05f, Path.Direction.CW) })
-            Kind.BACK -> stroke { poly(15f, 6f, 9f, 12f, 15f, 18f) }
+
             Kind.CHEVRON_RIGHT -> stroke { poly(9f, 6f, 15f, 12f, 9f, 18f) }
             Kind.CLOSE -> stroke { line(5.5f, 5.5f, 18.5f, 18.5f); line(18.5f, 5.5f, 5.5f, 18.5f) }
             Kind.EXIT -> stroke {
@@ -217,7 +220,7 @@ object MuzikoIcons {
                 addCircle(7.5f, 8.2f, 4.7f, Path.Direction.CW)
                 poly(6.75f, 5.6f, 8.25f, 5.6f, 8.25f, 7.45f, 10.1f, 7.45f, 10.1f, 8.95f, 8.25f, 8.95f, 8.25f, 10.8f, 6.75f, 10.8f, 6.75f, 8.95f, 4.9f, 8.95f, 4.9f, 7.45f, 6.75f, 7.45f, close = true)
             })
-            Kind.DRAG_HANDLE -> stroke { line(4f, 6.5f, 20f, 6.5f); line(4f, 12f, 20f, 12f); line(4f, 17.5f, 20f, 17.5f) }
+            Kind.DRAG_HANDLE -> fill { for (y in floatArrayOf(6f, 12f, 18f)) { addCircle(9f, y, 1.5f, Path.Direction.CW); addCircle(15f, y, 1.5f, Path.Direction.CW) } }
             Kind.CLOCK -> stroke {
                 addArc(RectF(4.3f, 3.8f, 20.7f, 20.2f), 135f, -315f)
                 poly(2f, 10f, 4.3f, 12.5f, 6.8f, 10f)
@@ -268,6 +271,10 @@ object MuzikoIcons {
                 poly(16.2f, 7.8f, 13.8f, 13.8f, 7.8f, 16.2f, 10.2f, 10.2f, close = true)
                 addCircle(12f, 12f, 0.9f, Path.Direction.CW)
             })
+            Kind.REFRESH -> stroke {
+                addArc(RectF(4.5f, 4.5f, 19.5f, 19.5f), 25f, 295f)
+                poly(18.1f, 3.6f, 17.75f, 7.18f, 14.2f, 6.9f)
+            }
         }
     }
 

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ type OnlineProvider struct {
 	rootHeaders   map[string]string
 	cli           *http.Client
 	canPageSearch bool
+	urlNeedsState bool
 
 	mu            sync.RWMutex
 	cookie        string
@@ -52,6 +55,7 @@ func NewOnlineProvider(src OnlineSource, rootHeaders map[string]string, cookie s
 		rootHeaders:   rootHeaders,
 		cli:           newSafeClient(),
 		canPageSearch: detectSearchPagination(src),
+		urlNeedsState: detectURLNeedsState(src),
 		metaMap:       make(map[string]Track),
 		stateMap:      make(map[string]map[string]any),
 		picMap:        make(map[string]string),
@@ -121,6 +125,69 @@ func detectSearchPagination(src OnlineSource) bool {
 	}
 	if op.Body != nil {
 		if b, err := json.Marshal(op.Body); err == nil && hasPageVar(string(b)) {
+			return true
+		}
+	}
+	return false
+}
+
+func detectURLNeedsState(src OnlineSource) bool {
+	if src.Ops.URL == nil || src.Ops.Search == nil || len(src.Ops.Search.State) == 0 {
+		return false
+	}
+	raw, err := json.Marshal(src.Ops.URL)
+	if err != nil {
+		return true
+	}
+	s := string(raw)
+	for k := range src.Ops.Search.State {
+		if k != "" && (templateUsesVar(s, k) || opPicksVar(src.Ops.URL, k)) {
+			return true
+		}
+	}
+	return false
+}
+
+func templateUsesVar(s, key string) bool {
+	for off := 0; off < len(s); {
+		i := strings.Index(s[off:], key)
+		if i < 0 {
+			return false
+		}
+		pos := off + i
+		end := pos + len(key)
+		if pos > 0 && (s[pos-1] == '{' || s[pos-1] == '|') &&
+			end < len(s) && (s[end] == '}' || s[end] == '|' || s[end] == ':') {
+			return true
+		}
+		off = pos + 1
+	}
+	return false
+}
+
+func opPicksVar(op *OpSpec, key string) bool {
+	uses := func(rule string) bool {
+		rule = strings.TrimSpace(rule)
+		if rule == "" || strings.Contains(rule, "{") {
+			return false
+		}
+		for _, alt := range strings.Split(splitPipes(rule)[0], "||") {
+			if strings.TrimSpace(alt) == key {
+				return true
+			}
+		}
+		return false
+	}
+	if uses(op.Pick) {
+		return true
+	}
+	for _, st := range op.Steps {
+		if uses(st.Pick) {
+			return true
+		}
+	}
+	for _, fb := range op.Fallback {
+		if uses(fb.Pick) {
 			return true
 		}
 	}
@@ -605,8 +672,8 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 	if op == nil {
 		return "", ErrNoURL
 	}
-	// 如缺少取链所需状态，借助歌名重新搜索恢复。
-	if p.src.Ops.Search != nil && len(p.src.Ops.Search.State) > 0 && len(p.lookupState(rid)) == 0 && title != "" {
+	// 仅当取链配置确实引用了搜索状态键且本地缺失时，才借助歌名重新搜索恢复。
+	if p.urlNeedsState && len(p.lookupState(rid)) == 0 && title != "" {
 		q := title
 		if artist != "" {
 			q = artist + " " + q
@@ -643,7 +710,7 @@ func (p *OnlineProvider) URLWithHint(ctx context.Context, rid, quality, title, a
 		if isHTTPURL(u) {
 			if hasCookie && isVIPTrack && usedCookie {
 				if isTrial {
-					p.RecordTokenResult(false, "仅返回试听片段，登录态或会员可能已失效")
+					p.RecordTokenResult(false, "仅试听")
 				} else {
 					p.RecordTokenResult(true, "")
 				}
@@ -813,30 +880,34 @@ func (p *OnlineProvider) MatchURL(ctx context.Context, title, artist string) (st
 	if artist != "" {
 		queries = []string{artist + " " + title, title}
 	}
-	seen := make(map[string]Track)
+	tried := make(map[string]bool)
+	attempts := 0
 	for _, q := range queries {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		list, err := p.Search(ctx, q, 10)
-		if err != nil {
+		if err != nil || len(list) == 0 {
 			continue
 		}
+		seen := make(map[string]Track, len(list))
 		for _, it := range list {
-			if it.RID != "" {
-				if _, ok := seen[it.RID]; !ok {
-					seen[it.RID] = it
-				}
+			if it.RID != "" && !tried[it.RID] {
+				seen[it.RID] = it
 			}
 		}
-		if len(seen) >= 10 {
-			break
-		}
-	}
-	if len(seen) == 0 {
-		return "", ErrNoURL
-	}
-	ranked := RankTracks(seen, title, artist)
-	for i := 0; i < len(ranked) && i < 4; i++ {
-		if u, err := p.URL(ctx, ranked[i].RID, ""); err == nil && isHTTPURL(u) {
-			return u, nil
+		for _, cand := range RankTracks(seen, title, artist) {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			tried[cand.RID] = true
+			attempts++
+			if u, err := p.URL(ctx, cand.RID, ""); err == nil && isHTTPURL(u) {
+				return u, nil
+			}
+			if attempts >= 4 {
+				return "", ErrNoURL
+			}
 		}
 	}
 	return "", ErrNoURL
@@ -934,7 +1005,7 @@ func (p *OnlineProvider) Profile(ctx context.Context) (VIPInfo, error) {
 		p.SetUserProfile(info.UserID, info.Nickname)
 		p.RecordTokenResult(true, "")
 	} else if err == ErrVIPRequired && p.HasCookie() {
-		p.RecordTokenResult(false, "登录态已失效，请重新登录")
+		p.RecordTokenResult(false, "")
 	}
 	return info, err
 }
@@ -971,6 +1042,137 @@ func (p *OnlineProvider) ProfileWithCookie(ctx context.Context, cookie string) (
 		return VIPInfo{}, ErrVIPRequired
 	}
 	return info, nil
+}
+
+const defaultRefreshInterval = 12 * time.Hour
+
+var requiredCookieVarRe = regexp.MustCompile(`\{cookie:([A-Za-z0-9_.-]+)(?:\|([^}]*))?\}`)
+
+func (p *OnlineProvider) refreshOp() *OpSpec {
+	if p.src.Login == nil || p.src.Login.Refresh == nil || p.src.Login.Refresh.Disabled {
+		return nil
+	}
+	return p.src.Login.Refresh
+}
+
+func (p *OnlineProvider) HasRefresh() bool {
+	op := p.refreshOp()
+	return op != nil && (op.URL != "" || len(op.Steps) > 0) && len(op.Map) > 0
+}
+
+func (p *OnlineProvider) CanRefresh() bool {
+	return p.HasRefresh() && canRefreshCookie(p.refreshOp(), p.getCookie())
+}
+
+func (p *OnlineProvider) RefreshInterval() time.Duration {
+	if op := p.refreshOp(); op != nil && op.TTL > 0 {
+		return time.Duration(op.TTL) * time.Second
+	}
+	return defaultRefreshInterval
+}
+
+func canRefreshCookie(op *OpSpec, cookie string) bool {
+	if strings.TrimSpace(cookie) == "" {
+		return false
+	}
+	if len(op.Need) > 0 {
+		return HasRequiredCookieKeys(op.Need, cookie)
+	}
+	raw, err := json.Marshal(op)
+	if err != nil {
+		return true
+	}
+	pairs := parseCookiePairs(cookie)
+	for _, m := range requiredCookieVarRe.FindAllSubmatch(raw, -1) {
+		if len(m) >= 3 && (strings.Contains(string(m[2]), "or:") || strings.HasPrefix(string(m[2]), "|")) {
+			continue
+		}
+		if pairs[strings.ToLower(string(m[1]))] == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidCookieValue(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] == ';' || v[i] == '\r' || v[i] == '\n' || v[i] < 0x20 {
+			return false
+		}
+	}
+	return true
+}
+
+// RefreshCookie 按 login.refresh 声明式规则续期当前 Cookie，返回合并更新后的完整 Cookie（缺少必需刷新键跳过时返回空串）。
+func (p *OnlineProvider) RefreshCookie(ctx context.Context) (string, error) {
+	if !p.HasRefresh() {
+		return "", ErrNotFound
+	}
+	op := p.refreshOp()
+	cookie := p.getCookie()
+	if !canRefreshCookie(op, cookie) {
+		return "", nil
+	}
+	p.ensureInit(ctx)
+	vars := p.makeVars("")
+	vars["cookie"] = cookie
+	var req StepSpec
+	if len(op.Steps) > 0 {
+		if len(op.Steps) > 1 {
+			if _, err := p.execSteps(ctx, op.Steps[:len(op.Steps)-1], vars); err != nil {
+				return "", err
+			}
+		}
+		req = op.Steps[len(op.Steps)-1]
+		req.Cookie = req.Cookie || op.Cookie
+	} else {
+		req = StepSpec{
+			Method: op.Method, URL: op.URL, Query: op.Query, Body: op.Body,
+			Headers: op.Headers, OK: op.OK, Sign: op.Sign, Cookie: op.Cookie, Raw: op.Raw,
+		}
+	}
+	hdrs := mergeHeaders(vars, p.rootHeaders, p.src.Headers, req.Headers)
+	data, _, err := doWithHosts(withParamSign(withSigner(ctx, p.src.Sign), req.Sign), p.cli, p.src.Hosts, req.Method, req.URL, req.Query, req.Body, hdrs, cookie, req.Cookie, req.Raw, vars)
+	if err != nil {
+		return "", err
+	}
+	if !EvalOK(data, p.resolveOK(req.OK, req.Raw)) {
+		return "", ErrVIPRequired
+	}
+	pairs := parseCookiePairs(cookie)
+	updated := 0
+	for k, rule := range op.Map {
+		if val := strings.TrimSpace(EvalField(rule, vars, data)); val != "" && isValidCookieValue(val) {
+			pairs[strings.ToLower(k)] = val
+			updated++
+		}
+	}
+	if updated == 0 {
+		return "", ErrVIPRequired
+	}
+	keys := p.CookieKeys()
+	var out []string
+	if len(keys) > 0 {
+		out = make([]string, 0, len(keys))
+		for _, k := range keys {
+			if v := pairs[strings.ToLower(k)]; v != "" {
+				out = append(out, k+"="+v)
+			}
+		}
+	} else {
+		out = make([]string, 0, len(pairs))
+		for k, v := range pairs {
+			if v != "" {
+				out = append(out, k+"="+v)
+			}
+		}
+		slices.Sort(out)
+	}
+	merged := strings.Join(out, "; ")
+	if !HasRequiredCookieKeys(p.CookieNeed(), merged) {
+		return "", ErrVIPRequired
+	}
+	return merged, nil
 }
 
 func isEnLang(lang string) bool {

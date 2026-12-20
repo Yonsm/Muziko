@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 版本号单一来源（Git Tag）：显式传参 / MUZIKO_VERSION > 最近 Tag.<提交数> > 当天日期（YYYY.MM.DD）。
-# --code 输出单调递增正整数构建号（a*10000000 + b*100000 + c*1000 + d；日期兜底 YYYYMMDD，最小 1）。
+# --code 输出单调递增正整数构建号（a*1000000 + b*100000 + c*10000 + d；日期兜底 YYYYMMDD，最小 1）。
 set -euo pipefail
 
 mode="name"
@@ -29,8 +29,8 @@ if [ "${mode}" = "code" ]; then
   if (( a >= 2000 )); then
     n=$(( a * 10000 + b * 100 + c ))
   else
-    (( b > 99 )) && b=99; (( c > 99 )) && c=99; (( d > 999 )) && d=999
-    n=$(( a * 10000000 + b * 100000 + c * 1000 + d ))
+    (( b > 9 )) && b=9; (( c > 9 )) && c=9; (( d > 9999 )) && d=9999
+    n=$(( a * 1000000 + b * 100000 + c * 10000 + d ))
   fi
   printf '%d\n' $(( n > 0 ? n : 1 ))
   exit 0

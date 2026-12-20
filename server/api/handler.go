@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"muziko/config"
+	"muziko/internal/update"
 	"muziko/netx"
 	"muziko/service"
 	"muziko/web"
@@ -150,6 +152,7 @@ func (s *Handler) registerRoutes() {
 			p.register(s)
 		}
 	}
+	s.mux.HandleFunc("GET /api/update", s.handleUpdate)
 	s.mux.HandleFunc("GET /rpc/{op}", s.handleRPC)
 	s.mux.HandleFunc("POST /rpc/{op}", s.handleRPC)
 	s.mux.HandleFunc("GET /t/{token}", func(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +244,9 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 					return ""
 				}
 				q := url.Values{}
-				q.Set("proxy", "1")
+				if req.Proxy {
+					q.Set("proxy", "1")
+				}
 				if req.Quality != "" {
 					q.Set("quality", req.Quality)
 				}
@@ -267,18 +272,43 @@ func (s *Handler) handleRPC(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusForbidden
 		case errors.Is(err, service.ErrDownloadBusy):
 			status = http.StatusServiceUnavailable
+		case errors.Is(err, update.ErrRateLimited):
+			status = http.StatusTooManyRequests
 		default:
-			if st := onlineErrStatus(err); st != http.StatusBadGateway {
+			if st := onlineErrStatus(err); st != http.StatusBadGateway || op == "check_update" {
 				status = st
 			}
 		}
 		writeJSONError(w, status, err.Error())
 		return
 	}
-	if op == "userdata_get" || op == "vip" || op == "transfer_export" || op == "transfer_start" || op == "transfer_poll" {
+	if op == "userdata_get" || op == "vip" || op == "transfer_export" || op == "transfer_start" || op == "transfer_poll" || op == "check_update" {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	writeRawJSON(w, http.StatusOK, out)
+}
+
+// handleUpdate 提供统一的 HTTP 检查更新端点（GET /api/update）。
+func (s *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	res, err := s.svc.CheckUpdate(r.Context(), update.Request{
+		Platform:      q.Get("platform"),
+		Arch:          q.Get("arch"),
+		PackageType:   q.Get("packageType"),
+		ClientVersion: q.Get("clientVersion"),
+		Force:         update.ParseBoolParam(q.Get("force")),
+	})
+	if err != nil {
+		status := onlineErrStatus(err)
+		if errors.Is(err, update.ErrRateLimited) {
+			status = http.StatusTooManyRequests
+		}
+		lang := service.NormalizeLang(cmp.Or(q.Get("lang"), r.Header.Get("Accept-Language")))
+		writeJSONError(w, status, service.FormatUserError(err, lang).Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Handler) logRequest(r *http.Request, status int, dur time.Duration) {

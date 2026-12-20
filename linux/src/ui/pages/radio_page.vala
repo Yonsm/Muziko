@@ -33,7 +33,7 @@ namespace Muziko {
         private uint req_seq = 0;
         private int col_count = 1;
         public signal void loading_changed (bool loading);
-        public void cancel_loading () { req_seq++; loading_changed (false); if (all_radios.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
+        public void cancel_loading () { req_seq++; loading_changed (false); render_cats (); if (all_radios.length == 0) show_empty (tr ("已取消加载", "Loading cancelled")); }
 
         public int radio_count { get { return (int) all_radios.length; } }
 
@@ -122,7 +122,6 @@ namespace Muziko {
             append (cat_chips);
 
             var card = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-            card.vexpand = true;
             card.add_css_class ("mz-card");
             list_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             card.append (list_box);
@@ -281,6 +280,7 @@ namespace Muziko {
                 }
             }
             region_scroll.max_content_height = avail;
+            if (region_list_box != null) region_pop.set_size_request (TrackRow.measure_menu_width (region_list_box, btn_src_public, 8), -1);
         }
 
         private void sync_source_ui () {
@@ -370,6 +370,7 @@ namespace Muziko {
             string req_board = active_board;
             string country = is_region ? controller.user_store.radio_country : src;
             uint seq = ++req_seq;
+            if (!search_mode && boards.length == 0) cat_chips.show_skeleton ();
             show_empty (tr ("正在加载电台榜…", "Loading radio charts…"));
             loading_changed (true);
             new Thread<void> ("muziko-radio-boards", () => {
@@ -408,6 +409,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         loading_changed (false);
+                        render_cats ();
                         if (all_radios.length == 0) loaded = false;
                         show_error (err, () => load_public_board (board_id));
                         return Source.REMOVE;
@@ -675,11 +677,7 @@ namespace Muziko {
         private void show_empty (string msg) {
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
-            var lbl = new Gtk.Label (msg);
-            lbl.add_css_class ("mz-muted");
-            lbl.margin_top = 48;
-            lbl.margin_bottom = 48;
-            list_box.append (lbl);
+            list_box.append (TrackRow.make_empty_label (msg));
         }
 
         public void focus_search () { filter_entry.grab_focus (); }

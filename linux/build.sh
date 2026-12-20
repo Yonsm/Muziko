@@ -30,7 +30,7 @@ build_core() {
   rm -f "$out_dir/libmuziko.so"
   echo "==> 编译进程内 Go 静态库: $out_file"
   (cd "$ROOT_DIR/server" && go generate ./web)
-  (cd "$ROOT_DIR/server" && CGO_ENABLED=1 go build -tags no_svr -trimpath -buildmode=c-archive -ldflags="$ldflags" -o "$out_file" ./cmd/muziko-capi)
+  (cd "$ROOT_DIR/server" && CGO_ENABLED=1 go build -tags netcgo,no_svr -trimpath -buildmode=c-archive -ldflags="$ldflags" -o "$out_file" ./cmd/muziko-capi)
   echo "==> 已生成: $out_file"
 }
 

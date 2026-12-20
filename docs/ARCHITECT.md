@@ -10,7 +10,7 @@
 | 形态 / 端 | 工程目录 | 技术栈与音频引擎 | Go 内核接入与编译标签 | 对外提供 HTTP/Web | 连接远程 Server | 目标平台与产物 |
 | --- | --- | --- | --- | :---: | :---: | --- |
 | **CLI Server** | `server/cmd/muziko` | 纯 Go 静态单二进制（`CGO_ENABLED=0`） | 直调 `muziko`（`-tags no_store`） | 是（HTTP(S) + Web PWA + 可选 R1/MCP） | — | Linux / macOS / Windows / NAS / 路由器 |
-| **Android Daemon** | `android/app-daemon` | Android 保活壳（`MuzikoService` + 开机自启） | JNI `libmuziko_daemon.so`（`-tags no_store`） | 是（HTTP(S) + Web PWA + 可选 R1/MCP） | — | Android 5.0+（旧机 / 电视盒子作家庭服务） |
+| **Android Daemon（众乐源 / Muzikon）** | `android/app-daemon` | Android 保活壳（`MuzikoService` + 开机自启） | JNI `libmuziko_daemon.so`（`-tags no_store`） | 是（HTTP(S) + Web PWA + 可选 R1/MCP） | — | Android 5.0+（旧机 / 电视盒子作家庭服务） |
 | **Web PWA** | `server/web` | 零框架单页 HTML/CSS/JS + SW + 按需 `hls.js` | 内嵌于 Server / Daemon（`!no_web`） | 否（消费方） | 直连宿主 Server | 桌面 / 移动浏览器 & PWA |
 | **Apple App** | `apple/` | SwiftUI + `AVPlayer` + `MediaPlayer` | 静态库 `libmuziko.a`（`-tags no_svr`） | 否 | 支持（`set_remote`） | macOS 14+ / iOS 16+ / iPadOS 16+ |
 | **Android Player** | `android/app-player` | 纯 Kotlin + `MediaPlayer` + `MediaSession` | JNI `libmuziko_jni.so`（`-tags no_svr`） | 否 | 支持（`set_remote`） | Android 5.0+（手机 / 平板 / Android TV） |
@@ -22,6 +22,7 @@
 
 ### 2. 总体设计思路
 
+- **如非必须，全端统一**：Web / Apple / Android / Linux / Windows 五端在业务行为、交互规则、响应式断点、布局几何与设计 Token 上默认严格一致，禁止因单端习惯或语种差异随意分叉；仅在受操作系统机制或设备形态硬约束（如系统音量/输出路由、TV 方向键焦点、iOS/macOS 26+ 原生 Liquid Glass）时保留最小差异，并显式登记于 [设计规范](./DESIGN.md)。
 - **单核多端，零重复业务**：曲库扫描、在线音源调度、播客/电台解析、下载入库、会员凭据与内存缓存全部收口在 `service`，各端只做 UI 与原生音频播放，保证行为一致。
 - **内置核心 + 远程服务双模**：原生 App 默认通过 FFI/JNI 运行进程内核心（零端口、离线可用）；在「关于 → 核心服务」输入远程地址（支持 `http(s)://host:port[/<token>]`）即可将所有业务调用转发至远程 `/rpc/{op}`，并在配置目录以 `0600` 权限持久化 `muziko.remote`，留空即切回内置核心。
 - **单二进制，自适应资源**：CLI Server 采用 `CGO_ENABLED=0` 静态编译，零外部数据库与运行时依赖；启动时按内存与 CPU 自动选择常规或低内存默认上限，兼顾桌面/NAS 与低配路由器。
@@ -118,7 +119,7 @@ flowchart TB
 
 ### 1. 引擎机制与统一标识
 
-- **声明式配置与统一标识**：`sources.json` 顶层包含 `library` 开关及 `online`、`podcast`、`radio` 三个模块，每个音源直接使用 `en`（推荐 4 字母大写，如内置发现源 `AUDI` / `JAME` / `HEAR` / `CCMX`、播客 `PICK` / `CAST`、电台 `PICK` / `QTFM` / `SOMA` / `LIVE`）作为唯一标识、`name` 用于界面展示，并通过 `ops` / `steps` / `map` / `sign` 声明请求参数、多步编排、字段映射、外部签名、音质回退与 `login` Cookie 规则。
+- **声明式配置与统一标识**：`sources.json` 顶层包含 `library` 开关及 `online`、`podcast`、`radio` 三个模块，每个音源直接使用 `en`（推荐 4 字母大写，如内置发现源 `AUDI` / `JAME` / `HEAR` / `CCMX`、播客 `PICK` / `CAST`、电台 `PICK` / `SOMA` / `LIVE`）作为唯一标识、`name` 用于界面展示，并通过 `ops` / `steps` / `map` / `sign` 声明请求参数、多步编排、字段映射、外部签名、音质回退与 `login` Cookie 规则。
 - **页签顺序驱动全端 Tab**：默认按 `library → online → podcast → radio` 排列，直接由顶层 JSON 键顺序决定页签排位并通过 `/rpc/health` 的有序 `sources` 数组下发；Web 与四端原生 App 仅固定「我的」末位，包含「曲库」在内的各动态模块均严格按 `sources` 顺序渲染与显隐。
 - **运行期热重载与组合继承**：启动时优先加载 `<dataDir>/muziko.src`，不存在时回退内嵌 `sources.json`；支持顶层 `include`（原样落盘、启动动态展开）与 `import`（落盘前展开并入）组合内置、本地与远程分片。运行期在任意端「曲库」或「我的」搜索框输入 `http(s)://` / `muziko://` 链接、原始 JSON 或裸 Base16384（Raw Deflate + Base16384）压缩串并提交，在本地搜索零结果时自动触发 `ImportTransfer` 识别导入三类数据（正常搜索路径零额外开销），返回统一 `transfer` 结果刷新全端状态与缓存。
 - **HTTP 协议扩展插件（`api/`）**：`handler.go` 暴露 `registerRoutePlugin(name, register)`，兼容协议端点（如 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱 `api/r1.go` 与 MCP 协议插件 `api/mcp.go`，对应 `!no_r1` / `!no_mcp`）单文件自注册，运行期通过 `-r1` / `-mcp` 按需启用。
@@ -225,7 +226,7 @@ flowchart LR
 | `build-apple.yml` | 构建 macOS / iOS 应用包 |
 | `build-linux.yml` | 静态链接 `libmuziko.a` 编译 GTK4 原生客户端、执行无头冒烟测试并打包 `.deb` 与 `AppImage` |
 | `build-windows.yml` | MinGW 静态链接 `libmuziko.a` 编译单文件 Win32/D2D 原生客户端并打包便携压缩包 |
-| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至 Android，0.7.0 扩展至 Apple，0.9.0 扩展至 Linux，随各端验收合入逐步启用全平台）；传入 `release_tag` 时校验构建提交 SHA 并创建 GitHub Release |
+| `release.yml` | 按 `main` 已合入平台触发构建（0.5.0 为服务端，0.6.0 扩展至 Android，0.7.0 扩展至 Apple，0.9.0 扩展至 Linux，1.0.0 扩展至 Windows 实现全平台正式发布）；传入 `release_tag` 时校验构建提交 SHA、生成 `latest.json` 并创建 GitHub Release |
 
 ### 2. 分支策略
 
@@ -237,7 +238,7 @@ server  ← 基准分支（server/、LICENSE、DISCLAIMER.md、.gitignore、vers
   ├── windows  ← 基于 server，仅包含 windows/ 与 build-windows.yml
   └── meta     ← 基于 server，仅包含 docs/、根 README.md、CHANGELOG.md、根目录辅助脚本与 release.yml（项目元信息与发布编排）
 
-main    ← 稳定发布主线：0.5.0 指向 server + meta，0.6.0 合入 android，0.7.0 合入 apple，0.9.0 合入 linux，后续逐端验收合入并打无 v 标签（0.5.0 → 0.6.0 → 0.7.0 → …）
+main    ← 稳定发布主线：0.5.0 指向 server + meta，0.6.0 合入 android，0.7.0 合入 apple，0.9.0 合入 linux，1.0.0 合入 windows 实现全平台正式发布，打无 v 标签（0.5.0 → … → 1.0.0）
 dev     ← 日常全端集成开发分支：周期内在线性历史中按功能波次交织开发（允许随时 amend / rebase / 重写），封版时拆回 6 分支并重新五路章鱼合并作为下一周期基线
 page    ← 独立产品主页分支（双语官网 / GitHub Pages）
 ```

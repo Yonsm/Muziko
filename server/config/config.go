@@ -18,6 +18,13 @@ var (
 	BuildTime = "dev"
 )
 
+// 产品主页与代码仓库常量（供应用信息与检查更新复用）。
+const (
+	HomepageURL = "https://muziko.me"
+	RepoSlug    = "Yonsm/Muziko"
+	RepoURL     = "https://github.com/" + RepoSlug
+)
+
 // Config 保存 Muziko 服务的全部运行配置（模块与音源由编译期 -tags no_* 裁剪决定）。
 type Config struct {
 	Profile      string

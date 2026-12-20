@@ -12,159 +12,174 @@ import UIKit
 public struct NowPlayingSheetView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: PlaybackManager
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedPanel: Int
-    @State private var showLyricsInCover: Bool
+    #if os(iOS)
     @State private var addToPlaylistTrack: TrackItem? = nil
     @State private var trackInfoTarget: TrackItem? = nil
+    #endif
     @State private var deletingTrack: TrackItem? = nil
-    @State private var showSaveQueueAlert: Bool = false
-    @State private var saveQueueName: String = ""
-    @State private var podcastUnplayedOnly: Bool = false
     @State private var draggingQueueIndex: Int? = nil
-    @State private var hoveredQueueIndex: Int? = nil
     @State private var dragTargetIndex: Int? = nil
     @State private var dragOffsetY: CGFloat = 0
     @State private var dragScrollDelta: Int = 0
     @State private var dragAutoScrollDir: Int = 0
     @State private var dragAutoScrollTask: Task<Void, Never>? = nil
-    #if os(macOS)
-    @State private var playBtnHovered: Bool = false
-    #endif
 
     private let initialPanel: Int
+    private let windowWidth: CGFloat?
+    private let hPad: CGFloat
+    private let isCompact: Bool
+    private let dockPlayerWidth: CGFloat
+    private let dockHasProgress: Bool
+    private let bottomInset: CGFloat
+    private let externalLocateToken: Int
+    private let externalTopToken: Int
+    private let externalToggleToken: Int
+    private let externalLyricLocateToken: Int
+    private let externalCoverTopToken: Int
+    private let externalPodcastUnplayedOnly: Binding<Bool>?
     @State private var queueLocateToken: Int = 0
     @State private var queueTopToken: Int = 0
-    private let onClose: (() -> Void)?
+    @State private var queueToggleToken: Int = 0
+    @State private var visibleQueueIndices: Set<Int> = []
+    #if os(macOS)
+    @State private var postDragHoveredIndex: Int? = nil
+    #endif
     private let onPanelChange: ((Int) -> Void)?
 
-    public init(initialPanel: Int = 0, onClose: (() -> Void)? = nil, onPanelChange: ((Int) -> Void)? = nil) {
+    public init(
+        initialPanel: Int = 0,
+        windowWidth: CGFloat? = nil,
+        hPad: CGFloat = 16,
+        isCompact: Bool = false,
+        dockPlayerWidth: CGFloat = 800,
+        dockHasProgress: Bool = true,
+        bottomInset: CGFloat = 0,
+        externalLocateToken: Int = 0,
+        externalTopToken: Int = 0,
+        externalToggleToken: Int = 0,
+        externalLyricLocateToken: Int = 0,
+        externalCoverTopToken: Int = 0,
+        externalPodcastUnplayedOnly: Binding<Bool>? = nil,
+        onPanelChange: ((Int) -> Void)? = nil
+    ) {
         self.initialPanel = initialPanel
-        _selectedPanel = State(initialValue: initialPanel == 1 ? 1 : 0)
-        _showLyricsInCover = State(initialValue: initialPanel == 2)
-        self.onClose = onClose
+        self.windowWidth = windowWidth
+        self.hPad = hPad
+        self.isCompact = isCompact
+        self.dockPlayerWidth = dockPlayerWidth
+        self.dockHasProgress = dockHasProgress
+        self.bottomInset = bottomInset
+        self.externalLocateToken = externalLocateToken
+        self.externalTopToken = externalTopToken
+        self.externalToggleToken = externalToggleToken
+        self.externalLyricLocateToken = externalLyricLocateToken
+        self.externalCoverTopToken = externalCoverTopToken
+        self.externalPodcastUnplayedOnly = externalPodcastUnplayedOnly
+        _selectedPanel = State(initialValue: initialPanel)
         self.onPanelChange = onPanelChange
     }
 
-    private func closeSheet() {
-        if let onClose { onClose() } else { dismiss() }
+    private func presentAddToPlaylist(_ track: TrackItem) {
+        #if os(macOS)
+        MacDialogRouter.presentAddToPlaylist(track: track, pal: pal, state: state)
+        #else
+        addToPlaylistTrack = track
+        #endif
+    }
+
+    private func presentTrackInfo(_ track: TrackItem) {
+        #if os(macOS)
+        MacDialogRouter.presentTrackInfo(track: track, pal: pal, state: state, player: player)
+        #else
+        trackInfoTarget = track
+        #endif
     }
 
     private var pal: WebPalette {
         state.palette(for: colorScheme)
     }
 
-    private var sheetBackground: LinearGradient {
-        LinearGradient(
-            colors: [pal.card, pal.bg],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
+    private var activeUnplayedOnly: Bool { externalPodcastUnplayedOnly?.wrappedValue ?? false }
 
-    @ViewBuilder
-    private func sheetContent(size: CGSize) -> some View {
-        let isNarrow = size.width < 720
-        VStack(spacing: 0) {
-            sheetTopBar
-                .layoutPriority(1)
-            if selectedPanel == 1 {
-                queueBody(isNarrow: isNarrow).clipped()
-            } else {
-                nowPlayingBody(isNarrow: isNarrow, size: size).clipped()
-            }
-        }
-    }
+    private func setPanel(_ next: Int) { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { selectedPanel = next } }
 
     public var body: some View {
-        ZStack {
-            sheetBackground.ignoresSafeArea()
-            GeometryReader { geo in
-                sheetContent(size: geo.size)
-            }
+        GeometryReader { geo in
+            let cols = Self.columnCount(for: windowWidth ?? geo.size.width)
+            responsiveBody(cols: cols, size: geo.size)
+        }
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [pal.bg, pal.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 12)
+                .allowsHitTesting(false)
         }
         .preferredColorScheme(state.resolvedPreferredColorScheme)
         .tint(pal.accent)
-        .onAppear {
-            if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
-        }
         .onValueChange(of: initialPanel) { next in
-            let p = next == 1 ? 1 : 0
-            if selectedPanel != p { selectedPanel = p }
-            if next == 2 { showLyricsInCover = player.currentTrack?.supportsLyrics ?? false }
+            if selectedPanel != next { selectedPanel = next }
         }
         .onValueChange(of: selectedPanel) { onPanelChange?($0) }
-        .onValueChange(of: player.currentTrack?.key) { _ in
-            if !(player.currentTrack?.supportsLyrics ?? false) { showLyricsInCover = false }
-        }
-        .sheet(item: $addToPlaylistTrack) { track in
-            AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
-                .environmentObject(state)
-        }
-        .sheet(item: $trackInfoTarget) { track in
-            TrackInfoSheet(
-                pal: pal,
-                track: track,
-                playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
-                isProxied: player.currentTrack?.key == track.key && player.isProxied,
-                quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
-                onCopy: { state.showToast(tr("已复制", "Copied")) },
-                onClose: { trackInfoTarget = nil }
-            )
-            .environmentObject(state)
-            .preferredColorScheme(state.resolvedPreferredColorScheme)
-            .tint(pal.accent)
-        }
+        .onValueChange(of: externalLocateToken) { _ in queueLocateToken += 1 }
+        .onValueChange(of: externalTopToken) { _ in queueTopToken += 1 }
+        .onValueChange(of: externalToggleToken) { _ in queueToggleToken += 1 }
+        #if os(iOS)
+        .muzikoTrackModals(pal: pal, addToPlaylistTrack: $addToPlaylistTrack, trackInfoTarget: $trackInfoTarget)
+        #endif
         .alert(tr("删除曲目", "Delete Track"), isPresented: Binding(get: { deletingTrack != nil }, set: { if !$0 { deletingTrack = nil } }), presenting: deletingTrack) { track in
             Button(tr("取消", "Cancel"), role: .cancel) {}
             Button(tr("删除", "Delete"), role: .destructive) { Task { await state.deleteLocalTrack(track) } }
         } message: { track in
             Text(tr("确定永久删除「\(track.title)」？此操作不可撤销。", "Permanently delete \"\(track.title)\"? This cannot be undone."))
         }
-        .alert(tr("存为歌单", "Save as Playlist"), isPresented: $showSaveQueueAlert) {
-            TextField(tr("歌单名称", "Playlist name"), text: $saveQueueName)
-            Button(tr("取消", "Cancel"), role: .cancel) {}
-            Button(tr("保存", "Save")) {
-                let name = saveQueueName
-                let tracks = player.queue.filter { $0.kind != "radio" && $0.kind != "podcast" }
-                Task { await state.saveTracksAsPlaylist(name: name, tracks: tracks) }
-            }
-        } message: {
-            Text(tr("将当前队列中的音乐曲目存为新歌单", "Save music tracks from the current queue as a new playlist"))
-        }
     }
 
     // MARK: - Top Bar (.sheet-top)
 
-    private var queueTabLabel: String {
+    @MainActor
+    static func queueTabLabel(for player: PlaybackManager) -> String {
         let total = player.queue.count
         let count = (total > 0 && player.currentIndex >= 0 && player.currentIndex < total) ? "\(player.currentIndex + 1)/\(total)" : "\(total)"
         return tr("队列 (\(count))", "Queue (\(count))")
     }
 
-    private func queueMenuItems() -> [MuzikoContextItem] {
+    @MainActor
+    static func resolveQueuePodcastFeed(player: PlaybackManager) -> PodcastFeed? {
+        let cur = player.currentTrack
+        let item = (cur?.kind == "podcast" && !(cur?.feedUrl.isEmpty ?? true))
+            ? cur
+            : player.queue.first(where: { $0.kind == "podcast" && !$0.feedUrl.isEmpty })
+        guard let item else { return nil }
+        return PodcastFeed(id: item.feedUrl, name: item.feedName.isEmpty ? (item.artist.isEmpty ? item.title : item.artist) : item.feedName, category: item.category, url: item.feedUrl, pic: item.pic, source: item.source)
+    }
+
+    @MainActor
+    static func makeQueueMenuItems(
+        state: AppState,
+        player: PlaybackManager,
+        podcastUnplayedOnly: Bool,
+        onToggleUnplayed: @escaping () -> Void,
+        onSavePlaylist: @escaping () -> Void,
+        onLocate: @escaping () -> Void,
+        onScrollTop: @escaping () -> Void
+    ) -> [MuzikoContextItem] {
         guard !player.queue.isEmpty else { return [] }
         var items: [MuzikoContextItem] = []
-        let podFeed = queuePodcastFeed
-        if let podFeed {
+        if let podFeed = resolveQueuePodcastFeed(player: player) {
             let playedKeys = state.playedEpisodeKeys()
             let hasMix = podcastUnplayedOnly || (player.queue.contains(where: { $0.kind == "podcast" && playedKeys.contains($0.key) }) && player.queue.contains(where: { $0.kind == "podcast" && !playedKeys.contains($0.key) }))
             if hasMix {
-                items.append(MuzikoContextItem(title: podcastUnplayedOnly ? tr("显示全部", "Show All") : tr("只看未听", "Unheard Only"), symbol: "mic") {
-                    podcastUnplayedOnly.toggle()
-                })
+                items.append(MuzikoContextItem(title: podcastUnplayedOnly ? tr("显示全部", "Show") : tr("只看未听", "Unheard"), symbol: "mic", action: onToggleUnplayed))
             }
             let subbed = state.isPodcastSubscribed(podFeed)
-            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.fill" : "heart") {
+            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow"), symbol: subbed ? "heart.fill" : "heart") {
                 _ = state.togglePodcastSub(podFeed)
             })
         } else if player.queue.contains(where: { $0.kind != "radio" && $0.kind != "podcast" }) {
-            items.append(MuzikoContextItem(title: tr("存为歌单", "Save Playlist"), symbol: "text.badge.plus") {
-                saveQueueName = state.suggestedQueuePlaylistName
-                showSaveQueueAlert = true
-            })
+            items.append(MuzikoContextItem(title: tr("存为歌单", "Save"), symbol: "text.badge.plus", action: onSavePlaylist))
         }
         if state.features.canWriteLibrary && player.queue.contains(where: \.isDownloadable) {
             items.append(MuzikoContextItem(title: tr("下载全部", "Download"), symbol: "arrow.down.to.line") {
@@ -173,174 +188,212 @@ public struct NowPlayingSheetView: View {
         }
         if !items.isEmpty && (player.currentIndex >= 0 || player.queue.count >= 2) { items.append(.divider()) }
         if player.currentIndex >= 0 {
-            items.append(MuzikoContextItem(title: tr("定位当前", "Locate Track"), symbol: "play.fill") {
-                queueLocateToken += 1
-            })
+            items.append(MuzikoContextItem(title: tr("定位当前", "Locate"), symbol: "play.fill", action: onLocate))
         }
         if player.queue.count >= 2 {
-            items.append(MuzikoContextItem(title: tr("打乱队列", "Shuffle Queue"), symbol: "shuffle") {
+            items.append(MuzikoContextItem(title: tr("打乱队列", "Shuffle"), symbol: "shuffle") {
                 if player.shuffleQueue() {
                     state.queueSortMode = ""
                     state.showToast(tr("已随机打乱待播队列", "Queue shuffled"))
-                    queueTopToken += 1
+                    onScrollTop()
                 }
             })
             items.append(MuzikoContextItem(title: state.sortLabel(for: state.queueSortMode), symbol: "arrow.up.arrow.down") {
                 if state.cycleQueueSort() {
                     state.showToast(state.sortLabel(for: state.queueSortMode))
-                    queueLocateToken += 1
+                    onLocate()
                 }
             })
         }
         if !items.isEmpty { items.append(.divider()) }
-        items.append(MuzikoContextItem(title: tr("清空队列", "Clear Queue"), symbol: "trash", isDestructive: true) {
+        items.append(MuzikoContextItem(title: tr("清空队列", "Clear"), symbol: "trash", isDestructive: true) {
             state.activeQueueTitle = ""; state.queueSortMode = ""; player.clearQueue()
             state.showToast(tr("已清空播放队列", "Queue cleared"))
         })
         return items
     }
 
-    private var sheetTopBar: some View {
-        MuzikoModalHeader(pal: pal, onClose: { closeSheet() }) {
-            MuzikoSegmentBar(items: [
-                (tr("播放中", "Playing"), selectedPanel == 0, {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        if selectedPanel == 0 { showLyricsInCover = false }
-                        selectedPanel = 0
-                    }
-                }),
-                (queueTabLabel, selectedPanel == 1, {
-                    withAnimation(.easeInOut(duration: 0.16)) { selectedPanel = 1 }
-                })
-            ], pal: pal)
-        } trailing: {
-            if selectedPanel == 1 && !player.queue.isEmpty {
-                MuzikoMenuButton(pal: pal, help: tr("队列操作", "Queue actions")) { queueMenuItems() }
-            }
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-        .zIndex(10)
+    static func columnCount(for width: CGFloat) -> Int {
+        width >= 1000 ? 3 : (width >= 720 ? 2 : 1)
     }
 
-    // MARK: - Tab 0: 播放 (.np-grid)
+    @MainActor @ViewBuilder
+    static func segmentBar(
+        cols: Int,
+        selectedPanel: Int,
+        player: PlaybackManager,
+        pal: WebPalette,
+        reduceMotion: Bool = false,
+        onSelect: @escaping (Int) -> Void
+    ) -> some View {
+        let qLabel = queueTabLabel(for: player)
+        let anim: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.16)
+        if cols == 2 {
+            let rightIsQueue = (selectedPanel == 1)
+            MuzikoSegmentBar(items: [
+                (tr("歌词", "Lyrics"), !rightIsQueue, { withAnimation(anim) { onSelect(2) } }),
+                (qLabel, rightIsQueue, { withAnimation(anim) { onSelect(1) } })
+            ], pal: pal)
+        } else {
+            let locked = (cols >= 3)
+            MuzikoSegmentBar(items: [
+                (tr("封面", "Cover"), !locked && selectedPanel == 0, { withAnimation(anim) { onSelect(0) } }),
+                (tr("歌词", "Lyrics"), !locked && selectedPanel == 2, { withAnimation(anim) { onSelect(2) } }),
+                (qLabel, !locked && selectedPanel == 1, { withAnimation(anim) { onSelect(1) } })
+            ], pal: pal, locked: locked)
+        }
+    }
+
+    // MARK: - Responsive 3 / 2 / 1 Column Layout
+
+    private var embeddedDockTools: Set<DockPlayerConsole.Tool> {
+        let canFav = player.currentTrack.map { state.canFavorite($0) } ?? true
+        return DockPlayerConsole.visibleTools(for: dockPlayerWidth, canFavorite: canFav)
+    }
+
+    private var overflowToolCount: Int {
+        let tools = embeddedDockTools
+        #if os(iOS)
+        return [!tools.contains(.loop), !tools.contains(.speed), !tools.contains(.sleep), true].filter { $0 }.count
+        #else
+        return [!tools.contains(.loop), !tools.contains(.speed), !tools.contains(.sleep)].filter { $0 }.count
+        #endif
+    }
+
+    private var infoHeightReserve: CGFloat {
+        let tools = embeddedDockTools
+        #if os(iOS)
+        let volRow: CGFloat = 0
+        #else
+        let volRow: CGFloat = !tools.contains(.volumeSlider) ? 34 : 0
+        #endif
+        let extraRow: CGFloat = overflowToolCount >= 2 ? 56 : 0
+        let progressRow: CGFloat = dockHasProgress ? 0 : 54
+        return 192 + extraRow + volRow + progressRow
+    }
+
+    private var deckMaxWidth: CGFloat { dockHasProgress ? 320 : 340 }
+
+    private func compactCoverSide(usableH: CGFloat, availW: CGFloat) -> CGFloat {
+        #if os(iOS)
+        let volRow: CGFloat = 0
+        #else
+        let volRow: CGFloat = !embeddedDockTools.contains(.volumeSlider) ? 30 : 0
+        #endif
+        let vertBudget = usableH - (dockHasProgress ? 0 : 46) - (overflowToolCount >= 2 ? 90 : 44) - volRow - 26
+        return min(124, availW * 0.36, max(84, vertBudget))
+    }
 
     @ViewBuilder
-    private func nowPlayingBody(isNarrow: Bool, size: CGSize) -> some View {
-        #if os(macOS)
-        let showVol = !isNarrow
-        let heightReserve: CGFloat = isNarrow ? 340 : 380
-        #else
-        let showVol = false
-        let heightReserve: CGFloat = size.height < 700 ? 305 : 340
-        #endif
-        let canLyric = player.currentTrack?.supportsLyrics ?? false
-        let toggleLyrics: (() -> Void)? = canLyric ? { withAnimation(.easeInOut(duration: 0.16)) { showLyricsInCover.toggle() } } : nil
-        let isShortLandscape = !isNarrow && size.height < 480
-        if isShortLandscape {
-            let leftW = min(340, max(260, size.width * 0.46))
-            let coverSide = min(240, max(130, size.height - 84), max(130, size.width - leftW - 76))
-            HStack(alignment: .center, spacing: 24) {
-                npControlsColumn(showVolume: showVol, topPad: 0)
-                    .frame(width: leftW)
-                coverLyricsStage(coverSize: coverSide, lyricsInCover: canLyric && showLyricsInCover, onToggleLyrics: toggleLyrics)
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 4)
-            .padding(.bottom, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if !isNarrow {
-            let wideCover = min(276, max(148, size.height - heightReserve))
-            let wideFallback = HStack(alignment: .center, spacing: 28) {
-                npLeftColumn(coverSize: wideCover, showVolume: showVol, lyricsInCover: false)
-                    .frame(width: min(340, max(270, size.width * 0.44)))
-                NowPlayingLyricsPanel(pal: pal, centered: false)
+    private func responsiveBody(cols: Int, size: CGSize) -> some View {
+        let usableH = max(0, size.height - bottomInset)
+        let reserve = infoHeightReserve
+        let tightH = usableH < 340
+        if cols >= 2 {
+            let rightIsQueue = (selectedPanel == 1)
+            let colW = max(240, (size.width - hPad * 2 - CGFloat(cols - 1) * muzikoColumnGap) / CGFloat(cols))
+            let coverSide = tightH
+                ? compactCoverSide(usableH: usableH, availW: colW)
+                : min(colW - (cols == 3 ? 16 : 24), 300, max(140, usableH - reserve))
+            let coverTap: (() -> Void)? = cols == 2 ? { setPanel(rightIsQueue ? 2 : 1) } : nil
+            HStack(alignment: .center, spacing: muzikoColumnGap) {
+                scrollableInfoColumn(coverSize: coverSide, usableH: usableH, compactHeight: tightH, onCoverTap: coverTap)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
-            .padding(.bottom, 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            #if os(iOS) && compiler(>=6.4)
-            if #available(iOS 27.1, *) {
-                ArrangementView {
-                    npLeftColumn(coverSize: wideCover, showVolume: showVol, lyricsInCover: false)
-                        .frame(maxWidth: 360, maxHeight: .infinity)
-                        .padding(.horizontal, 16)
-                } secondary: {
-                    NowPlayingLyricsPanel(pal: pal, centered: false)
+                if cols == 3 {
+                    NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset, locateToken: externalLyricLocateToken)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.horizontal, 12)
+                    queueBody(cols: cols, inColumn: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ZStack {
+                        if rightIsQueue {
+                            queueBody(cols: cols, inColumn: true)
+                                .transition(.opacity)
+                        } else {
+                            NowPlayingLyricsPanel(pal: pal, centered: false, bottomInset: bottomInset, locateToken: externalLyricLocateToken)
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                wideFallback
             }
-            #else
-            wideFallback
-            #endif
+            .padding(.horizontal, hPad)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            let coverSide = min(304, size.width * 0.76, max(120, size.height - heightReserve))
-            npLeftColumn(
-                coverSize: coverSide,
-                showVolume: showVol,
-                lyricsInCover: canLyric && showLyricsInCover,
-                onToggleLyrics: toggleLyrics
-            )
-            .frame(maxWidth: 380, maxHeight: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
-            .padding(.bottom, 14)
+            ZStack {
+                if selectedPanel == 1 {
+                    queueBody(cols: cols, inColumn: false)
+                        .transition(.opacity)
+                } else if selectedPanel == 2 {
+                    NowPlayingLyricsPanel(pal: pal, centered: true, bottomInset: bottomInset, locateToken: externalLyricLocateToken) {
+                        setPanel(0)
+                    }
+                    .padding(.horizontal, hPad)
+                    .transition(.opacity)
+                } else {
+                    let availW = min(380, size.width - hPad * 2)
+                    let coverSide = tightH
+                        ? compactCoverSide(usableH: usableH, availW: availW)
+                        : min(296, (size.width - hPad * 2) * 0.78, max(120, usableH - reserve))
+                    scrollableInfoColumn(coverSize: coverSide, usableH: usableH, compactHeight: tightH, maxWidth: 380, hPadding: hPad, onCoverTap: { setPanel(2) })
+                        .transition(.opacity)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func coverLyricsStage(coverSize: CGFloat, lyricsInCover: Bool, onToggleLyrics: (() -> Void)? = nil) -> some View {
-        ZStack {
-            if lyricsInCover {
-                NowPlayingLyricsPanel(pal: pal, centered: true, onBackgroundTap: onToggleLyrics)
-            } else {
-                let art = largeArtwork(size: coverSize)
-                if let onToggleLyrics {
-                    art.onTapGesture(perform: onToggleLyrics)
-                } else {
-                    art
+    private func scrollableInfoColumn(coverSize: CGFloat, usableH: CGFloat, compactHeight: Bool, maxWidth: CGFloat? = nil, hPadding: CGFloat = 0, onCoverTap: (() -> Void)? = nil) -> some View {
+        let topPad: CGFloat = compactHeight ? 6 : 12
+        return ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                npInfoColumn(coverSize: coverSize, compactHeight: compactHeight, onCoverTap: onCoverTap)
+                    .frame(maxWidth: maxWidth ?? .infinity)
+                    .frame(maxWidth: .infinity, minHeight: max(0, usableH - topPad))
+                    .padding(.top, topPad)
+                    .padding(.horizontal, hPadding)
+                    .padding(.bottom, bottomInset)
+                    .id("__info_top__")
+            }
+            .muzikoScrollBounceBasedOnSize()
+            .muzikoScrollEdgeSoft([.top, .bottom])
+            .onValueChange(of: externalCoverTopToken) { _ in
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    proxy.scrollTo("__info_top__", anchor: .top)
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func npControlsColumn(showVolume: Bool, topPad: CGFloat = 12) -> some View {
+    private func npInfoColumn(coverSize: CGFloat, compactHeight: Bool = false, onCoverTap: (() -> Void)? = nil) -> some View {
         VStack(spacing: 0) {
-            trackHeaderBlock
-                .padding(.top, topPad)
-            NowPlayingProgressSection(pal: pal)
-                .padding(.top, 8)
-            transportControls
-                .padding(.top, 6)
-            toolTilesGrid
-                .padding(.top, 10)
-            if showVolume {
-                volumeBar
-                    .padding(.top, 8)
+            Spacer(minLength: compactHeight ? 0 : 4)
+            if compactHeight {
+                HStack(alignment: .center, spacing: 14) {
+                    largeArtwork(size: coverSize, onTap: onCoverTap)
+                    trackHeaderBlock(aligned: .leading)
+                }
+                .frame(maxWidth: deckMaxWidth)
+            } else {
+                largeArtwork(size: coverSize, onTap: onCoverTap)
+                trackHeaderBlock(aligned: .center)
+                    .padding(.top, dockHasProgress ? 18 : 14)
             }
+            if !dockHasProgress {
+                NowPlayingProgressSection(pal: pal)
+                    .frame(maxWidth: 340)
+                    .padding(.top, compactHeight ? 6 : 10)
+            }
+            actionDeck(compactHeight: compactHeight)
+                .padding(.top, compactHeight ? 8 : 12)
+            Spacer(minLength: compactHeight ? 0 : 4)
         }
     }
 
-    private func npLeftColumn(coverSize: CGFloat, showVolume: Bool, lyricsInCover: Bool, onToggleLyrics: (() -> Void)? = nil) -> some View {
-        VStack(spacing: 0) {
-            coverLyricsStage(coverSize: coverSize, lyricsInCover: lyricsInCover, onToggleLyrics: onToggleLyrics)
-            npControlsColumn(showVolume: showVolume)
-        }
-    }
-
-    private func largeArtwork(size: CGFloat) -> some View {
-        ZStack {
+    @ViewBuilder
+    private func largeArtwork(size: CGFloat, onTap: (() -> Void)? = nil) -> some View {
+        let shape = RoundedRectangle(cornerRadius: min(22, max(12, size * 0.16)), style: .continuous)
+        let art = ZStack {
             if let pic = player.currentTrack?.pic, let url = URL(string: pic), !pic.isEmpty {
                 CoverImage(url: url, maxPixelSize: 768) { phase in
                     if case .success(let img) = phase {
@@ -354,15 +407,13 @@ public struct NowPlayingSheetView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(pal.line, lineWidth: 1)
-        )
-        .shadow(color: pal.dockShadow, radius: 22, y: 10)
-        .shadow(color: pal.accent.opacity(pal.theme.isDark ? 0.16 : 0.08), radius: 32, y: 6)
+        .clipShape(shape)
+        .overlay(shape.stroke(pal.line, lineWidth: 1))
+        .shadow(color: pal.dockShadow, radius: size < 140 ? 14 : 22, y: size < 140 ? 6 : 10)
+        .shadow(color: pal.accent.opacity(pal.theme.isDark ? 0.16 : 0.08), radius: size < 140 ? 18 : 32, y: 6)
         .scaleEffect(player.isPlayingOrLoading ? 1.0 : 0.94)
         .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.36), value: player.isPlayingOrLoading)
+        if let onTap { art.contentShape(shape).onTapGesture(perform: onTap) } else { art }
     }
 
     private var artworkFallback: some View {
@@ -373,84 +424,163 @@ public struct NowPlayingSheetView: View {
         }
     }
 
-    // MARK: - Head Info + Meta Tags + Download & Favorite (.np-head)
+    // MARK: - Head Info + Meta Tags + Unified Action Deck
 
-    private var trackHeaderBlock: some View {
+    @ViewBuilder
+    private func actionDeck(compactHeight: Bool) -> some View {
         let track = player.currentTrack
         let isFav = track.map { state.isFavorite($0) } ?? false
+        let isLive = track?.isLive ?? false
         let canDownload = state.features.canWriteLibrary && (track?.isDownloadable ?? false)
         let canDeleteLocal = !canDownload && state.features.canWriteLibrary && track?.kind == "library" && !(track?.localFile.isEmpty ?? true)
-        let tags = metaTags(for: track)
+        let canAddPl = track.map { $0.kind != "radio" } ?? false
+        let tools = embeddedDockTools
+        let missLoop = !tools.contains(.loop)
+        let missSpeed = !tools.contains(.speed)
+        let missSleep = !tools.contains(.sleep)
+        let overflowCount = overflowToolCount
+        let mergeSingleOverflow = (overflowCount == 1)
+        let speedActive = !isLive && abs(player.playbackRate - 1.0) > 0.05
+        let speedLabel = DockPlayerConsole.speedText(rate: player.playbackRate, isLive: isLive)
+        let tileH: CGFloat = compactHeight ? 40 : 48
+        let rowGap: CGFloat = compactHeight ? 6 : 8
 
-        return HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(track?.title ?? tr("未在播放", "Not Playing"))
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(pal.text)
-                    .lineLimit(1)
-
-                Text(track.map { $0.playerSubtitle + (player.isProxied ? " · " + tr("代理", "Proxy") : "") } ?? tr("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"))
-                    .font(.system(size: 13))
-                    .foregroundStyle(pal.text2)
-                    .lineLimit(1)
-                    .frame(height: 18, alignment: .leading)
-
-                HStack(spacing: 6) {
-                    ForEach(tags, id: \.self) { tag in
-                        Text(tag)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(pal.text2)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2.5)
-                            .background(pal.line, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
-                }
-                .padding(.top, 5)
-                .frame(minHeight: 20, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 4) {
-                #if os(iOS)
-                iOSAirPlayRoutePicker(tint: pal.text3, activeTint: pal.accent)
-                    .frame(width: 34, height: 34)
-                #endif
-
-                if let track, canDownload {
-                    MuzikoIconBtn("arrow.down.to.line", pal: pal, size: 38, iconSize: 16, tint: pal.text3) {
-                        state.enqueueDownloads([track])
-                    }
-                    #if os(macOS)
-                    .help(tr("下载当前曲目到曲库", "Download current track to library"))
-                    #endif
-                } else if let track, canDeleteLocal {
-                    MuzikoIconBtn("trash", pal: pal, size: 38, iconSize: 16, tint: pal.text3) {
-                        deletingTrack = track
-                    }
-                    #if os(macOS)
-                    .help(tr("从曲库删除", "Delete from library"))
-                    #endif
-                }
-
-                MuzikoIconBtn("info.circle", pal: pal, size: 38, iconSize: 16, tint: pal.text3) {
-                    if let track { trackInfoTarget = track }
-                }
-                .disabled(track == nil)
-                #if os(macOS)
-                .help(tr("曲目详情与链接", "Track Info & Links"))
-                #endif
-
+        VStack(spacing: rowGap) {
+            HStack(spacing: rowGap) {
                 if track == nil || state.canFavorite(track!) {
-                    MuzikoIconBtn(isFav ? "heart.fill" : "heart", pal: pal, size: 38, iconSize: 17, active: isFav, tint: pal.text3) {
+                    toolTileButton(symbol: isFav ? "heart.fill" : "heart", label: tr("收藏", isFav ? "Unlike" : "Like"), active: isFav, disabled: track == nil, height: tileH, helpText: isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite")) {
                         if let track { Task { await state.toggleFavorite(track) } }
                     }
-                    .disabled(track == nil)
-                    #if os(macOS)
-                    .help(isFav ? tr("取消收藏", "Remove favorite") : tr("收藏", "Favorite"))
+                }
+                if track == nil || canAddPl {
+                    toolTileButton(symbol: "text.badge.plus", label: tr("歌单", "Playlist"), active: false, disabled: !canAddPl, height: tileH, helpText: tr("添加到自定义歌单", "Add to playlist")) {
+                        if let track { presentAddToPlaylist(track) }
+                    }
+                }
+                if let track, canDownload {
+                    toolTileButton(symbol: "arrow.down.to.line", label: tr("下载", "Download"), active: false, height: tileH, helpText: tr("下载当前曲目到曲库", "Download current track to library")) {
+                        state.enqueueDownloads([track])
+                    }
+                } else if let track, canDeleteLocal {
+                    toolTileButton(symbol: "trash", label: tr("删除", "Delete"), active: false, height: tileH, helpText: tr("从曲库删除", "Delete from library")) {
+                        deletingTrack = track
+                    }
+                }
+                toolTileButton(symbol: "info.circle", label: tr("详情", "Info"), active: false, disabled: track == nil, height: tileH, helpText: tr("曲目详情与链接", "Track Info & Links")) {
+                    if let track { presentTrackInfo(track) }
+                }
+                if mergeSingleOverflow {
+                    overflowControlTiles(missLoop: missLoop, missSpeed: missSpeed, missSleep: missSleep, isLive: isLive, speedActive: speedActive, speedLabel: speedLabel, tileHeight: tileH)
+                    #if os(iOS)
+                    airPlayTile(height: tileH)
                     #endif
                 }
             }
+
+            if overflowCount >= 2 {
+                HStack(spacing: rowGap) {
+                    overflowControlTiles(missLoop: missLoop, missSpeed: missSpeed, missSleep: missSleep, isLive: isLive, speedActive: speedActive, speedLabel: speedLabel, tileHeight: tileH)
+                    #if os(iOS)
+                    airPlayTile(height: tileH)
+                    #endif
+                }
+            }
+
+            #if os(macOS)
+            if !tools.contains(.volumeSlider) {
+                HStack(spacing: 8) {
+                    MuzikoIconBtn(player.volume <= 0.01 ? "speaker.slash" : "speaker.wave.2", pal: pal, size: 28, iconSize: 13, active: player.volume <= 0.01, tint: pal.text3) {
+                        player.toggleMute()
+                    }
+                    .help(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
+                    Slider(value: $player.volume, in: 0...1)
+                        .controlSize(.mini)
+                }
+                .padding(.horizontal, 4)
+                .frame(height: 26)
+            }
+            #endif
         }
+        .frame(maxWidth: deckMaxWidth)
+    }
+
+    @ViewBuilder
+    private func overflowControlTiles(missLoop: Bool, missSpeed: Bool, missSleep: Bool, isLive: Bool, speedActive: Bool, speedLabel: String, tileHeight: CGFloat) -> some View {
+        if missLoop {
+            toolTileButton(symbol: player.playMode.sfSymbol, label: player.playMode.label, active: player.playMode != .list, height: tileHeight, helpText: tr("切换播放模式", "Switch playback mode")) {
+                let m = player.cyclePlayMode()
+                state.showToast(m.label)
+            }
+        }
+        if missSpeed {
+            toolTileButton(symbol: "gauge.with.needle", label: speedLabel, active: speedActive, disabled: isLive, height: tileHeight, helpText: isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("切换播放倍速", "Switch playback speed")) {
+                guard !isLive else { return }
+                let r = player.cyclePlaybackRate()
+                state.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
+            }
+        }
+        if missSleep {
+            sleepTimerTileView(defaultLabel: tr("定时", "Sleep"), height: tileHeight)
+        }
+    }
+
+    #if os(iOS)
+    private func airPlayTile(height: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return ZStack {
+            VStack(spacing: height < 44 ? 2 : 4) {
+                MuzikoSymbolView("airplayaudio", size: 15, weight: .regular)
+                    .frame(width: 18, height: 18)
+                Text(tr("投播", "AirPlay"))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(pal.text2)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(pal.card, in: shape)
+            .overlay(shape.stroke(pal.line, lineWidth: 1))
+            .allowsHitTesting(false)
+
+            iOSAirPlayRoutePicker(tint: pal.text2, activeTint: pal.accent)
+                .opacity(0.015)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .clipShape(shape)
+        }
+        .contentShape(shape)
+    }
+    #endif
+
+    private func trackHeaderBlock(aligned: HorizontalAlignment = .center) -> some View {
+        let track = player.currentTrack
+        let tags = metaTags(for: track)
+        let boxAlign = Alignment(horizontal: aligned, vertical: .center)
+        return VStack(alignment: aligned, spacing: aligned == .leading ? 3 : 4) {
+            Text(track?.title ?? tr("未在播放", "Not Playing"))
+                .font(.system(size: aligned == .leading ? 17 : 19, weight: .bold))
+                .foregroundStyle(pal.text)
+                .lineLimit(1)
+            Text(track.map { $0.playerSubtitle + (player.isProxied ? " · " + tr("代理", "Proxy") : "") } ?? tr("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"))
+                .font(.system(size: 13))
+                .foregroundStyle(pal.text2)
+                .lineLimit(1)
+                .frame(height: 18, alignment: boxAlign)
+            HStack(spacing: 6) {
+                ForEach(tags, id: \.self) { tag in
+                    Text(tag)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(pal.text2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(pal.line, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
+            .padding(.top, aligned == .leading ? 2 : 4)
+            .frame(minHeight: 20, alignment: boxAlign)
+        }
+        .frame(maxWidth: .infinity, alignment: boxAlign)
     }
 
     private func metaTags(for item: TrackItem?) -> [String] {
@@ -464,7 +594,7 @@ public struct NowPlayingSheetView: View {
             tags.append(tr("播客节目", "Podcast"))
             if !item.duration.isEmpty { tags.append(item.duration) }
         } else if item.kind == "library" {
-            tags.append(tr("本地曲库", "Local"))
+            tags.append(tr("曲库", "Library"))
             if !item.dir.isEmpty { tags.append(item.dir) }
         } else {
             let src = !item.source.isEmpty ? TrackItem.providerName(item.source) : tr("音乐", "Music")
@@ -476,125 +606,23 @@ public struct NowPlayingSheetView: View {
     }
 
 
-    // MARK: - Primary Transport Controls (.np-controls)
 
-    private var transportControls: some View {
-        let hasQueue = !player.queue.isEmpty
-        let hasTrack = player.currentTrack != nil
-        return HStack(spacing: 24) {
-            MuzikoIconBtn("backward.end.fill", pal: pal, size: 38, iconSize: 20, weight: .semibold) {
-                player.previous()
+    @ViewBuilder
+    private func sleepTimerTileView(defaultLabel: String, height: CGFloat) -> some View {
+        if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = max(0, Int(ceil(end.timeIntervalSince(context.date))))
+                sleepTimerTile(label: remaining > 0 ? AppState.formatTime(TimeInterval(remaining)) : defaultLabel, active: remaining > 0, height: height)
             }
-            .disabled(!hasQueue)
-            #if os(macOS)
-            .help(tr("上一首", "Previous"))
-            #endif
-
-            Button {
-                player.togglePlayPause()
-            } label: {
-                let activePlay = player.isPlayingOrLoading
-                #if os(macOS)
-                let pHov = (hasTrack && playBtnHovered)
-                #endif
-                ZStack {
-                    Circle()
-                        .fill(pal.accent)
-                        #if os(macOS)
-                        .overlay(Circle().fill(Color.white.opacity(pHov ? 0.16 : 0)))
-                        #endif
-                        .frame(width: 52, height: 52)
-                        #if os(macOS)
-                        .shadow(color: pal.accent.opacity(hasTrack ? (pHov ? 0.40 : 0.28) : 0.0), radius: pHov ? 13 : 10, y: 4)
-                        #else
-                        .shadow(color: pal.accent.opacity(hasTrack ? 0.28 : 0.0), radius: 10, y: 4)
-                        #endif
-                        .modifier(PlayPulseModifier(active: player.isBuffering, color: pal.accent))
-                    MuzikoSymbolView(activePlay ? "pause.fill" : "play.fill", size: 24)
-                        .foregroundStyle(pal.accentFg)
-                }
-                .frame(width: 54, height: 54)
-            }
-            .buttonStyle(.muzikoIcon)
-            .opacity(hasTrack ? 1.0 : 0.38)
-            .disabled(!hasTrack)
-            #if os(macOS)
-            .focusEffectDisabled()
-            .onHover { playBtnHovered = $0 }
-            .help(tr("播放 / 暂停", "Play / Pause"))
-            #endif
-
-            MuzikoIconBtn("forward.end.fill", pal: pal, size: 38, iconSize: 20, weight: .semibold) {
-                player.next(userInitiated: true)
-            }
-            .disabled(!hasQueue)
-            #if os(macOS)
-            .help(tr("下一首", "Next"))
-            #endif
+        } else {
+            sleepTimerTile(label: defaultLabel, active: false, height: height)
         }
     }
 
-    // MARK: - 4-Tile Tool Grid (.np-tools: 循环模式 / 播放倍速 / 睡眠定时 / 加入歌单)
-
-    private var toolTilesGrid: some View {
-        let isLive = player.currentTrack?.isLive ?? false
-        let modeActive = (player.playMode != .list)
-        let speedActive = !isLive && abs(player.playbackRate - 1.0) > 0.05
-        let speedLabel = isLive
-            ? "1.0x"
-            : ((player.playbackRate.truncatingRemainder(dividingBy: 1) == 0)
-                ? String(format: "%.1fx", player.playbackRate)
-                : String(format: "%gx", player.playbackRate))
-
-        return HStack(spacing: 8) {
-            toolTileButton(
-                symbol: player.playMode.sfSymbol,
-                label: player.playMode.label,
-                active: modeActive,
-                helpText: tr("切换播放模式", "Switch playback mode")
-            ) {
-                _ = player.cyclePlayMode()
-            }
-
-            toolTileButton(
-                symbol: "gauge.with.needle",
-                label: speedLabel,
-                active: speedActive,
-                disabled: isLive,
-                helpText: isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("切换播放倍速", "Switch playback speed")
-            ) {
-                guard !isLive else { return }
-                _ = player.cyclePlaybackRate()
-            }
-
-            if player.sleepTimerMinutes > 0, let end = player.sleepTimerEndDate {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let remaining = max(0, Int(ceil(end.timeIntervalSince(context.date))))
-                    sleepTimerTile(label: remaining > 0 ? AppState.formatTime(TimeInterval(remaining)) : tr("睡眠定时", "Sleep"), active: remaining > 0)
-                }
-            } else {
-                sleepTimerTile(label: tr("睡眠定时", "Sleep"), active: false)
-            }
-
-            let canAddPl = player.currentTrack.map { $0.kind != "radio" } ?? false
-            if player.currentTrack == nil || canAddPl {
-                toolTileButton(
-                    symbol: "playlist.add",
-                    label: tr("加入歌单", "Playlist"),
-                    active: false,
-                    disabled: !canAddPl,
-                    helpText: tr("添加到自定义歌单", "Add to playlist")
-                ) {
-                    if let cur = player.currentTrack { addToPlaylistTrack = cur }
-                    else { state.showToast(tr("当前未在播放", "Not playing")) }
-                }
-            }
-        }
-    }
-
-    private func sleepTimerTile(label: String, active: Bool) -> some View {
-        toolTileButton(symbol: "moon.zzz", label: label, active: active, helpText: tr("设置睡眠定时", "Sleep timer")) {
-            _ = player.cycleSleepTimer()
+    private func sleepTimerTile(label: String, active: Bool, height: CGFloat) -> some View {
+        toolTileButton(symbol: "moon.zzz", label: label, active: active, height: height, helpText: tr("设置睡眠定时", "Sleep timer")) {
+            let mins = player.cycleSleepTimer()
+            state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
         }
     }
 
@@ -603,10 +631,11 @@ public struct NowPlayingSheetView: View {
         label: String,
         active: Bool,
         disabled: Bool = false,
+        height: CGFloat = 48,
         helpText: String,
         action: @escaping () -> Void
     ) -> some View {
-        NowPlayingToolTile(pal: pal, symbol: symbol, label: label, active: active, action: action)
+        NowPlayingToolTile(pal: pal, symbol: symbol, label: label, active: active, height: height, action: action)
             .disabled(disabled)
             .transaction { $0.animation = nil }
             #if os(macOS)
@@ -614,70 +643,71 @@ public struct NowPlayingSheetView: View {
             #endif
     }
 
-    // MARK: - Volume Bar (.np-vol)
-
-    private var volumeBar: some View {
-        let muted = player.volume <= 0.01
-        return HStack(spacing: 8) {
-            MuzikoIconBtn(muted ? "speaker.slash" : "speaker.wave.2", pal: pal, size: 28, iconSize: 14, active: muted, tint: pal.text3) {
-                player.toggleMute()
-            }
-            #if os(macOS)
-            .help(muted ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
-            #endif
-
-            Slider(value: $player.volume, in: 0...1)
-                .controlSize(.mini)
-                .tint(pal.accent)
-        }
-        .padding(.horizontal, 2)
-    }
-
 
     // MARK: - Tab 1: 播放队列 (#sheetQueue)
 
-    private var queuePodcastFeed: PodcastFeed? {
-        let cur = player.currentTrack
-        let item = (cur?.kind == "podcast" && !(cur?.feedUrl.isEmpty ?? true))
-            ? cur
-            : player.queue.first(where: { $0.kind == "podcast" && !$0.feedUrl.isEmpty })
-        guard let item else { return nil }
-        return PodcastFeed(id: item.feedUrl, name: item.feedName.isEmpty ? (item.artist.isEmpty ? item.title : item.artist) : item.feedName, category: item.category, url: item.feedUrl, pic: item.pic, source: item.source)
-    }
-
-    private func queueBody(isNarrow: Bool) -> some View {
-        let podFeed = queuePodcastFeed
+    private func queueBody(cols: Int, inColumn: Bool = false) -> some View {
+        let podFeed = Self.resolveQueuePodcastFeed(player: player)
         let playedKeys: Set<String> = podFeed != nil ? state.playedEpisodeKeys() : []
+        let hidePlayed = podFeed != nil && activeUnplayedOnly
+        let visibleIndices: [Int] = hidePlayed
+            ? player.queue.indices.filter { idx in
+                let item = player.queue[idx]
+                return idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key)
+            }
+            : Array(player.queue.indices)
         return ScrollViewReader { proxy in
-            Group {
-                if player.queue.isEmpty {
-                    Text(tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — click any track to play"))
-                        .font(.system(size: 15))
-                        .foregroundStyle(pal.text3)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.vertical, 60)
-                } else {
-                    GeometryReader { listGeo in
-                        ScrollView {
-                            LazyVStack(spacing: 2) {
-                                let hidePlayed = podFeed != nil && podcastUnplayedOnly
-                                ForEach(Array(player.queue.enumerated()), id: \.offset) { idx, item in
-                                    if !hidePlayed || idx == player.currentIndex || item.kind != "podcast" || !playedKeys.contains(item.key) {
-                                        queueRow(item: item, idx: idx, isNarrow: isNarrow, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportH: listGeo.size.height)
-                                    }
+            GeometryReader { geo in
+                ScrollView {
+                    Group {
+                        if player.queue.isEmpty {
+                            Text(tr("播放队列为空，点击任意曲目即可加入", "Queue is empty — click any track to play"))
+                                .font(.system(size: 15))
+                                .foregroundStyle(pal.text3)
+                                .multilineTextAlignment(.center)
+                                .padding(.vertical, 20)
+                        } else {
+                            LazyVStack(spacing: 4) {
+                                ForEach(Array(visibleIndices.enumerated()), id: \.element) { visIdx, idx in
+                                    let item = player.queue[idx]
+                                    queueRow(item: item, idx: idx, visIdx: visIdx, visibleIndices: visibleIndices, cols: cols, isPlayed: playedKeys.contains(item.key), proxy: proxy, viewportSize: geo.size)
+                                        .onAppear { visibleQueueIndices.insert(idx) }
+                                        .onDisappear {
+                                            visibleQueueIndices.remove(idx)
+                                            #if os(macOS)
+                                            if postDragHoveredIndex == idx { postDragHoveredIndex = nil }
+                                            #endif
+                                        }
                                 }
                             }
-                            .padding(.vertical, 2)
                         }
-                        .coordinateSpace(name: "queueViewport")
                     }
-                    .onDisappear { resetQueueDrag() }
+                    .muzikoSurfaceCard(pal: pal, minHeight: max(0, geo.size.height - 12 - bottomInset), alignment: player.queue.isEmpty ? .center : .topLeading)
+                    .padding(.top, 12)
+                    .padding(.leading, inColumn ? 0 : hPad)
+                    .padding(.trailing, hPad)
+                    .padding(.bottom, bottomInset)
+                    .id("__top__")
                 }
+                .scrollIndicators(.automatic)
+                .muzikoScrollBounceBasedOnSize()
+                .muzikoScrollEdgeSoft([.top, .bottom])
+                .padding(.trailing, inColumn ? -hPad : 0)
+                .coordinateSpace(name: "queueViewport")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, isNarrow ? 16 : 28)
-            .padding(.top, isNarrow ? 6 : 8)
-            .padding(.bottom, isNarrow ? 16 : 22)
+            .onDisappear {
+                resetQueueDrag()
+                visibleQueueIndices.removeAll()
+                #if os(macOS)
+                postDragHoveredIndex = nil
+                #endif
+            }
+            .onValueChange(of: visibleIndices.count) { _ in
+                if draggingQueueIndex != nil { resetQueueDrag() }
+                #if os(macOS)
+                postDragHoveredIndex = nil
+                #endif
+            }
             .onAppear {
                 if player.currentIndex >= 0 && player.currentIndex < player.queue.count {
                     proxy.scrollTo(player.currentIndex, anchor: .center)
@@ -685,11 +715,18 @@ public struct NowPlayingSheetView: View {
             }
             .onValueChange(of: queueLocateToken) { _ in
                 if player.currentIndex >= 0 && player.currentIndex < player.queue.count {
-                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
                 }
             }
             .onValueChange(of: queueTopToken) { _ in
-                withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(0, anchor: .top) }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
+            }
+            .onValueChange(of: queueToggleToken) { _ in
+                if visibleIndices.contains(player.currentIndex) && !visibleQueueIndices.contains(player.currentIndex) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { proxy.scrollTo(player.currentIndex, anchor: .center) }
+                } else {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { proxy.scrollTo("__top__", anchor: .top) }
+                }
             }
         }
     }
@@ -700,44 +737,61 @@ public struct NowPlayingSheetView: View {
         dragAutoScrollDir = 0
         dragScrollDelta = 0
         draggingQueueIndex = nil
-        hoveredQueueIndex = nil
         dragTargetIndex = nil
         dragOffsetY = 0
     }
 
-    @ViewBuilder
-    private func queueRow(item: TrackItem, idx: Int, isNarrow: Bool, isPlayed: Bool, proxy: ScrollViewProxy, viewportH: CGFloat) -> some View {
+    private func queueRow(item: TrackItem, idx: Int, visIdx: Int, visibleIndices: [Int], cols: Int, isPlayed: Bool, proxy: ScrollViewProxy, viewportSize: CGSize) -> some View {
         let active = (idx == player.currentIndex)
-        let badge = item.sourceLabel
-        let titleFont: Font = .system(size: 15, weight: active ? .medium : .regular)
-        let subFont: Font = .system(size: 12.5)
-        let badgeFont: Font = .system(size: 11.5, weight: .semibold)
-        let btnSide: CGFloat = isNarrow ? 30 : 34
         let isDragging = (draggingQueueIndex == idx)
         let dropEdge: Alignment? = dragTargetIndex == idx ? draggingQueueIndex.flatMap { $0 > idx ? .top : ($0 < idx ? .bottom : nil) } : nil
-        let rowStep: CGFloat = (isNarrow ? 40 : 44) + 18
-        let dragGesture = DragGesture(minimumDistance: 5, coordinateSpace: .named("queueViewport"))
+        let rowStep: CGFloat = 74
+        let playedSuffix = (item.kind == "podcast" && isPlayed) ? tr("已听", "Played") : ""
+        let canReorder = visibleIndices.count > 1
+        let menuItems: @MainActor () -> [MuzikoContextItem] = {
+            trackContextMenuItems(
+                state: state,
+                track: item,
+                onPlay: { player.playIndex(idx) },
+                onShowAddToPlaylist: { presentAddToPlaylist(item) },
+                onShowTrackInfo: { presentTrackInfo(item) },
+                destructiveTitle: tr("移出队列", "Remove"),
+                destructiveSymbol: "minus.circle",
+                onDestructive: { state.removeTrackFromQueue(at: idx) }
+            )
+        }
+        let dragGesture = DragGesture(minimumDistance: 2, coordinateSpace: .named("queueViewport"))
             .onChanged { val in
-                if draggingQueueIndex == nil { draggingQueueIndex = idx }
-                let maxIdx = max(0, player.queue.count - 1)
+                if draggingQueueIndex == nil {
+                    draggingQueueIndex = idx
+                    #if os(macOS)
+                    postDragHoveredIndex = nil
+                    #endif
+                    muzikoHaptic(.light)
+                }
+                let maxVis = max(0, visibleIndices.count - 1)
                 let delta = Int((val.translation.height / rowStep).rounded())
-                let edgeDir = val.location.y < 36 ? -1 : (val.location.y > viewportH - 36 ? 1 : 0)
+                let edgeDir = val.location.y < 36 ? -1 : (val.location.y > viewportSize.height - 36 ? 1 : 0)
                 dragOffsetY = val.translation.height + CGFloat(dragScrollDelta) * rowStep
                 if edgeDir != dragAutoScrollDir {
                     dragAutoScrollTask?.cancel()
                     dragAutoScrollTask = nil
                     dragAutoScrollDir = edgeDir
                     if edgeDir != 0 {
-                        if dragTargetIndex == nil { dragTargetIndex = min(max(0, idx + delta + dragScrollDelta), maxIdx) }
+                        if dragTargetIndex == nil {
+                            let targetVis = min(max(0, visIdx + delta + dragScrollDelta), maxVis)
+                            dragTargetIndex = visibleIndices[targetVis]
+                        }
                         dragAutoScrollTask = Task { @MainActor in
                             while !Task.isCancelled && draggingQueueIndex != nil {
-                                let cur = dragTargetIndex ?? idx
-                                let next = min(max(0, cur + edgeDir), max(0, player.queue.count - 1))
-                                if next != cur {
-                                    dragScrollDelta += next - cur
-                                    dragTargetIndex = next
-                                    dragOffsetY += CGFloat(next - cur) * rowStep
-                                    withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(next, anchor: edgeDir < 0 ? .top : .bottom) }
+                                let curVis = dragTargetIndex.flatMap { visibleIndices.firstIndex(of: $0) } ?? visIdx
+                                let nextVis = min(max(0, curVis + edgeDir), maxVis)
+                                if nextVis != curVis {
+                                    let nextIdx = visibleIndices[nextVis]
+                                    dragScrollDelta += nextVis - curVis
+                                    dragTargetIndex = nextIdx
+                                    dragOffsetY += CGFloat(nextVis - curVis) * rowStep
+                                    withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(nextIdx, anchor: edgeDir < 0 ? .top : .bottom) }
                                 }
                                 try? await Task.sleep(nanoseconds: 140_000_000)
                             }
@@ -745,152 +799,109 @@ public struct NowPlayingSheetView: View {
                     }
                 }
                 if edgeDir == 0 {
-                    dragTargetIndex = min(max(0, idx + delta + dragScrollDelta), maxIdx)
+                    let targetVis = min(max(0, visIdx + delta + dragScrollDelta), maxVis)
+                    dragTargetIndex = visibleIndices[targetVis]
                 }
             }
-            .onEnded { _ in
+            .onEnded { val in
                 let from = draggingQueueIndex, to = dragTargetIndex
                 resetQueueDrag()
-                if let from, let to, from != to {
+                var landed = from
+                if let from, let to, from != to, from < player.queue.count, to < player.queue.count {
+                    landed = to
                     withAnimation(.easeInOut(duration: 0.16)) { player.moveQueueItem(fromIndex: from, toIndex: to) }
                 }
+                #if os(macOS)
+                let inViewport = val.location.x >= 0 && val.location.x <= viewportSize.width
+                    && val.location.y >= 0 && val.location.y <= viewportSize.height
+                postDragHoveredIndex = inViewport ? landed : nil
+                #endif
             }
 
-        let rowContent = HStack(spacing: isNarrow ? 8 : 12) {
-            MuzikoSymbolView("line.3.horizontal", size: 16)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(pal.text3)
-                .frame(width: isNarrow ? 26 : 22, height: 34)
-                .contentShape(Rectangle())
-                .help(tr("拖拽排序", "Drag to reorder"))
-                .highPriorityGesture(dragGesture)
+        let cardShape = RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous)
+        let gripIcon = MuzikoSymbolView("muziko.grip", size: 15, weight: .medium).foregroundStyle(isDragging ? pal.accent : pal.text3).frame(width: 36, height: 36)
+        return queueTrackRow(item: item, idx: idx, cols: cols, active: active, isDragging: isDragging, playedSuffix: playedSuffix, menuItems: menuItems) {
+            canReorder ? { rowHovered in
+                AnyView(
+                    gripIcon
+                        .contentShape(Rectangle())
+                        .highPriorityGesture(dragGesture)
+                        #if os(macOS)
+                        .opacity(rowHovered || isDragging ? 0.92 : 0.0)
+                        .animation(.easeOut(duration: 0.15), value: rowHovered)
+                        .help(tr("拖拽排序", "Drag to reorder"))
+                        #else
+                        .opacity(isDragging ? 1.0 : 0.72)
+                        #endif
+                )
+            } : nil
+        }
+        .opacity(isDragging ? 0.28 : 1.0)
+        .overlay {
+            if isDragging {
+                queueTrackRow(item: item, idx: idx, cols: cols, active: active, isDragging: false, playedSuffix: playedSuffix, menuItems: nil, isOverlay: true) {
+                    canReorder ? { _ in AnyView(gripIcon) } : nil
+                }
+                .background(cardShape.fill(pal.card))
+                .overlay(cardShape.stroke(pal.lineStrong, lineWidth: 1))
+                .shadow(color: pal.shadowColor, radius: 12, y: 6)
+                .scaleEffect(1.01)
+                .opacity(0.94)
+                .offset(y: dragOffsetY)
+                .allowsHitTesting(false)
+            }
+        }
+        .zIndex(isDragging ? 1 : 0)
+        .overlay(alignment: dropEdge ?? .top) {
+            if dropEdge != nil { Capsule().fill(pal.accent).frame(height: 2.5).padding(.horizontal, 12) }
+        }
+    }
 
-            Button {
+    private func queueTrackRow(
+        item: TrackItem, idx: Int, cols: Int, active: Bool, isDragging: Bool,
+        playedSuffix: String, menuItems: (@MainActor () -> [MuzikoContextItem])?, isOverlay: Bool = false,
+        trailing: () -> ((Bool) -> AnyView)?
+    ) -> WebStyleTrackRow {
+        #if os(macOS)
+        let forcedHover = !isOverlay && !isDragging && postDragHoveredIndex == idx
+        #else
+        let forcedHover = false
+        #endif
+        return WebStyleTrackRow(
+            pal: pal,
+            track: item,
+            badgeText: "",
+            onPlay: isOverlay ? {} : { player.playIndex(idx) },
+            onCoverPlay: isOverlay ? nil : {
                 guard draggingQueueIndex == nil else { return }
-                if active {
-                    if player.isPlayingOrLoading { selectedPanel = 0 }
+                if active { player.togglePlayPause() } else { player.playIndex(idx) }
+            },
+            customMenu: menuItems,
+            isCompact: isCompact,
+            isActiveOverride: active,
+            subtitleSuffix: playedSuffix,
+            isDragging: isDragging,
+            forceHovered: forcedHover,
+            onTapOverride: isOverlay ? nil : {
+                guard draggingQueueIndex == nil else { return }
+                dismissMuzikoKeyboard()
+                if active && player.isPlayingOrLoading {
+                    if cols == 1 { setPanel(0) }
+                    else if cols == 2 { setPanel(2) }
                     else { player.togglePlayPause() }
+                } else if active {
+                    player.togglePlayPause()
                 } else {
                     player.playIndex(idx)
                 }
-            } label: {
-                HStack(spacing: isNarrow ? 8 : 12) {
-                    ZStack {
-                        if !item.pic.isEmpty, let url = URL(string: item.pic) {
-                            CoverImage(url: url) { phase in
-                                if case .success(let img) = phase {
-                                    img.resizable().scaledToFill()
-                                } else {
-                                    queueArtFallback(track: item)
-                                }
-                            }
-                        } else {
-                            queueArtFallback(track: item)
-                        }
-
-                        if active {
-                            Color.black.opacity(0.42)
-                            Image(systemName: player.isPlayingOrLoading ? "waveform" : "pause.fill")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(width: isNarrow ? 40 : 44, height: isNarrow ? 40 : 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(active ? pal.accent : pal.line, lineWidth: active ? 1.25 : 0.75)
-                    )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title)
-                            .font(titleFont)
-                            .foregroundStyle(active ? pal.accent : pal.text)
-                            .lineLimit(1)
-                        Text(item.kind == "podcast" ? ([item.artist, item.duration, isPlayed ? tr("已听", "Played") : ""].filter { !$0.isEmpty }.joined(separator: " · ")) : (item.artist.isEmpty ? (item.kind == "radio" ? tr("网络电台", "Radio") : tr("曲库", "Lib")) : item.artist))
-                            .font(subFont)
-                            .foregroundStyle(pal.text2)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if !isNarrow {
-                        Text(badge)
-                            .font(badgeFont)
-                            .foregroundStyle(pal.text2)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(MuzikoPlainButtonStyle(scale: 0.99))
-
-            MuzikoIconBtn("xmark", pal: pal, size: btnSide, iconSize: 12, weight: .semibold, tint: pal.text3) {
-                state.removeTrackFromQueue(at: idx)
-            }
-            #if os(macOS)
-            .help(tr("移出队列", "Remove from queue"))
-            #endif
-        }
-        .padding(.horizontal, isNarrow ? 8 : 12)
-        .padding(.vertical, 8)
-
-        let isHovered = (hoveredQueueIndex == idx && draggingQueueIndex == nil)
-        let row = rowContent
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isDragging || (isHovered && !active) ? pal.cardHover : (active ? pal.accentSoft : Color.clear))
-            )
-            .opacity(isDragging ? 0.28 : 1.0)
-            .overlay {
-                if isDragging {
-                    rowContent
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(pal.card)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(pal.lineStrong, lineWidth: 1)
-                        )
-                        .shadow(color: pal.shadowColor, radius: 12, y: 6)
-                        .scaleEffect(1.01)
-                        .opacity(0.94)
-                        .offset(y: dragOffsetY)
-                        .allowsHitTesting(false)
-                }
-            }
-            .zIndex(isDragging ? 1 : 0)
-            .overlay(alignment: dropEdge ?? .top) {
-                if dropEdge != nil { RoundedRectangle(cornerRadius: 1.5).fill(pal.accent).frame(height: 2.5) }
-            }
-            .contentShape(Rectangle())
-            #if os(macOS)
-            .onHover { inside in hoveredQueueIndex = inside ? idx : (hoveredQueueIndex == idx ? nil : hoveredQueueIndex) }
-            #endif
-            .muzikoContextMenu(pal: pal) {
-                trackContextMenuItems(
-                    state: state,
-                    track: item,
-                    onPlay: { player.playIndex(idx) },
-                    onShowAddToPlaylist: { addToPlaylistTrack = item },
-                    onShowTrackInfo: { trackInfoTarget = item },
-                    destructiveTitle: tr("移出队列", "Remove"),
-                    onDestructive: { state.removeTrackFromQueue(at: idx) }
-                )
-            }
-
-        row
-    }
-
-    private func queueArtFallback(track: TrackItem) -> some View {
-        ZStack {
-            pal.artBg
-            MuzikoSymbolView(track.placeholderSymbol, size: 16, weight: .medium)
-                .foregroundStyle(pal.text3)
-        }
+            },
+            onHoverChange: isOverlay ? nil : { _ in
+                #if os(macOS)
+                if postDragHoveredIndex != nil { postDragHoveredIndex = nil }
+                #endif
+            },
+            trailingAccessory: trailing()
+        )
     }
 }
 
@@ -915,10 +926,9 @@ private struct NowPlayingProgressSection: View {
                         .font(.system(size: 12, weight: .semibold))
                     Text(tr("LIVE 实时直播", "LIVE"))
                         .font(.system(size: 12, weight: .semibold))
-                    Spacer()
                 }
                 .foregroundStyle(pal.accent)
-                .frame(height: 28)
+                .frame(maxWidth: .infinity, minHeight: 28)
             } else {
                 Slider(
                     value: Binding(
@@ -956,8 +966,11 @@ private struct NowPlayingProgressSection: View {
 private struct NowPlayingLyricsPanel: View {
     @EnvironmentObject private var player: PlaybackManager
     @EnvironmentObject private var timeState: PlaybackTimeState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pal: WebPalette
     let centered: Bool
+    var bottomInset: CGFloat = 0
+    var locateToken: Int = 0
     var onBackgroundTap: (() -> Void)? = nil
     @State private var lrcPauseAutoUntil: Date = .distantPast
     @State private var hoveredLyricID: Int? = nil
@@ -966,76 +979,80 @@ private struct NowPlayingLyricsPanel: View {
         let activeIdx = player.activeLyricIndex(at: timeState.currentTime)
         Group {
             if player.lyrics.isEmpty {
-                if let onBackgroundTap {
-                    lyricEmptyState
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: onBackgroundTap)
-                } else {
-                    lyricEmptyState
-                }
+                lyricEmptyState
+                    .padding(.bottom, bottomInset)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onBackgroundTap?() }
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: centered ? .center : .leading, spacing: 14) {
-                            ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { idx, line in
-                                let active = (idx == activeIdx)
-                                let near = activeIdx.map { abs(idx - $0) == 1 } ?? false
-                                let hovered = (hoveredLyricID == line.id)
-                                Text(line.text)
-                                    .font(.system(size: 21, weight: active ? .semibold : .medium))
-                                    .foregroundStyle(active ? pal.lyricActive : (hovered ? pal.text2 : pal.text3))
-                                    .opacity(active ? 1.0 : (hovered ? 0.9 : (near ? 0.7 : 0.4)))
-                                    .multilineTextAlignment(centered ? .center : .leading)
-                                    .frame(maxWidth: onBackgroundTap == nil ? .infinity : nil, alignment: centered ? .center : .leading)
-                                    .scaleEffect(active ? 1.0 : (19.0 / 21.0), anchor: centered ? .center : .leading)
-                                    .padding(.vertical, 5)
-                                    .padding(.horizontal, 12)
-                                    .background(hovered && !active ? pal.line : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        lrcPauseAutoUntil = .distantPast
-                                        player.seek(to: line.time)
-                                    }
-                                    #if os(macOS)
-                                    .onHover { inside in
-                                        hoveredLyricID = inside ? line.id : (hoveredLyricID == line.id ? nil : hoveredLyricID)
-                                    }
-                                    #endif
-                                    .animation(.easeInOut(duration: 0.24), value: activeIdx)
-                                    .id(line.id)
+                GeometryReader { geo in
+                    let vPad = min(centered ? 80 : 120, max(24, geo.size.height * 0.28))
+                    ScrollViewReader { proxy in
+                        ScrollView(showsIndicators: false) {
+                            LazyVStack(alignment: centered ? .center : .leading, spacing: 14) {
+                                ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { idx, line in
+                                    let active = (idx == activeIdx)
+                                    let near = activeIdx.map { abs(idx - $0) == 1 } ?? false
+                                    let hovered = (hoveredLyricID == line.id)
+                                    Text(line.text)
+                                        .font(.system(size: 21, weight: active ? .semibold : .medium))
+                                        .foregroundStyle(active ? pal.lyricActive : (hovered ? pal.text2 : pal.text3))
+                                        .opacity(active ? 1.0 : (hovered ? 0.9 : (near ? 0.7 : 0.4)))
+                                        .multilineTextAlignment(centered ? .center : .leading)
+                                        .frame(maxWidth: onBackgroundTap == nil ? .infinity : nil, alignment: centered ? .center : .leading)
+                                        .scaleEffect(active ? 1.0 : (19.0 / 21.0), anchor: centered ? .center : .leading)
+                                        .padding(.vertical, 5)
+                                        .padding(.horizontal, 12)
+                                        .background(hovered && !active ? pal.line : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            lrcPauseAutoUntil = .distantPast
+                                            player.seek(to: line.time)
+                                        }
+                                        #if os(macOS)
+                                        .onHover { inside in
+                                            hoveredLyricID = inside ? line.id : (hoveredLyricID == line.id ? nil : hoveredLyricID)
+                                        }
+                                        #endif
+                                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: activeIdx)
+                                        .id(line.id)
+                                }
+                            }
+                            .padding(.top, vPad)
+                            .padding(.bottom, vPad + bottomInset)
+                            .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
+                            .contentShape(Rectangle())
+                            .onTapGesture { onBackgroundTap?() }
+                        }
+                        .muzikoScrollEdgeSoft([.top, .bottom])
+                        .modifier(LyricScrollPauseModifier {
+                            lrcPauseAutoUntil = Date().addingTimeInterval(4.5)
+                        })
+                        .onAppear {
+                            if let i = activeIdx, i < player.lyrics.count {
+                                proxy.scrollTo(player.lyrics[i].id, anchor: .center)
                             }
                         }
-                        .padding(.top, centered ? 80 : 140)
-                        .padding(.bottom, centered ? 90 : 180)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture { onBackgroundTap?() }
-                    }
-                    .modifier(LyricScrollPauseModifier {
-                        lrcPauseAutoUntil = Date().addingTimeInterval(4.5)
-                    })
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black, location: 0.12),
-                                .init(color: .black, location: 0.86),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .onAppear {
-                        if let i = activeIdx, i < player.lyrics.count {
-                            proxy.scrollTo(player.lyrics[i].id, anchor: .center)
+                        .onValueChange(of: player.currentTrack?.key) { _ in
+                            lrcPauseAutoUntil = .distantPast
+                            hoveredLyricID = nil
                         }
-                    }
-                    .onValueChange(of: activeIdx) { newIdx in
-                        if let i = newIdx, i < player.lyrics.count, Date() >= lrcPauseAutoUntil {
-                            withAnimation(.easeInOut(duration: 0.28)) {
-                                proxy.scrollTo(player.lyrics[i].id, anchor: .center)
+                        .onValueChange(of: activeIdx) { newIdx in
+                            if let i = newIdx, i < player.lyrics.count, Date() >= lrcPauseAutoUntil {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+                                    proxy.scrollTo(player.lyrics[i].id, anchor: .center)
+                                }
+                            }
+                        }
+                        .onValueChange(of: locateToken) { _ in
+                            lrcPauseAutoUntil = .distantPast
+                            if let i = activeIdx, i < player.lyrics.count {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+                                    proxy.scrollTo(player.lyrics[i].id, anchor: .center)
+                                }
+                            } else if !player.lyrics.isEmpty {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+                                    proxy.scrollTo(player.lyrics[0].id, anchor: .top)
+                                }
                             }
                         }
                     }
@@ -1088,19 +1105,19 @@ private struct NowPlayingLyricsPanel: View {
 }
 
 private struct NowPlayingToolTile: View {
-    let pal: WebPalette; let symbol: String; let label: String; let active: Bool; let action: () -> Void
+    let pal: WebPalette; let symbol: String; let label: String; let active: Bool; var height: CGFloat = 48; let action: () -> Void
     @State private var hovered = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Button(action: action) {
-            VStack(spacing: 5) {
-                MuzikoSymbolView(symbol, size: 16, weight: active ? .semibold : .regular).frame(width: 18, height: 18)
-                Text(label).font(.system(size: 11.5, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.85)
+            VStack(spacing: height < 44 ? 2 : 4) {
+                MuzikoSymbolView(symbol, size: 15, weight: active ? .semibold : .regular).frame(width: 18, height: 18)
+                Text(label).font(.system(size: 11.5, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(active ? pal.accent : (hovered && isEnabled ? pal.text : pal.text2))
-            .frame(maxWidth: .infinity).frame(height: 54)
+            .frame(maxWidth: .infinity).frame(height: height)
             .background(active ? pal.accentSoft : (hovered && isEnabled ? pal.cardHover : pal.card), in: shape)
             .overlay(shape.stroke(active ? pal.accent.opacity(0.32) : (hovered && isEnabled ? pal.lineStrong : pal.line), lineWidth: 1))
             .opacity(isEnabled ? 1.0 : 0.38)
@@ -1123,29 +1140,88 @@ internal struct PlayPulseModifier: ViewModifier {
 
     private struct PlayPulseRing: View {
         let color: Color
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var pulse = false
         var body: some View {
             Circle()
                 .stroke(color, lineWidth: 2.5)
-                .scaleEffect(pulse ? 1.42 : 1.0)
-                .opacity(pulse ? 0 : 0.6)
+                .scaleEffect(reduceMotion ? 1.12 : (pulse ? 1.42 : 1.0))
+                .opacity(reduceMotion ? 0.45 : (pulse ? 0 : 0.6))
                 .allowsHitTesting(false)
                 .onAppear {
+                    guard !reduceMotion else { return }
                     withAnimation(.easeOut(duration: 0.95).repeatForever(autoreverses: false)) { pulse = true }
                 }
         }
     }
 }
 
+
 private struct LyricScrollPauseModifier: ViewModifier {
     let onManualScroll: () -> Void
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .background(MacLyricScrollWheelObserver(onScroll: onManualScroll))
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 4).onChanged { _ in onManualScroll() }
+            )
+        #else
         content.simultaneousGesture(
             DragGesture(minimumDistance: 4).onChanged { _ in onManualScroll() }
         )
+        #endif
     }
 }
+
+#if os(macOS)
+private struct MacLyricScrollWheelObserver: NSViewRepresentable {
+    let onScroll: () -> Void
+
+    @MainActor
+    final class Coordinator {
+        var onScroll: () -> Void
+        private nonisolated(unsafe) var monitor: Any? = nil
+        weak var hostView: NSView?
+        init(onScroll: @escaping () -> Void) { self.onScroll = onScroll }
+        deinit {
+            if let m = monitor { NSEvent.removeMonitor(m) }
+        }
+        func start(for view: NSView) {
+            hostView = view
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let v = self.hostView, let w = v.window, event.window === w else { return }
+                    let pt = v.convert(event.locationInWindow, from: nil)
+                    if v.bounds.contains(pt) {
+                        self.onScroll()
+                    }
+                }
+                return event
+            }
+        }
+        func stop() {
+            if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onScroll: onScroll) }
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        context.coordinator.start(for: v)
+        return v
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onScroll = onScroll
+        context.coordinator.start(for: nsView)
+    }
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.stop()
+    }
+}
+#endif
 
 @MainActor
 func trackContextMenuItems(
@@ -1156,17 +1232,18 @@ func trackContextMenuItems(
     onShowAddToPlaylist: @escaping () -> Void,
     onShowTrackInfo: @escaping () -> Void,
     destructiveTitle: String? = nil,
+    destructiveSymbol: String = "trash",
     onDestructive: (() -> Void)? = nil
 ) -> [MuzikoContextItem] {
     let isFav = state.isFavorite(track)
-    let favLabel = track.kind == "radio" ? tr("收藏电台", "Favorite") : tr("加入收藏", "Favorite")
+    let favLabel = track.kind == "radio" ? tr("收藏电台", "Like") : tr("加入收藏", "Like")
     var items: [MuzikoContextItem] = [
-        MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlay)
+        MuzikoContextItem(title: tr("立即播放", "Play"), symbol: "play.fill", action: onPlay)
     ]
     if let onPlayNext {
-        items.append(MuzikoContextItem(title: tr("下一首播", "Play Next"), symbol: "plus", action: onPlayNext))
+        items.append(MuzikoContextItem(title: tr("下一首播", "Next"), symbol: "plus", action: onPlayNext))
     }
-    items.append(MuzikoContextItem(title: isFav ? tr("取消收藏", "Unfavorite") : favLabel, symbol: isFav ? "heart.fill" : "heart") {
+    items.append(MuzikoContextItem(title: isFav ? tr("取消收藏", "Unlike") : favLabel, symbol: isFav ? "heart.fill" : "heart") {
         Task { await state.toggleFavorite(track) }
     })
     if track.kind != "radio" {
@@ -1178,34 +1255,70 @@ func trackContextMenuItems(
         })
     }
     items.append(.divider())
-    items.append(MuzikoContextItem(title: tr("曲目详情", "Track Info"), symbol: "info.circle", action: onShowTrackInfo))
+    items.append(MuzikoContextItem(title: tr("曲目详情", "Info"), symbol: "info.circle", action: onShowTrackInfo))
     #if os(macOS)
     let localURL: URL? = track.key.hasPrefix("localfile:")
         ? URL(fileURLWithPath: String(track.key.dropFirst(10)))
         : (!track.localFile.isEmpty && !state.config.localMusicDir.isEmpty ? URL(fileURLWithPath: state.config.localMusicDir).appendingPathComponent(track.localFile) : nil)
     if let url = localURL, FileManager.default.fileExists(atPath: url.path) {
-        items.append(MuzikoContextItem(title: tr("访达显示", "In Finder"), symbol: "folder") {
+        items.append(MuzikoContextItem(title: tr("访达显示", "Finder"), symbol: "folder") {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         })
     }
     #endif
     if let destructiveTitle, let onDestructive {
         items.append(.divider())
-        items.append(MuzikoContextItem(title: destructiveTitle, symbol: "trash", isDestructive: true, action: onDestructive))
+        items.append(MuzikoContextItem(title: destructiveTitle, symbol: destructiveSymbol, isDestructive: true, action: onDestructive))
     }
     return items
 }
+
+#if os(iOS)
+extension View {
+    func muzikoTrackModals(pal: WebPalette, addToPlaylistTrack: Binding<TrackItem?>, trackInfoTarget: Binding<TrackItem?>) -> some View {
+        modifier(MuzikoTrackModalsModifier(pal: pal, addToPlaylistTrack: addToPlaylistTrack, trackInfoTarget: trackInfoTarget))
+    }
+}
+
+private struct MuzikoTrackModalsModifier: ViewModifier {
+    @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var player: PlaybackManager
+    let pal: WebPalette
+    @Binding var addToPlaylistTrack: TrackItem?
+    @Binding var trackInfoTarget: TrackItem?
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: $addToPlaylistTrack) { track in
+                AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
+                    .environmentObject(state)
+            }
+            .fullScreenCover(item: $trackInfoTarget) { track in
+                TrackInfoSheet(
+                    pal: pal,
+                    track: track,
+                    playbackURL: player.currentTrack?.key == track.key ? player.currentPlaybackURL : "",
+                    isProxied: player.currentTrack?.key == track.key && player.isProxied,
+                    quality: player.currentTrack?.key == track.key ? player.audioQuality : nil,
+                    onCopy: { state.showToast(tr("已复制", "Copied")) },
+                    onClose: { trackInfoTarget = nil }
+                )
+                .environmentObject(state)
+                .preferredColorScheme(state.resolvedPreferredColorScheme)
+                .tint(pal.accent)
+            }
+    }
+}
+#endif
 
 // MARK: - Add To Playlist Modal (Web #playlistModal add-mode counterpart)
 
 struct AddToPlaylistModal: View {
     @EnvironmentObject private var state: AppState
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
 
     let pal: WebPalette
-    let track: TrackItem
+    let track: TrackItem?
+    var onCreated: ((PlaylistInfo) -> Void)? = nil
     let onClose: () -> Void
 
     @State private var newName: String = ""
@@ -1215,19 +1328,28 @@ struct AddToPlaylistModal: View {
     @State private var hoveredPlaylistID: String? = nil
     #endif
 
+    private var promptText: String {
+        guard let track else {
+            return tr("输入新歌单名称", "Enter a new playlist name")
+        }
+        return state.playlists.isEmpty
+            ? tr("输入新歌单名称，创建并将「\(track.title)」加入", "Enter a playlist name to create and add \"\(track.title)\"")
+            : tr("选择已有歌单，或输入新名称创建并将「\(track.title)」加入", "Pick a playlist or enter a name to add \"\(track.title)\"")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            MuzikoModalHeader(title: tr("加入歌单", "Add to Playlist"), pal: pal)
+            #if os(iOS)
+            MuzikoModalHeader(title: track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), pal: pal, onClose: onClose)
+            #endif
 
-            Text(state.playlists.isEmpty
-                 ? tr("输入新歌单名称，创建并将「\(track.title)」加入", "Enter a playlist name to create and add \"\(track.title)\"")
-                 : tr("选择已有歌单，或输入新名称创建并将「\(track.title)」加入", "Pick a playlist or enter a name to add \"\(track.title)\""))
+            Text(promptText)
                 .font(.system(size: 13))
                 .foregroundStyle(pal.text2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if !state.playlists.isEmpty {
-                ScrollView {
+            if let track, !state.playlists.isEmpty {
+                MuzikoAutoScroll(bleed: 22) {
                     VStack(spacing: 6) {
                         ForEach(state.playlists) { pl in
                             #if os(macOS)
@@ -1275,15 +1397,13 @@ struct AddToPlaylistModal: View {
                         }
                     }
                 }
-                #if os(macOS)
-                .frame(height: min(CGFloat(state.playlists.count) * 58, 200))
-                #else
+                #if os(iOS)
                 .frame(maxHeight: 200)
                 #endif
             }
 
             let canCreate = !isSubmitting && !newName.isEmpty
-            TextField(tr("新歌单名称", "New playlist name"), text: $newName)
+            TextField(track == nil ? tr("歌单名称", "Playlist name") : tr("新歌单名称", "New playlist name"), text: $newName)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .foregroundStyle(pal.text)
@@ -1299,35 +1419,19 @@ struct AddToPlaylistModal: View {
             HStack(spacing: 8) {
                 Spacer()
                 MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .md, action: onClose)
-                MuzikoBtn(tr("新建并加入", "Create & Add"), pal: pal, variant: .primary, size: .md) { createAndAdd() }
+                MuzikoBtn(track == nil ? tr("创建", "Create") : tr("新建并加入", "Create & Add"), pal: pal, variant: .primary, size: .md) { createAndAdd() }
                     .disabled(!canCreate)
             }
-            #if os(iOS)
-            if horizontalSizeClass != .regular {
-                Spacer(minLength: 0)
-            }
-            #endif
         }
         .padding(.horizontal, 22)
         .padding(.top, 18)
         .padding(.bottom, 22)
-        #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 420)
-        .background(pal.card)
-        #else
-        .background(pal.card.ignoresSafeArea())
-        #endif
-        #if os(iOS)
-        .presentationDetents([state.playlists.isEmpty ? .height(250) : .medium, .large])
-        .presentationDragIndicator(.visible)
-        #endif
-        .preferredColorScheme(state.resolvedPreferredColorScheme)
-        .tint(pal.accent)
+        .muzikoModalCard(pal: pal, state: state)
         .onAppear {
             #if os(macOS)
             DispatchQueue.main.async { isNameFocused = true }
             #else
-            if state.playlists.isEmpty {
+            if track == nil || state.playlists.isEmpty {
                 DispatchQueue.main.async { isNameFocused = true }
             }
             #endif
@@ -1340,7 +1444,10 @@ struct AddToPlaylistModal: View {
         isSubmitting = true
         Task {
             if let created = await state.createPlaylist(name: name) {
-                await state.addToPlaylist(playlistID: created.id, track: track)
+                if let track {
+                    await state.addToPlaylist(playlistID: created.id, track: track)
+                }
+                onCreated?(created)
             }
             isSubmitting = false
             onClose()
@@ -1379,9 +1486,6 @@ struct TrackInfoSheet: View {
     let onClose: () -> Void
 
     @State private var resolvedOriginURL: String = ""
-    #if os(macOS)
-    @State private var listHeight: CGFloat = 320
-    #endif
 
     private var rows: [(label: String, value: String, copyable: Bool, middleTruncate: Bool)] {
         var out: [(String, String, Bool, Bool)] = [(tr("曲目标题", "Title"), track.title, true, false)]
@@ -1441,8 +1545,10 @@ struct TrackInfoSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            #if os(iOS)
             MuzikoModalHeader(title: tr("曲目详情", "Track Info"), pal: pal, onClose: onClose)
-            ScrollView {
+            #endif
+            MuzikoAutoScroll {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
                         if idx > 0 { Rectangle().fill(pal.line).frame(height: 0.75) }
@@ -1476,12 +1582,10 @@ struct TrackInfoSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
-                .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
-                #if os(macOS)
-                .muzikoMeasureHeight($listHeight)
-                #endif
             }
+            .background(pal.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(pal.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             HStack {
                 Spacer()
                 MuzikoBtn(tr("复制全部", "Copy All"), pal: pal, variant: .secondary, size: .md, icon: "doc.on.doc") {
@@ -1491,13 +1595,11 @@ struct TrackInfoSheet: View {
         }
         .padding(20)
         #if os(macOS)
-        .muzikoSheetFrame(idealWidth: 500, idealHeight: ceil(listHeight + 142))
+        .frame(maxWidth: .infinity, alignment: .top)
         .background(pal.card)
         #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(pal.card.ignoresSafeArea())
-        #if os(iOS)
-        .presentationDragIndicator(.visible)
-        #endif
         #endif
         .task(id: track.key) {
             guard isProxied, track.kind == "online", !track.source.isEmpty, !track.rid.isEmpty, resolvedOriginURL.isEmpty else { return }
@@ -1519,3 +1621,4 @@ struct TrackInfoSheet: View {
         onCopy()
     }
 }
+

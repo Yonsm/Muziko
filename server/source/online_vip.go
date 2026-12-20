@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 // VIPInfo 描述一个音源会员的公开资料与权益状态（不含 Cookie）。
@@ -182,6 +183,35 @@ func (r *OnlineRegistry) HasVIPCookie(platform string) bool {
 func (r *OnlineRegistry) HasVIPProfile(platform string) bool {
 	p, ok := r.Get(platform)
 	return ok && p.HasProfile()
+}
+
+// HasVIPRefresh 返回指定音源是否配置了声明式凭据续期规则（login.refresh）。
+func (r *OnlineRegistry) HasVIPRefresh(platform string) bool {
+	p, ok := r.Get(platform)
+	return ok && p.HasRefresh()
+}
+
+// CanRefreshVIP 返回指定音源是否配置了续期规则且当前 Cookie 满足刷新所需键。
+func (r *OnlineRegistry) CanRefreshVIP(platform string) bool {
+	p, ok := r.Get(platform)
+	return ok && p.CanRefresh()
+}
+
+// VIPRefreshInterval 返回指定音源的凭据刷新周期（未配置时默认 12 小时）。
+func (r *OnlineRegistry) VIPRefreshInterval(platform string) time.Duration {
+	if p, ok := r.Get(platform); ok {
+		return p.RefreshInterval()
+	}
+	return defaultRefreshInterval
+}
+
+// RefreshVIP 按声明式规则续期指定音源的会员 Cookie，返回更新后的完整 Cookie（缺少刷新凭据跳过时返回空串）。
+func (r *OnlineRegistry) RefreshVIP(ctx context.Context, platform string) (string, error) {
+	p, ok := r.Get(platform)
+	if !ok {
+		return "", ErrNotFound
+	}
+	return p.RefreshCookie(ctx)
 }
 
 // ProbeVIP 使用当前已生效 Cookie 探活指定音源并实时更新 tokenState。

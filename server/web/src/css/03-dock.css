@@ -9,7 +9,6 @@
     padding: 0 16px;
     padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
     pointer-events: none;
-    transform: translateZ(0);
   }
   .dock {
     width: 100%;
@@ -45,9 +44,8 @@
     color: var(--accent);
     white-space: nowrap;
   }
-  .np-prog .live-badge { font-size: 12px; height: 28px; }
-  .prog-track.is-live > :not(.live-badge), .np-prog.is-live > :not(.live-badge) { display: none; }
-  .prog-track.is-live > .live-badge, .np-prog.is-live > .live-badge { display: inline-flex; margin-left: 0; }
+  .prog-track.is-live > :not(.live-badge) { display: none; }
+  .prog-track.is-live > .live-badge { display: inline-flex; margin-left: 0; }
   .time-lbl {
     font-size: 11px;
     line-height: 16px;
@@ -74,9 +72,9 @@
   @media (hover: hover) {
     input[type="range"].muz-range::-webkit-slider-thumb { opacity: 0; transform: scale(0.5); }
     input[type="range"].muz-range::-moz-range-thumb { opacity: 0; transform: scale(0.5); }
-    :is(.prog-track, .vol-box, .np-prog, .np-vol):hover .muz-range::-webkit-slider-thumb,
+    :is(.prog-track, .vol-box, .np-vol):hover .muz-range::-webkit-slider-thumb,
     input[type="range"].muz-range:is(:hover, :active, :focus-visible)::-webkit-slider-thumb { opacity: 1; transform: scale(1.1); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 0 3px var(--accent-soft); }
-    :is(.prog-track, .vol-box, .np-prog, .np-vol):hover .muz-range::-moz-range-thumb,
+    :is(.prog-track, .vol-box, .np-vol):hover .muz-range::-moz-range-thumb,
     input[type="range"].muz-range:is(:hover, :active, :focus-visible)::-moz-range-thumb { opacity: 1; transform: scale(1.1); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 0 3px var(--accent-soft); }
   }
   input[type="range"].muz-range:disabled { opacity: 0.38; cursor: not-allowed; pointer-events: none; }
@@ -96,7 +94,15 @@
     flex: 1;
     min-width: 0;
     cursor: pointer;
+    padding: 3px 6px;
+    margin: 0 -6px;
+    border-radius: 12px;
+    transition: background-color 0.15s ease;
   }
+  @media (hover: hover) {
+    .now-box:hover { background: var(--card-hover); }
+  }
+  body.sheet-embedded .now-box .cover-wrap { border-color: var(--accent); }
   .cover-wrap {
     width: 44px;
     height: 44px;
@@ -160,7 +166,6 @@
     color: var(--accent-fg);
     position: relative;
   }
-  .t-btn.play-main-lg { width: 52px; height: 52px; }
   .t-btn.play-main:hover { opacity: 0.9; background: var(--accent); color: var(--accent-fg); }
   .t-btn.play-main.loading {
     animation: playPulse 1s ease-out infinite;
@@ -185,12 +190,14 @@
   .vol-box {
     display: flex;
     align-items: center;
-    gap: 7px;
-    width: 96px;
+    gap: 6px;
+    width: 102px;
     flex-shrink: 0;
     color: var(--text-3);
-    margin-left: 6px;
+    margin-left: 4px;
   }
+  .vol-box.is-mute-only { width: auto; }
+  .vol-box.is-mute-only .muz-range { display: none; }
 
   .tabbar {
     margin-top: var(--dock-gap);
@@ -232,7 +239,7 @@
       pointer-events: auto;
       flex-direction: row;
       align-items: center;
-      padding: 9px 18px;
+      padding: 9px 16px;
       height: var(--bar-h);
       border-radius: 22px;
       background: var(--card);
@@ -249,15 +256,16 @@
       order: -2;
       width: auto;
       margin-top: 0;
+      padding: 0;
       flex-shrink: 0;
     }
-    .tab-btn { flex: none; width: 72px; }
+    .tab-btn { flex: none; width: 66px; }
     .dock-sep {
       display: block;
       order: -1;
       width: 1px;
       height: 36px;
-      margin: 0 18px;
+      margin: 0 16px;
       background: var(--line-strong);
       flex-shrink: 0;
     }
@@ -270,10 +278,10 @@
     .transport > .t-btn { width: 34px; height: 34px; }
     .transport > .play-main { width: 38px; height: 38px; }
   }
-  @media (min-width: 720px) and (max-width: 1023.98px) {
+  @media (min-width: 720px) and (max-width: 1119.98px) {
     .dock { padding: 9px 12px; }
-    .tab-btn { width: 52px; }
-    .dock-sep { margin: 0 8px; }
+    .tab-btn { width: 58px; }
+    .dock-sep { margin: 0 10px; }
   }
   @media (max-width: 430px) {
     .float-player { padding: 0 10px; }

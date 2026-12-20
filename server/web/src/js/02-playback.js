@@ -3,9 +3,11 @@
   const tabScroll = {};
   function switchTab(tabName, persist = true) {
     closeRegionPopover();
+    const closedSheet = !!($('sheetBackdrop') && $('sheetBackdrop').classList.contains('open'));
+    if (closedSheet) closeSheet();
     const prevTab = state.activeTab, sameTab = prevTab === tabName;
     if (sameTab) {
-      if (persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (!closedSheet && persist && window.scrollY > 4) window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (prevTab) tabScroll[prevTab] = overlayLocked ? overlayScrollY : window.scrollY;
@@ -131,6 +133,7 @@
       if (!saved) { try { saved = localStorage.getItem('tab') || ''; } catch (_) {} }
       switchTab((saved && vis[saved] ? saved : '') || order.find((name) => vis[name]) || 'mine', false);
     }
+    if (typeof syncDockTools === 'function') syncDockTools();
   }
 
   const picUrlCache = new Map();
@@ -182,7 +185,7 @@
   }
 
   function setBuffering(on) {
-    [$('btnPlay'), $('sheetPlay')].forEach((b) => { if (b) b.classList.toggle('loading', !!on); });
+    if ($('btnPlay')) $('btnPlay').classList.toggle('loading', !!on);
   }
 
   const COVER_ICONS = { podcast: 'podcast', radio: 'radio', '': 'music' };
@@ -206,8 +209,6 @@
   function setPlayIcon(playing) {
     $('icoPlay').style.display = playing ? 'none' : 'block';
     $('icoPause').style.display = playing ? 'block' : 'none';
-    $('icoPlayBig').style.display = playing ? 'none' : 'block';
-    $('icoPauseBig').style.display = playing ? 'block' : 'none';
     document.body.classList.toggle('audio-playing', !!playing);
   }
 
@@ -230,20 +231,28 @@
     const hasQueue = state.queue.length > 0;
     const isLive = isLiveTrack(cur);
     if ($('dockProg')) $('dockProg').classList.toggle('is-live', isLive);
-    if ($('sheetProg')) $('sheetProg').classList.toggle('is-live', isLive);
     if ($('btnPlay')) $('btnPlay').title = hasTrack ? tr('播放 / 暂停', 'Play / Pause') : tr('播放当前列表', 'Play current list');
-    [$('sheetPlay'), $('sheetInfo'), $('sheetFav'), $('btnDockFav'), $('sheetAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
-    [$('btnPrev'), $('btnNext'), $('sheetPrev'), $('sheetNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
+    [$('embInfo'), $('embFav'), $('btnDockFav'), $('embAddPl')].forEach((b) => { if (b) b.disabled = !hasTrack; });
+    [$('btnPrev'), $('btnNext')].forEach((b) => { if (b) b.disabled = !hasQueue; });
     const canSeek = hasTrack && !isLive && Number.isFinite(audio.duration) && audio.duration > 0;
-    [$('seekBar'), $('sheetSeekBar')].forEach((bar) => { if (bar) bar.disabled = !canSeek; });
+    if ($('seekBar')) $('seekBar').disabled = !canSeek;
     const canLyric = supportsLyrics(cur);
     if ($('btnLyric')) {
       $('btnLyric').disabled = !canLyric;
       $('btnLyric').title = !hasTrack || canLyric ? tr('同步歌词', 'Lyrics') : tr('播客与电台不支持歌词', 'Lyrics unavailable for podcasts & radio');
       if (!canLyric) $('btnLyric').classList.remove('active');
     }
-    if (!canLyric && $('sheetNP')) $('sheetNP').classList.remove('is-lyric');
     applySpeedUI(false);
+    if (typeof syncDockTools === 'function') syncDockTools();
+  }
+
+  function syncTrackHeaders(item) {
+    const sub = trackSubtitle(item);
+    $('nowTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
+    $('nowSub').textContent = sub;
+    $('bigTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
+    $('bigSub').textContent = sub;
+    renderBigMetaTags(item);
   }
 
   function renderBigMetaTags(item) {
@@ -280,9 +289,7 @@
   function renderLyricDrawer() {
     const body = $('lyricBody');
     const wrap = $('lrcWrap');
-    const btnLrc = $('btnLyric');
     const hasLrc = state.lrcLines.length > 0;
-    if (btnLrc) btnLrc.classList.toggle('active', hasLrc);
     if (wrap) wrap.classList.toggle('is-empty', !hasLrc);
     body.classList.toggle('is-empty', !hasLrc);
     if (!hasLrc) {
@@ -475,7 +482,7 @@
   function currentRoutePosition() {
     return state.pendingResume !== null ? state.pendingResume : state.routePosition;
   }
-  function armRouteResume(seq, position, showNotice) {
+  function armRouteResume(seq, position) {
     clearRouteResume();
     if (position === null) return;
     state.pendingResume = position;
@@ -491,7 +498,6 @@
         audio.currentTime = position;
         clearRouteResume();
         state.routePosition = position;
-        if (showNotice) showToast(tr('已续播至 ', 'Resumed at ') + fmtTime(position));
       } catch (_) {}
     };
     routeResumeHandler = applyResume;
@@ -521,6 +527,7 @@
     const prevSnap = captureProgressSnapshot();
     clearRouteResume();
     state.mediaItem = item;
+    state.playProxied = false;
     state.wantsPlayback = false;
     state.effectiveQuality = item && item.kind === 'online' ? state.quality : null;
     state.routePosition = null;
@@ -532,8 +539,9 @@
   let hlsInst = null, hlsFailed = false, hlsLoadPromise = null;
   function destroyHls() {
     if (hlsInst) {
-      try { hlsInst.destroy(); } catch (_) {}
+      const instance = hlsInst;
       hlsInst = null;
+      try { instance.destroy(); } catch (_) {}
     }
   }
 
@@ -559,16 +567,10 @@
     destroyHls();
     const seq = beginMediaSession(item);
     retriedOnce = false;
-    state.usedProxyFallback = false;
     state.waitOnlineResume = false;
     state.historyRecorded = false;
     state.current = idx;
-    const sub = trackSubtitle(item);
-    $('nowTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-    $('nowSub').textContent = sub;
-    $('bigTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-    $('bigSub').textContent = sub;
-    renderBigMetaTags(item);
+    syncTrackHeaders(item);
     syncTransportStates();
 
     isSwitchingTrack = true;
@@ -582,16 +584,23 @@
 
     const key = itemKey(item);
     const saved = state.progressMap[key] || state.progressMap[item.url];
-    if (item.kind !== 'radio' && saved && !saved.played && saved.position > 5) {
-      armRouteResume(seq, saved.position, true);
+    if (item.kind !== 'radio' && saved && !saved.played && saved.position > 3) {
+      armRouteResume(seq, saved.position);
     }
 
     if (needsHls) {
       audio.removeAttribute('src');
-      if (hlsFailed) {
-        setBuffering(false);
+      audio.load();
+      const unavailable = () => {
+        destroyHls();
+        pausePlayback();
         showToast(tr('该台暂不可播', 'Station unavailable'), true);
+      };
+      if (hlsFailed) {
+        unavailable();
       } else {
+        state.wantsPlayback = true;
+        setPlayIcon(true);
         setBuffering(true);
         if (!hlsLoadPromise) {
           hlsLoadPromise = window.Hls ? Promise.resolve(window.Hls) : new Promise((resolve, reject) => {
@@ -605,38 +614,31 @@
           });
         }
         hlsLoadPromise.then((Hls) => {
-          if (seq !== state.playSeq) return;
+          if (seq !== state.playSeq || !state.wantsPlayback) return;
           if (!Hls || !Hls.isSupported || !Hls.isSupported()) {
             hlsFailed = true;
-            setBuffering(false);
-            showToast(tr('该台暂不可播', 'Station unavailable'), true);
+            unavailable();
             return;
           }
           destroyHls();
-          hlsInst = new Hls();
-          hlsInst.on(Hls.Events.MANIFEST_PARSED, () => { if (seq === state.playSeq) resumePlayback(); });
+          const instance = hlsInst = new Hls();
+          const active = () => seq === state.playSeq && instance === hlsInst && state.wantsPlayback;
+          hlsInst.on(Hls.Events.MANIFEST_PARSED, () => { if (active()) playLoadedMedia(); });
           hlsInst.on(Hls.Events.ERROR, (_, data) => {
-            if (seq !== state.playSeq || !data || !data.fatal) return;
-            if (!state.usedProxyFallback && !state.forceProxy && item.directUrl && item.url) {
-              state.usedProxyFallback = true;
-              hlsInst.loadSource(resolvedPlayUrl(item, true, state.effectiveQuality));
-              return;
-            }
-            destroyHls();
-            setBuffering(false);
-            showToast(tr('该台暂不可播', 'Station unavailable'), true);
+            if (!active() || !data || !data.fatal) return;
+            const url = proxyFallbackUrl(item);
+            if (url) instance.loadSource(url);
+            else unavailable();
           });
           hlsInst.loadSource(playUrl);
           hlsInst.attachMedia(audio);
         }).catch(() => {
           hlsLoadPromise = null;
-          if (seq === state.playSeq) {
-            setBuffering(false);
-            showToast(tr('该台暂不可播', 'Station unavailable'), true);
-          }
+          if (seq === state.playSeq && state.wantsPlayback) unavailable();
         });
       }
     } else {
+      audio.preload = 'auto';
       audio.src = playUrl;
       audio.load();
       resumePlayback();
@@ -688,12 +690,7 @@
       markQueueDirty(); delete state.queue._title;
       state.queue.push(item);
       state.current = 0;
-      const sub = trackSubtitle(item);
-      $('nowTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-      $('nowSub').textContent = sub;
-      $('bigTitle').textContent = item.title || tr('未知曲目', 'Unknown Track');
-      $('bigSub').textContent = sub;
-      renderBigMetaTags(item);
+      syncTrackHeaders(item);
       if (item.pic) setCover(item.pic);
       saveQueueState(true);
       renderQueue();
@@ -826,22 +823,22 @@
     };
     const openRowMenu = (anchor) => {
       if (!isColl) { openTrackContextMenu(anchor, item, { onPlay: () => row.click() }); return; }
-      const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
-      const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
+      const items = [['play', tr('立即播放', 'Play'), false, 'play']];
+      const addPush = (srcs) => { if (srcs.length) { items.push(null); srcs.forEach((s) => items.push(['sync:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), '→' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); } };
       if (isFeed) {
-        if (canDownloadTracks()) items.push(['dlfeed', tr('下载频道', 'Download Show'), false, 'download']);
+        if (canDownloadTracks()) items.push(['dlfeed', tr('下载频道', 'Download'), false, 'download']);
         const subbed = isPodcastSubscribed(item.url);
-        items.push(['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow Show'), false, subbed ? 'heart-fill' : 'heart']);
-        if (item.url) items.push(['copy', tr('复制链接', 'Copy Link'), false, 'ext']);
+        items.push(['fav', subbed ? tr('取消订阅', 'Unfollow') : tr('订阅频道', 'Follow'), false, subbed ? 'heart-fill' : 'heart']);
+        if (item.url) items.push(['copy', tr('复制链接', 'Copy'), false, 'ext']);
       } else if (isLibDir) {
         if (!isPodcastDir(plId) && !pushingPlatform) addPush(exportablePlaylistSources());
       } else {
-        if (canDownloadTracks() && (!isLocalPl || downloadableTracks(item._localPl.items).length > 0)) items.push(['dlpl', tr('下载歌单', 'Download Playlist'), false, 'download']);
+        if (canDownloadTracks() && (!isLocalPl || downloadableTracks(item._localPl.items).length > 0)) items.push(['dlpl', tr('下载歌单', 'Download'), false, 'download']);
         if (isLocalPl) {
           if (!pushingPlatform && syncableTracks(item._localPl).length) addPush(exportablePlaylistSources());
           items.push(null, ['rename', tr('重新命名', 'Rename'), false, 'edit'], ['delete', tr('删除歌单', 'Delete'), true, 'trash']);
         } else {
-          items.push(['import', tr('存为歌单', 'Save as Playlist'), false, 'playlist-add']);
+          items.push(['import', tr('存为歌单', 'Save'), false, 'playlist-add']);
           if (!pushingPlatform) addPush(exportablePlaylistSources().filter((s) => s !== item.source));
         }
       }

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"muziko/config"
+	"muziko/internal/update"
 	"muziko/library"
 	"muziko/netx"
 	"muziko/service"
@@ -515,7 +516,74 @@ func TestR1Routes(t *testing.T) {
 			t.Fatalf("GET %s 应返回 200，实际 %d: %s", p, rec.Code, rec.Body.String())
 		}
 	}
+
+	// /r/<src>/<rid> 默认走同源音频流代理，/net/<src>/<rid> 保持直连优先 302
+	mockCfg, err := source.Parse([]byte(`{"online":[{"en":"alpha","name":"甲源","ops":{"url":{"pick":"https://example.invalid/tracks/{rid}.mp3"}}}]}`))
+	if err != nil {
+		t.Fatalf("解析测试音源失败: %v", err)
+	}
+	source.Apply(mockCfg, srv.svc.Providers, srv.svc.Radios, srv.svc.Podcasts, nil)
+	origClient := audioProxyClient
+	audioProxyClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		hdr := make(http.Header)
+		hdr.Set("Content-Type", "audio/mpeg")
+		hdr.Set("Content-Length", "7")
+		body := io.NopCloser(strings.NewReader("ID3demo"))
+		if req.Method == http.MethodHead {
+			body = http.NoBody
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: hdr, Body: body}, nil
+	})}
+	t.Cleanup(func() { audioProxyClient = origClient })
+
+	rGet := httptest.NewRecorder()
+	srv.ServeHTTP(rGet, httptest.NewRequest(http.MethodGet, "/r/alpha/1", nil))
+	if rGet.Code != http.StatusOK || rGet.Header().Get("Content-Type") != "audio/mpeg" || rGet.Body.String() != "ID3demo" {
+		t.Fatalf("GET /r/alpha/1 应默认走同源代理返回 audio/mpeg，实际 %d ct=%q body=%q", rGet.Code, rGet.Header().Get("Content-Type"), rGet.Body.String())
+	}
+
+	rHead := httptest.NewRecorder()
+	srv.ServeHTTP(rHead, httptest.NewRequest(http.MethodHead, "/r/alpha/1", nil))
+	if rHead.Code != http.StatusOK || rHead.Header().Get("Content-Type") != "audio/mpeg" || rHead.Body.Len() != 0 {
+		t.Fatalf("HEAD /r/alpha/1 应返回 200 audio/mpeg 且无响应体，实际 %d ct=%q len=%d", rHead.Code, rHead.Header().Get("Content-Type"), rHead.Body.Len())
+	}
+
+	netGet := httptest.NewRecorder()
+	srv.ServeHTTP(netGet, httptest.NewRequest(http.MethodGet, "/net/alpha/1", nil))
+	if netGet.Code != http.StatusFound || netGet.Header().Get("Location") != "https://example.invalid/tracks/1.mp3" {
+		t.Fatalf("GET /net/alpha/1 应保持 302 直连，实际 %d loc=%q", netGet.Code, netGet.Header().Get("Location"))
+	}
+
+	rNoProxy := httptest.NewRecorder()
+	srv.ServeHTTP(rNoProxy, httptest.NewRequest(http.MethodGet, "/r/alpha/1?proxy=0", nil))
+	if rNoProxy.Code != http.StatusFound || rNoProxy.Header().Get("Location") != "https://example.invalid/tracks/1.mp3" {
+		t.Fatalf("GET /r/alpha/1?proxy=0 应退回 302 直连，实际 %d loc=%q", rNoProxy.Code, rNoProxy.Header().Get("Location"))
+	}
+
+	// 上游拒绝 HEAD 时应自动回退 GET Range: bytes=0-0，并将 206 Content-Range 归一为 200 + 完整 Content-Length
+	audioProxyClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodHead {
+			return &http.Response{StatusCode: http.StatusForbidden, Header: make(http.Header), Body: http.NoBody}, nil
+		}
+		if req.Method == http.MethodGet && req.Header.Get("Range") == "bytes=0-0" {
+			hdr := make(http.Header)
+			hdr.Set("Content-Type", "audio/mpeg")
+			hdr.Set("Content-Range", "bytes 0-0/12345")
+			hdr.Set("Content-Length", "1")
+			return &http.Response{StatusCode: http.StatusPartialContent, Header: hdr, Body: io.NopCloser(strings.NewReader("I"))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusBadRequest, Header: make(http.Header), Body: http.NoBody}, nil
+	})}
+	rHeadFallback := httptest.NewRecorder()
+	srv.ServeHTTP(rHeadFallback, httptest.NewRequest(http.MethodHead, "/r/alpha/1", nil))
+	if rHeadFallback.Code != http.StatusOK || rHeadFallback.Header().Get("Content-Type") != "audio/mpeg" || rHeadFallback.Header().Get("Content-Length") != "12345" || rHeadFallback.Header().Get("Content-Range") != "" || rHeadFallback.Body.Len() != 0 {
+		t.Fatalf("HEAD /r/alpha/1 遇 403 回退异常: %d ct=%q cl=%q cr=%q len=%d", rHeadFallback.Code, rHeadFallback.Header().Get("Content-Type"), rHeadFallback.Header().Get("Content-Length"), rHeadFallback.Header().Get("Content-Range"), rHeadFallback.Body.Len())
+	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestStoreExportImportVIP(t *testing.T) {
 	mockCfg, err := source.Parse([]byte(`{"online":[{"en":"alpha","name":"甲源","login":{"url":"https://example.invalid/a","keys":["SID"]},"ops":{}}]}`))
@@ -704,5 +772,92 @@ func TestTokenGateHTMLLocalization(t *testing.T) {
 	writeTokenGateHTML(recDirect, "en", false)
 	if recDirect.Code != http.StatusUnauthorized || strings.Contains(recDirect.Body.String(), "Invalid access token") || !strings.Contains(recDirect.Body.String(), `<html lang="en">`) {
 		t.Fatalf("writeTokenGateHTML 英文无错误态响应异常: %s", recDirect.Body.String())
+	}
+}
+
+func TestUpdateAPIAndRPCCheckUpdate(t *testing.T) {
+	var upstreamHits int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits++
+		if r.URL.Path == "/missing" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"tag_name": "2.0.0",
+			"published_at": "2026-12-15T09:00:00Z",
+			"body": "Major update",
+			"html_url": "https://github.com/Yonsm/Muziko/releases/tag/2.0.0",
+			"assets": [
+				{"name": "muziko-linux-amd64.deb", "size": 5000, "browser_download_url": "https://dl.example/muziko-linux-amd64.deb"},
+				{"name": "muziko-linux-amd64.AppImage", "size": 6000, "browser_download_url": "https://dl.example/muziko-linux-amd64.AppImage"}
+			]
+		}`))
+	}))
+	defer upstream.Close()
+
+	h := newTestHandler(t)
+	h.svc.Updater = update.NewChecker(update.CheckerConfig{
+		LatestJSONURL: upstream.URL + "/missing",
+		GitHubAPIURL:  upstream.URL + "/repos/Yonsm/Muziko/releases/latest",
+		ServerVersion: func() string { return "1.5.0" },
+	})
+
+	// 1. GET /api/update 查询参数与 13 个契约字段验证
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/update?platform=linux&arch=x86_64&packageType=deb&clientVersion=1.0.0&force=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/update failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode /api/update response: %v", err)
+	}
+	for _, key := range []string{
+		"currentVersion", "hasUpdate", "serverCurrentVersion", "serverHasUpdate",
+		"latestVersion", "publishedAt", "releaseNotes", "releaseUrl",
+		"downloadUrl", "assetName", "assetSize", "sha256", "checkedAt",
+	} {
+		if _, ok := payload[key]; !ok {
+			t.Fatalf("missing contract field %q in %s", key, rec.Body.String())
+		}
+	}
+	if payload["currentVersion"] != "1.0.0" || payload["hasUpdate"] != true ||
+		payload["serverCurrentVersion"] != "1.5.0" || payload["serverHasUpdate"] != true ||
+		payload["latestVersion"] != "2.0.0" || payload["assetName"] != "muziko-linux-amd64.deb" {
+		t.Fatalf("unexpected /api/update payload: %v", payload)
+	}
+
+	// 2. POST /rpc/check_update 复用缓存（未传 force=true）
+	rpcReq := httptest.NewRequest(http.MethodPost, "/rpc/check_update", strings.NewReader(`{"platform":"linux","arch":"amd64","packageType":"appimage","clientVersion":"2.0.0"}`))
+	rpcReq.Header.Set("Content-Type", "application/json")
+	rpcRec := httptest.NewRecorder()
+	h.ServeHTTP(rpcRec, rpcReq)
+	if rpcRec.Code != http.StatusOK {
+		t.Fatalf("POST /rpc/check_update failed: %d %s", rpcRec.Code, rpcRec.Body.String())
+	}
+	var rpcPayload map[string]any
+	if err := json.Unmarshal(rpcRec.Body.Bytes(), &rpcPayload); err != nil {
+		t.Fatalf("decode /rpc/check_update: %v", err)
+	}
+	if rpcPayload["hasUpdate"] != false || rpcPayload["serverHasUpdate"] != true || rpcPayload["assetName"] != "muziko-linux-amd64.AppImage" {
+		t.Fatalf("unexpected /rpc/check_update payload: %v", rpcPayload)
+	}
+	if upstreamHits != 2 { // missing + github fallback only once
+		t.Fatalf("expected cached check_update not to re-fetch upstream, hits=%d", upstreamHits)
+	}
+
+	// 3. 令牌鉴权保护 /<token>/api/update
+	h.cfg.Token = "adminTok,guestTok"
+	unauthRec := httptest.NewRecorder()
+	h.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodGet, "/api/update", nil))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /api/update should return 401, got %d", unauthRec.Code)
+	}
+	guestRec := httptest.NewRecorder()
+	h.ServeHTTP(guestRec, httptest.NewRequest(http.MethodGet, "/guestTok/api/update?platform=web", nil))
+	if guestRec.Code != http.StatusOK {
+		t.Fatalf("guest /guestTok/api/update should return 200, got %d %s", guestRec.Code, guestRec.Body.String())
 	}
 }

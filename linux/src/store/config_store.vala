@@ -10,8 +10,8 @@ namespace Muziko {
         public AudioQuality audio_quality { get; set; default = AudioQuality.HIGH; }
         public PlayMode play_mode { get; set; default = PlayMode.LIST; }
         public double playback_rate { get; set; default = 1.0; }
-        public int window_w = 1080;
-        public int window_h = 760;
+        public int window_w = 1140;
+        public int window_h = 740;
         public bool window_max = false;
 
         public static int speed_index (double rate) {
@@ -71,8 +71,8 @@ namespace Muziko {
             var local = read_json_file (local_config_path ());
             if (local != null) {
                 cfg.local_music_dir = json_str (local, "localMusicDir");
-                cfg.window_w = ((int) json_int (local, "windowW", 1080)).clamp (420, 7680);
-                cfg.window_h = ((int) json_int (local, "windowH", 760)).clamp (420, 4320);
+                cfg.window_w = ((int) json_int (local, "windowW", 1140)).clamp (360, 7680);
+                cfg.window_h = ((int) json_int (local, "windowH", 740)).clamp (480, 4320);
                 cfg.window_max = json_bool (local, "windowMax", false);
             }
             return cfg;
@@ -112,6 +112,9 @@ namespace Muziko {
             if (cfg.window_max) local.set_boolean_member ("windowMax", true); else local.remove_member ("windowMax");
             write_local_json (local);
         }
+
+        public static int64 last_update_check_at () { var l = read_json_file (local_config_path ()); return l != null ? json_int (l, "lastUpdateCheckAt") : 0; }
+        public static void set_last_update_check_at (int64 ts_sec) { var l = read_json_file (local_config_path ()) ?? new Json.Object (); if (ts_sec > 0) l.set_int_member ("lastUpdateCheckAt", ts_sec); else l.remove_member ("lastUpdateCheckAt"); write_local_json (l); }
 
         private static void write_local_json (Json.Object local) {
             var gen = new Json.Generator ();

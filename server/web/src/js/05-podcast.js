@@ -39,6 +39,8 @@
 
   function placeMenuPop(pop, anchor) {
     pop.style.right = 'auto';
+    pop.style.left = '0px';
+    pop.classList.toggle('is-field', typeof anchor.getBoundingClientRect === 'function' && anchor.classList.contains('field-wrap'));
     if (typeof anchor.getBoundingClientRect !== 'function') {
       pop.style.width = '';
       pop.style.maxHeight = '';
@@ -84,21 +86,10 @@
     const frag = document.createDocumentFragment();
     let activeBtn = null;
     const cur = typeof current === 'function' ? current() : current;
-    const flagCache = openRegionPopover._fc || (openRegionPopover._fc = new Map());
     const flagOf = (cc) => {
       const up = String(cc || '').toUpperCase();
       if (up.length !== 2 || !/^[A-Z]{2}$/.test(up)) return '';
-      if (flagCache.has(up)) return flagCache.get(up);
-      const em = String.fromCodePoint(0x1F1E6 + up.charCodeAt(0) - 65, 0x1F1E6 + up.charCodeAt(1) - 65);
-      let ok = false;
-      try {
-        const c = openRegionPopover._cv || (openRegionPopover._cv = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }));
-        const x = c.getContext('2d'); x.clearRect(0, 0, 16, 16); x.font = '13px sans-serif'; x.fillText(em, 1, 13);
-        const d = x.getImageData(0, 0, 16, 16).data;
-        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 10 && (Math.abs(d[i] - d[i + 1]) > 15 || Math.abs(d[i + 1] - d[i + 2]) > 15)) { ok = true; break; }
-      } catch (_) {}
-      flagCache.set(up, ok ? em : '');
-      return ok ? em : '';
+      return String.fromCodePoint(0x1F1E6 + up.charCodeAt(0) - 65, 0x1F1E6 + up.charCodeAt(1) - 65);
     };
     options.forEach((item) => {
       if (!item) { frag.appendChild(Object.assign(document.createElement('div'), { className: 'menu-sep' })); return; }
@@ -117,6 +108,7 @@
       if (isAct) activeBtn = btn;
       frag.appendChild(btn);
     });
+    regionPopEl.classList.toggle('has-ico', options.some((it) => it && it[3]));
     regionPopEl.replaceChildren(frag);
     regionPopEl.classList.add('open');
     placeMenuPop(regionPopEl, anchor);
@@ -152,7 +144,7 @@
     if (item.rid) rows.push([tr('曲目编号', 'Item ID'), item.rid, true]);
     if (item.dir) rows.push([tr('曲库目录', 'Folder'), item.dir, true]);
     if (item.vipTag) rows.push([tr('会员标识', 'Access'), item.vipTag, false]);
-    const isCur = isCurrentTrackItem(item), proxied = isCur && (state.forceProxy || state.usedProxyFallback);
+    const isCur = isCurrentTrackItem(item), proxied = isCur && state.playProxied;
     const qMap = IS_ZH ? { '128k': '标准', '320k': '极高', lossless: '无损' } : { '128k': 'Standard', '320k': 'High', lossless: 'Lossless' };
     const tech = [];
     if (isCur && item.kind === 'online' && qMap[state.effectiveQuality]) tech.push(qMap[state.effectiveQuality]);
@@ -168,7 +160,7 @@
     if (item.file) rows.push([tr('本地路径', 'File'), item.file, true]);
     const seen = new Set();
     const addUrl = (lbl, u) => { if (u && !seen.has(u)) { seen.add(u); rows.push([lbl, u, true]); } };
-    if (isCur && audio.currentSrc) addUrl(proxied ? tr('代理地址', 'Proxy') : tr('播放地址', 'Stream'), audio.currentSrc);
+    if (isCur && (audio.currentSrc || audio.src)) addUrl(proxied ? tr('代理地址', 'Proxy') : tr('播放地址', 'Stream'), audio.currentSrc || audio.src);
     addUrl(tr('曲目地址', 'Track'), item.url);
     addUrl(tr('直链地址', 'Direct'), item.directUrl);
     addUrl(tr('来源地址', 'Link'), item.rawUrl);
@@ -201,16 +193,16 @@
     if (!item) return;
     const isRadio = item.kind === 'radio', key = itemKey(item);
     const isFav = isRadio ? isRadioSubscribed(item) : state.favKeys.has(key);
-    const favLabel = isRadio ? tr('收藏电台', 'Favorite') : tr('加入收藏', 'Favorite');
-    const items = [['play', tr('立即播放', 'Play Now'), false, 'play']];
-    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Play Next'), false, 'plus']);
-    items.push(['fav', isFav ? tr('取消收藏', 'Unfavorite') : favLabel, false, isFav ? 'heart-fill' : 'heart']);
+    const favLabel = isRadio ? tr('收藏电台', 'Like') : tr('加入收藏', 'Like');
+    const items = [['play', tr('立即播放', 'Play'), false, 'play']];
+    if (!opts.inQueue && !isRadio) items.push(['next', tr('下一首播', 'Next'), false, 'plus']);
+    items.push(['fav', isFav ? tr('取消收藏', 'Unlike') : favLabel, false, isFav ? 'heart-fill' : 'heart']);
     if (!isRadio) items.push(['pl', tr('加入歌单', 'Playlist'), false, 'playlist-add']);
     if (canDownloadTracks() && isDownloadableItem(item)) items.push(['dl', tr(item.kind === 'podcast' ? '下载单集' : '下载歌曲', 'Download'), false, 'download']);
-    items.push(null, ['info', tr('曲目详情', 'Track Info'), false, 'info']);
-    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove It'), true, 'trash']);
-    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true, 'trash']);
-    else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('从曲库删除', 'Delete from Library'), true, 'trash']);
+    items.push(null, ['info', tr('曲目详情', 'Info'), false, 'info']);
+    if (opts.onRemovePl) items.push(null, ['rm_pl', tr('移出歌单', 'Remove'), true, 'minus-circle']);
+    else if (opts.onRemoveQueue) items.push(null, ['rm_q', tr('移出队列', 'Remove'), true, 'minus-circle']);
+    else if (canDownloadTracks() && item.kind === 'library' && item.file) items.push(null, ['del', tr('删除曲目', 'Delete'), true, 'trash']);
     const anchor = (e && typeof e.getBoundingClientRect === 'function') ? e : { x: e.clientX ?? e.x, y: e.clientY ?? e.y };
     openRegionPopover(anchor, items, null, (act) => {
       if (act === 'play') opts.onPlay && opts.onPlay();
@@ -237,19 +229,6 @@
   }
 
   const SVG_CHEV = ico('chev-d', 12, 'ico-sm menu-chev');
-  // 播放条 4→10 自适应：常驻 ♡ ▶ ⏭ 队列，歌名保底 ~165px，其余 6 项按优先级与固有宽度顺次装入。
-  const dockRow = document.querySelector('.float-player .player-row');
-  const dockCtrls = [[$('btnLyric')], [$('btnPrev')], [$('btnLoop')], [$('btnSpeed'), 48], [$('btnSleep')], [document.querySelector('.dock .vol-box'), 106]];
-  let lastDockW = 0;
-  function layoutDock() {
-    const w = dockRow?.clientWidth || 0;
-    if (!w || w === lastDockW) return;
-    lastDockW = w;
-    let left = w - 385;
-    for (const [el, fw] of dockCtrls) if (el) { const c = fw || 38, ok = left >= c; el.style.display = ok ? '' : 'none'; left = ok ? left - c : -1; }
-  }
-  if (dockRow) (typeof ResizeObserver === 'function' ? new ResizeObserver(layoutDock).observe(dockRow) : addEventListener('resize', layoutDock));
-  layoutDock();
 
   const segObservedBars = new WeakSet();
   const segResizeObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
@@ -332,14 +311,16 @@
   }
   function renderSubChips(opts) {
     if (opts.isRemote) {
-      if (opts.hideEmpty) { renderChips(opts.wrapId, opts.tabsId, [], opts.syncArrows, true); return; }
+      if (!opts.searching && !opts.boards.length) {
+        renderChips(opts.wrapId, opts.tabsId, opts.loading ? 'skeleton' : [], opts.syncArrows, !opts.loading);
+        return;
+      }
       const chips = opts.searching ? [[tr('搜索结果 · ', 'Results · ') + opts.resultCount, true, null]] : [];
-      const tabs = opts.boards.length ? opts.boards : (opts.hideEmpty === undefined ? [{ id: '', name: '' }] : []);
-      tabs.forEach((b) => {
+      opts.boards.forEach((b) => {
         const label = b.name || (b.id === '' ? tr('全部', 'All') : '');
         if (label) chips.push([label, !opts.searching && b.id === opts.activeBoard, () => opts.onBoard(b.id)]);
       });
-      renderChips(opts.wrapId, opts.tabsId, chips, opts.syncArrows);
+      renderChips(opts.wrapId, opts.tabsId, chips, opts.syncArrows, !chips.length);
       return;
     }
     const counts = new Map();
@@ -429,6 +410,7 @@
       wrapId: 'podcastBoardWrap', tabsId: 'podcastBoardTabs', syncArrows: syncPodcastArrows,
       source: state.podcastSourceFilter, isRemote: feedIsRemote('podcast', state.podcastSourceFilter), searching: state.podcastListMode === 'search',
       resultCount: filteredPodcastList().length, boards: state.podcastBoards, activeBoard: state.podcastBoard,
+      loading: !!podcastBoardRequest,
       items: basePodcastList(), activeCat: state.podcastCat,
       onBoard: (id) => loadPodcastBoard(id),
       onResetCat: () => { state.podcastCat = ''; },
@@ -466,7 +448,7 @@
       else if (state.podcastList.length) msg = tr('该来源下没有频道', 'No channels in this source');
       else if (state.podcastListMode === 'search') msg = tr('没有找到相关频道', 'No matching channels');
       else msg = tr('榜单暂时没有频道', 'No channels in this chart');
-      box.innerHTML = '<div class="empty">' + msg + '</div>';
+      renderListError(box, msg);
       return;
     }
     list.forEach((f) => box.appendChild(podcastFeedRow(f)));
@@ -571,21 +553,23 @@
     state.podcastQuery = '';
     state.podcastBoard = genre || '';
     state.podcastListMode = 'board';
-    renderPodcastBoards();
     state.podcastList = [];
     setListLoading($('podcastList'));
     const request = podcastBoardRequest = new AbortController();
+    renderPodcastBoards();
     try {
       const data = await rpc('podcasts_boards', { country: state.podcastCountry || 'cn', genre: state.podcastBoard, limit: 50 }, request.signal, getApiTimeoutMs());
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
-      if (Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.podcastBoards.length <= 1)) {
-        state.podcastBoards = data.boards;
-        renderPodcastBoards();
-      }
+      podcastBoardRequest = null;
+      const gotBoards = Array.isArray(data.boards) && data.boards.length && (data.boards.length > 1 || state.podcastBoards.length <= 1);
+      if (gotBoards) state.podcastBoards = data.boards;
+      if (gotBoards || !state.podcastBoards.length) renderPodcastBoards();
       state.podcastList = (data.list || []).map(normalizePodcastFeed);
       renderPodcastFeedList();
     } catch (err) {
       if (session !== podcastSessionSeq || request !== podcastBoardRequest || state.podcastSourceFilter !== activeSrc) return;
+      podcastBoardRequest = null;
+      renderPodcastBoards();
       renderListError($('podcastList'), formatApiError(err, tr('榜单加载', 'Chart load')), true, () => loadPodcastBoard(genre));
     } finally {
       if (request === podcastBoardRequest) podcastBoardRequest = null;

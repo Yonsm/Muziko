@@ -41,8 +41,8 @@ import java.util.concurrent.Executors
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
  */
 internal fun sortLabel(mode: String): String = when (mode) {
-    "title" -> tr("标题升序", "Title ↑"); "title_desc" -> tr("标题降序", "Title ↓")
-    "artist" -> tr("歌手升序", "Artist ↑"); "artist_desc" -> tr("歌手降序", "Artist ↓")
+    "title" -> tr("标题升序", "Title↑"); "title_desc" -> tr("标题降序", "Title↓")
+    "artist" -> tr("歌手升序", "Artist↑"); "artist_desc" -> tr("歌手降序", "Artist↓")
     else -> tr("默认排序", "Default")
 }
 
@@ -64,13 +64,13 @@ internal const val REQ_PERM_AUDIO = 4105
 internal val AUDIO_IMPORT_EXTS = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "alac", "aiff", "aif", "ape", "wv", "dsf", "dff", "webm", "mp4", "m4b", "3gp")
 
 class PlayerActivity : Activity() {
-    internal val isToastReady: Boolean get() = ::toastTv.isInitialized
     internal val isDownloadBarReady: Boolean get() = ::downloadBar.isInitialized
     internal val isSlowNoticeReady: Boolean get() = ::slowNoticeOverlay.isInitialized
     internal val isMiniPlayReady: Boolean get() = ::miniPlayBtn.isInitialized
     internal val isSearchEtReady: Boolean get() = ::searchEt.isInitialized
     internal val isSearchFieldReady: Boolean get() = ::searchFieldBox.isInitialized
     internal val isLoadMoreFooterReady: Boolean get() = ::loadMoreFooterWrap.isInitialized
+    internal val isListSkeletonReady: Boolean get() = ::listSkeletonBox.isInitialized
 
     internal val io = Executors.newCachedThreadPool()
     internal val main = Handler(Looper.getMainLooper())
@@ -87,9 +87,16 @@ class PlayerActivity : Activity() {
     internal var serviceBound = false
     internal var nowPlayingDialog: NowPlayingDialog? = null
     internal var aboutDialog: MuzikoCardDialog? = null
+    internal var updateDialog: MuzikoCardDialog? = null
     internal var vipDialog: MuzikoCardDialog? = null
-    internal var vipSubDialog: MuzikoCardDialog? = null
-    internal var vipSubCleanup: (() -> Unit)? = null
+    internal var vipCleanup: (() -> Unit)? = null
+    internal var vipRefreshUi: (() -> Unit)? = null
+
+    internal var latestUpdateInfo: UpdateInfo? = null
+    internal var updateChecking = false
+    internal var autoUpdateScheduled = false
+    internal var pendingInstallApkFile: java.io.File? = null
+    internal var brandUpdateDot: View? = null
 
     internal var features = ServerFeatures()
     internal var connected = false
@@ -160,6 +167,7 @@ class PlayerActivity : Activity() {
     internal var radioError: String? = null
     internal var radioReqRev = 0
     internal var activeRadioReq: RequestIdentity? = null
+    internal var selectedPodcastCat = ""
     internal var selectedRadioCat = ""
     internal var onlineQueryText = ""
     internal var podcastQueryText = ""
@@ -214,7 +222,6 @@ class PlayerActivity : Activity() {
     internal lateinit var brandBox: LinearLayout
     internal lateinit var logoBadge: ImageView
     internal lateinit var headerTitleTv: TextView
-    internal lateinit var headerSubTv: TextView
     internal lateinit var headerActionsBox: LinearLayout
 
     internal lateinit var searchBarBox: LinearLayout
@@ -235,18 +242,23 @@ class PlayerActivity : Activity() {
     internal lateinit var slowNoticeOverlay: LinearLayout
     internal lateinit var slowNoticeTv: TextView
     internal lateinit var slowCancelBtn: TextView
-    internal lateinit var toastTv: TextView
+    internal var toastPopup: PopupWindow? = null
+    internal var toastPopTv: TextView? = null
     internal var toastIsError = false
-    internal val toastHide = Runnable { if (::toastTv.isInitialized) { toastTv.visibility = View.GONE; toastTv.isClickable = false; syncTopStatusBars() } }
+    internal val toastHide = Runnable { dismissToastPopup() }
 
     internal lateinit var listCardWrap: FrameLayout
+    internal lateinit var nowPlayingHost: FrameLayout
     internal lateinit var listScanBar: View
+    internal var finishPullRefresh: ((Boolean) -> Unit)? = null
     internal lateinit var trackListView: ListView
     internal var pendingPinHeader: Runnable? = null
     internal lateinit var emptyHintBox: LinearLayout
     internal lateinit var emptyHintIcon: ImageView
     internal lateinit var emptyHintTv: TextView
     internal lateinit var emptyActionBtn: TextView
+    internal lateinit var listSkeletonBox: LinearLayout
+    internal var listSkeletonAnim: android.animation.ObjectAnimator? = null
     internal lateinit var loadMoreFooterWrap: FrameLayout
     internal lateinit var loadMoreFooterBtn: TextView
     internal lateinit var dockWrap: LinearLayout
@@ -421,6 +433,7 @@ class PlayerActivity : Activity() {
             localQueryText = b.getString("local_query", localQueryText)
             podcastSourceMode = b.getString("podcast_source_mode", podcastSourceMode)
             activePodcastBoardId = b.getString("active_podcast_board", activePodcastBoardId)
+            selectedPodcastCat = b.getString("selected_podcast_cat", selectedPodcastCat)
             radioSourceMode = b.getString("radio_source_mode", radioSourceMode)
             activeRadioBoardId = b.getString("active_radio_board", activeRadioBoardId)
             selectedRadioCat = b.getString("selected_radio_cat", selectedRadioCat)
@@ -428,7 +441,8 @@ class PlayerActivity : Activity() {
         }
         setContentView(buildMainLayout())
         if (!rootLayout.isInTouchMode || isTv) {
-            rootLayout.post { if (isUiAlive() && currentFocus == null) focusFirstContentItemOrDock() }
+            restoreListFocusPending = true
+            rootLayout.post { if (isUiAlive()) focusActiveTabButton() }
         }
         applyTheme()
         applyCompactLayoutForOrientation()
@@ -452,6 +466,15 @@ class PlayerActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val pendingApk = pendingInstallApkFile
+        if (pendingApk != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
+            pendingInstallApkFile = null
+            if (pendingApk.isFile) installDownloadedApk(pendingApk)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         playerService?.flushProgressAsync()
@@ -467,6 +490,7 @@ class PlayerActivity : Activity() {
         outState.putString("local_query", localQueryText)
         outState.putString("podcast_source_mode", podcastSourceMode)
         outState.putString("active_podcast_board", activePodcastBoardId)
+        outState.putString("selected_podcast_cat", selectedPodcastCat)
         outState.putString("radio_source_mode", radioSourceMode)
         outState.putString("active_radio_board", activeRadioBoardId)
         outState.putString("selected_radio_cat", selectedRadioCat)
@@ -497,13 +521,14 @@ class PlayerActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event != null && nowPlayingDialog?.isShowing == true && nowPlayingDialog?.handleKeyDown(keyCode, event) == true) return true
         val eng = playerService?.engine
         when (keyCode) {
             KeyEvent.KEYCODE_MENU -> {
                 val focused = currentFocus
-                val cellIdx = focused?.getTag(R_GRID_IDX_TAG) as? Int
-                if (focused != null && cellIdx != null && isDescendantOf(focused, trackListView)) {
-                    showTrackContextMenu(focused, cellIdx)
+                val cellInfo = focused?.takeIf { isDescendantOf(it, trackListView) }?.let(::findCellFocusInfo)
+                if (cellInfo != null) {
+                    showTrackContextMenu(cellInfo.cell, cellInfo.cellIdx)
                     return true
                 }
                 if (eng?.currentTrack != null) openNowPlaying(0) else showAboutDialog()
@@ -534,7 +559,7 @@ class PlayerActivity : Activity() {
                 KeyEvent.KEYCODE_F5 -> { refreshCurrentTab(); return true }
                 KeyEvent.KEYCODE_SPACE -> { triggerPlayOrFallback(); return true }
                 KeyEvent.KEYCODE_F -> { eng?.currentTrack?.let { toggleFavorite(it) }; return true }
-                KeyEvent.KEYCODE_L -> { openNowPlaying(2); return true }
+                KeyEvent.KEYCODE_L -> { if (eng?.currentTrack?.supportsLyrics == true) openNowPlaying(2); return true }
                 KeyEvent.KEYCODE_Q -> { openNowPlaying(1); return true }
                 KeyEvent.KEYCODE_SLASH -> { if (searchBarBox.visibility == View.VISIBLE) { searchEt.requestFocus(); searchEt.post { showSearchHistoryDropdown(allowNonTouch = true) }; return true } }
             }
@@ -544,7 +569,8 @@ class PlayerActivity : Activity() {
 
     internal fun exitApp() {
         playerService?.stopAndExit() ?: stopService(Intent(this, PlayerService::class.java))
-        finish()
+        EmbeddedCore.close()
+        finishAndRemoveTask()
     }
 
     @Deprecated("Deprecated in Java")
@@ -570,48 +596,96 @@ class PlayerActivity : Activity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun focusDockFromNowPlaying(): Boolean {
+        if (miniBar.visibility == View.VISIBLE) {
+            if (miniPlayBtn.isShown && miniPlayBtn.isFocusable && miniPlayBtn.requestFocus()) return true
+            if (miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
+        }
+        return focusActiveTabButton()
+    }
+
+    private fun handleDockDpad(code: Int, focused: View, onMoveUp: () -> Boolean): Boolean {
+        val unified = dockMainRow.orientation == LinearLayout.HORIZONTAL
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            val group = if (unified) collectDockUnifiedItems()
+                else if (isDescendantOf(focused, bottomNav)) bottomNav.collectFocusables()
+                else miniBar.collectFocusables()
+            moveFocusInGroup(group, focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
+            return true
+        }
+        if (unified) {
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+            if (code == KeyEvent.KEYCODE_DPAD_UP) { onMoveUp(); return true }
+        } else {
+            val inNav = isDescendantOf(focused, bottomNav)
+            if (inNav) {
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
+                if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (miniBar.visibility == View.VISIBLE && miniBar.collectFocusables().firstOrNull()?.requestFocus() == true) return true
+                    onMoveUp()
+                    return true
+                }
+            } else {
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+                if (code == KeyEvent.KEYCODE_DPAD_UP) { onMoveUp(); return true }
+            }
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val code = event.keyCode
         val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
             code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
         if (!isDpad || activeDropdown?.isShowing == true) return super.dispatchKeyEvent(event)
+        restoreListFocusPending = false
         if ((event.metaState and (KeyEvent.META_SHIFT_MASK or KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK)) != 0) {
             return super.dispatchKeyEvent(event)
         }
         if (!::rootLayout.isInitialized) return super.dispatchKeyEvent(event)
 
         val focused = rootLayout.findFocus()
+        if (nowPlayingDialog?.isShowing == true) {
+            if (focused != null && isDescendantOf(focused, dockWrap)) {
+                if (handleDockDpad(code, focused) { nowPlayingDialog?.focusFromDock() == true }) return true
+                return super.dispatchKeyEvent(event)
+            }
+            return if (nowPlayingDialog?.handleDispatchKeyEvent(event) { focusDockFromNowPlaying() } == true) true else super.dispatchKeyEvent(event)
+        }
         if (focused == null) {
             if (focusActiveTabButton() || focusFirstContentItemOrDock()) return true
             return super.dispatchKeyEvent(event)
         }
 
-        // L3a: 焦点在列表数据单元格内（单列/多列统一按真实行号与列号导航）
-        val cellIdx = focused.getTag(R_GRID_IDX_TAG) as? Int
-        if (cellIdx != null && isDescendantOf(focused, trackListView)) {
+        // L3a: 焦点在列表数据单元格内（单列/多列统一按行/列与 3 段子焦点导航：0图标 / 1行 / 2更多）
+        val cellInfo = if (isDescendantOf(focused, trackListView)) findCellFocusInfo(focused) else null
+        if (cellInfo != null) {
             val cols = activeListCols().coerceAtLeast(1)
             val rowCount = currentListAdapter()?.count ?: 0
-            val rowPos = (focused.getTag(R_GRID_ROW_TAG) as? Int) ?: (cellIdx / cols)
-            val colIdx = (focused.getTag(R_GRID_COL_TAG) as? Int) ?: (cellIdx % cols)
-            lastFocusedListPos = cellIdx
+            val (rowPos, colIdx, subIdx) = Triple(cellInfo.rowPos, cellInfo.colIdx, cellInfo.subIdx)
+            lastFocusedListPos = cellInfo.cellIdx
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    if (colIdx > 0) focusListCell(rowPos, colIdx - 1, movingDown = false)
-                    else focusHeaderFromListTop()
+                    when {
+                        subIdx > 0 -> focusListCell(rowPos, colIdx, movingDown = false, subIdx = subIdx - 1)
+                        colIdx > 0 -> focusListCell(rowPos, colIdx - 1, movingDown = false, subIdx = 2)
+                        else -> focusHeaderFromListTop()
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (colIdx + 1 < cols && findVisibleCellView(rowPos, colIdx + 1, fallback = false) != null) {
-                        focusListCell(rowPos, colIdx + 1, movingDown = true)
-                    } else {
-                        focusActiveTabButton()
+                    when {
+                        subIdx < 2 -> focusListCell(rowPos, colIdx, movingDown = true, subIdx = subIdx + 1)
+                        colIdx + 1 < cols && findVisibleCellView(rowPos, colIdx + 1, fallback = false) != null ->
+                            focusListCell(rowPos, colIdx + 1, movingDown = true, subIdx = 0)
+                        else -> focusActiveTabButton()
                     }
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (rowPos + 1 < rowCount) {
-                        focusListCell(rowPos + 1, colIdx, movingDown = true)
+                        focusListCell(rowPos + 1, colIdx, movingDown = true, subIdx = subIdx)
                     } else if (loadMoreFooterWrap.visibility == View.VISIBLE && loadMoreFooterBtn.isShown) {
                         trackListView.setSelection(trackListView.count - 1)
                         trackListView.post { loadMoreFooterBtn.requestFocus() }
@@ -622,7 +696,7 @@ class PlayerActivity : Activity() {
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     if (rowPos > 0) {
-                        focusListCell(rowPos - 1, colIdx, movingDown = false)
+                        focusListCell(rowPos - 1, colIdx, movingDown = false, subIdx = subIdx)
                     } else {
                         focusHeaderFromListTop()
                     }
@@ -637,18 +711,12 @@ class PlayerActivity : Activity() {
             return true
         }
 
-        if (focused === loadMoreFooterBtn) {
-            if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                val rowCount = currentListAdapter()?.count ?: 0
-                if (rowCount > 0) focusListCell(rowCount - 1, 0, movingDown = false) else focusHeaderFromListTop()
-                return true
-            }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
-        }
-
-        if (focused === emptyActionBtn) {
-            if (code == KeyEvent.KEYCODE_DPAD_UP) { focusHeaderFromListTop(); return true }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
+        if (focused === loadMoreFooterBtn || focused === emptyActionBtn) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP && focused === loadMoreFooterBtn && (currentListAdapter()?.count ?: 0) > 0) {
+                focusListCell((currentListAdapter()?.count ?: 1) - 1, 0, movingDown = false)
+            } else if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_LEFT) focusHeaderFromListTop()
+            else focusActiveTabButton()
+            return true
         }
 
         if (isDescendantOf(focused, searchBarBox)) {
@@ -722,31 +790,7 @@ class PlayerActivity : Activity() {
         }
 
         if (isDescendantOf(focused, dockWrap)) {
-            val unified = dockMainRow.orientation == LinearLayout.HORIZONTAL
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                val group = if (unified) collectDockUnifiedItems()
-                    else if (isDescendantOf(focused, bottomNav)) bottomNav.collectFocusables()
-                    else miniBar.collectFocusables()
-                moveFocusInGroup(group, focused, code == KeyEvent.KEYCODE_DPAD_RIGHT)
-                return true
-            }
-            if (unified) {
-                if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
-                if (code == KeyEvent.KEYCODE_DPAD_UP) { focusContentFromDock(); return true }
-            } else {
-                val inNav = isDescendantOf(focused, bottomNav)
-                if (inNav) {
-                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true
-                    if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                        if (miniBar.visibility == View.VISIBLE && miniInfoBox.requestFocus()) return true
-                        focusContentFromDock()
-                        return true
-                    }
-                } else {
-                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focusActiveTabButton(); return true }
-                    if (code == KeyEvent.KEYCODE_DPAD_UP) { focusContentFromDock(); return true }
-                }
-            }
+            if (handleDockDpad(code, focused) { focusContentFromDock(); true }) return true
         }
 
         return super.dispatchKeyEvent(event)
@@ -799,6 +843,8 @@ class PlayerActivity : Activity() {
         if (::miniPlayBtn.isInitialized) syncBreathing(miniPlayBtn, false)
         localScanAnim?.cancel()
         localScanAnim = null
+        listSkeletonAnim?.cancel()
+        listSkeletonAnim = null
         sweepPending = null
         localScanPollRunnable = null
         slowLoadRunnable = null
@@ -812,9 +858,12 @@ class PlayerActivity : Activity() {
             serviceBound = false
         }
         syncBackCallback(unregister = true)
+        dismissToastPopup()
         activeDropdown?.dismiss()
+        updateDialog?.dismissImmediate()
         aboutDialog?.dismissImmediate()
-        vipSubDialog?.dismissImmediate()
+        vipCleanup?.invoke(); vipCleanup = null
+        vipRefreshUi = null
         vipDialog?.dismissImmediate()
         nowPlayingDialog?.dismissImmediate()
         super.onDestroy()
@@ -920,7 +969,9 @@ class PlayerActivity : Activity() {
     internal fun bootstrapCoreAndConnect() {
         runIo {
             try {
+                val reopened = !EmbeddedCore.isRunning
                 EmbeddedCore.open(this, EmbeddedCore.musicDir(this))
+                if (reopened) userStore.reloadFromCore()
                 main.post { connectAndLoad() }
             } catch (e: Throwable) {
                 main.post { toast(tr("音频服务启动失败：${e.message}", "Core start failed: ${e.message}"), isError = true) }
@@ -949,14 +1000,16 @@ class PlayerActivity : Activity() {
 
     internal fun applyFeatureVisibility() {
         val visible = orderedTabs(features)
-        bottomNav.removeAllViews()
-        visible.forEachIndexed { idx, k ->
-            val holder = tabButtons[k] ?: return@forEachIndexed
-            holder.container.visibility = View.VISIBLE
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                if (idx > 0) leftMargin = dp(4)
+        preserveFocusInContainer(bottomNav) {
+            bottomNav.removeAllViews()
+            visible.forEachIndexed { idx, k ->
+                val holder = tabButtons[k] ?: return@forEachIndexed
+                holder.container.visibility = View.VISIBLE
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (idx > 0) leftMargin = dp(4)
+                }
+                bottomNav.addView(holder.container, lp)
             }
-            bottomNav.addView(holder.container, lp)
         }
         if (!visible.contains(activeTab)) {
             val fallback = visible.firstOrNull() ?: "mine"
@@ -977,7 +1030,7 @@ class PlayerActivity : Activity() {
         vips = fetchedVips
         boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); boardHasMore = false; onlineSearchMode = false; boardError = null
         cloudPlaylists.clear(); cloudPlLoading.clear(); cloudPlErrors.clear()
-        podcastFeeds = emptyList(); podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
+        podcastFeeds = emptyList(); selectedPodcastCat = ""; podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
         radios = emptyList(); selectedRadioCat = ""; radioBoards = emptyList(); radioPublicStations = emptyList(); activeRadioBoardId = ""; radioCountries = emptyList(); radioSearchMode = false; radioSearchResults = emptyList()
         loadedTabs.remove("online"); loadedTabs.remove("podcast"); loadedTabs.remove("radio")
         if (feat.onlineSources.size <= 1) {
@@ -1057,6 +1110,7 @@ class PlayerActivity : Activity() {
                     refreshPersonalStateFromStore()
                     refreshVipsAsync()
                     ensureTabLoaded(activeTab, force = true)
+                    scheduleAutoUpdateCheck()
                     if (aboutDialog?.isShowing == true) showAboutDialog(animate = false)
                     if (pendingIncomingAudioUris.isNotEmpty()) {
                         val uris = pendingIncomingAudioUris
@@ -1214,7 +1268,16 @@ class PlayerActivity : Activity() {
 
     internal var slowLoadRunnable: Runnable? = null
 
-    internal val zhCollator by lazy { Collator.getInstance(Locale.CHINA) }
+    internal val zhCollator: Comparator<Any> by lazy {
+        if (Build.VERSION.SDK_INT >= 24) {
+            android.icu.text.Collator.getInstance(Locale.CHINA).apply {
+                strength = android.icu.text.Collator.PRIMARY
+                (this as? android.icu.text.RuleBasedCollator)?.setNumericCollation(true)
+            }
+        } else {
+            Collator.getInstance(Locale.CHINA).apply { strength = Collator.PRIMARY }
+        }
+    }
 
     internal val collStackPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
@@ -1253,20 +1316,69 @@ class PlayerActivity : Activity() {
     }
 
     internal fun openExternalUrl(url: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Throwable) {}
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val resolved = intent.resolveActivity(packageManager)
+        val isStub = resolved == null ||
+            resolved.packageName.contains("stub", ignoreCase = true) ||
+            resolved.className.contains("stub", ignoreCase = true)
+        if (!isStub && runCatching { startActivity(intent); true }.getOrDefault(false)) return
+        if (url.isNotEmpty()) {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("muziko", url))
+        }
+        toast(tr("未检测到浏览器，已复制链接", "No browser found — link copied"))
     }
 
     internal fun formatSec(sec: Int): String = String.format("%02d:%02d", sec / 60, sec % 60)
 
-    internal fun styleToast() { toastTv.background = roundRect(if (toastIsError) currentTheme.danger else currentTheme.text, dp(19)); toastTv.setTextColor(if (toastIsError) Color.WHITE else currentTheme.bg) }
+    internal fun dismissToastPopup() {
+        toastPopup?.let { runCatching { if (it.isShowing) it.dismiss() } }
+        toastPopup = null
+        toastPopTv = null
+    }
+
+    internal fun styleToast() {
+        val bgColor = if (toastIsError) currentTheme.danger else currentTheme.text
+        val fgColor = if (toastIsError) Color.WHITE else currentTheme.bg
+        toastPopTv?.let { it.background = roundRect(bgColor, dp(19)); it.setTextColor(fgColor) }
+    }
 
     internal fun toast(msg: String, isError: Boolean = false, persist: Boolean = false) {
-        if (msg.isEmpty() || !::toastTv.isInitialized) return
+        if (msg.isEmpty() || !isUiAlive()) return
         main.removeCallbacks(toastHide)
         val dismissible = persist && !libPushing
-        toastIsError = isError; styleToast()
-        toastTv.text = if (dismissible) "$msg  ×" else msg; toastTv.isClickable = dismissible; toastTv.visibility = View.VISIBLE
-        syncTopStatusBars()
+        toastIsError = isError
+        dismissToastPopup()
+        val anchor: View? = listOfNotNull(
+            MuzikoCardDialog.topAnchorView(this),
+            window?.decorView
+        ).firstOrNull { it.windowToken != null }
+        if (anchor == null) {
+            window?.decorView?.post { if (isUiAlive()) toast(msg, isError, persist) }
+            return
+        }
+        val tv = TextView(this).apply {
+            text = if (dismissible) "$msg  ×" else msg
+            textSize = 13.5f
+            typeface = MUZIKO_MEDIUM_TYPEFACE
+            gravity = android.view.Gravity.CENTER
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = (resources.displayMetrics.widthPixels - dp(48)).coerceAtLeast(dp(180))
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = roundRect(if (isError) currentTheme.danger else currentTheme.text, dp(19))
+            setTextColor(if (isError) Color.WHITE else currentTheme.bg)
+            if (dismissible) setOnClickListener { main.removeCallbacks(toastHide); dismissToastPopup() }
+        }
+        val pop = PopupWindow(tv, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
+            isTouchable = dismissible
+            isOutsideTouchable = false
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(12).toFloat()
+        }
+        toastPopTv = tv
+        toastPopup = pop
+        runCatching { pop.showAtLocation(anchor, android.view.Gravity.CENTER, 0, 0) }
         if (!persist) main.postDelayed(toastHide, if (isError || msg.length >= 20) 3500L else 2000L)
     }
 

@@ -72,6 +72,8 @@ class UserStore private constructor(private val appContext: Context) {
     private var radioCountry: String = ""
     private var forceProxy: Boolean = false
     private var sort: String = ""
+    private var ignoredUpdateVersion: String = ""
+    private var autoCheckUpdate: Boolean = true
 
     init {
         loadFromDiskFallback()
@@ -186,6 +188,8 @@ class UserStore private constructor(private val appContext: Context) {
     fun getRadioCountry(): String = synchronized(lock) { ensureSyncedLocked(); radioCountry }
     fun getForceProxy(): Boolean = synchronized(lock) { ensureSyncedLocked(); forceProxy }
     fun getSort(): String = synchronized(lock) { ensureSyncedLocked(); sort }
+    fun getIgnoredUpdateVersion(): String = synchronized(lock) { ensureSyncedLocked(); ignoredUpdateVersion }
+    fun getAutoCheckUpdate(): Boolean = synchronized(lock) { ensureSyncedLocked(); autoCheckUpdate }
 
     // ---- 写接口（委派 Go store `store_*`） ----
 
@@ -410,6 +414,10 @@ class UserStore private constructor(private val appContext: Context) {
         val v = if (SORTS.contains(raw)) raw else ""
         return setPref("sort", v) { sort = v }
     }
+    fun setIgnoredUpdateVersion(version: String?): Result<Unit> = version?.trim().orEmpty().let { v ->
+        setPref("ignoredUpdateVersion", v.ifEmpty { JSONObject.NULL }) { ignoredUpdateVersion = v }
+    }
+    fun setAutoCheckUpdate(enabled: Boolean): Result<Unit> = setPref("autoCheckUpdate", enabled) { autoCheckUpdate = enabled }
 
     fun reloadFromCore() {
         synchronized(lock) {
@@ -459,6 +467,8 @@ class UserStore private constructor(private val appContext: Context) {
         radioCountry = root.optString("radio_country").uppercase()
         forceProxy = root.optString("proxy") == "1"
         sort = root.optString("sort").takeIf { SORTS.contains(it) } ?: ""
+        ignoredUpdateVersion = root.optString("ignoredUpdateVersion").trim()
+        autoCheckUpdate = if (root.has("autoCheckUpdate") && !root.isNull("autoCheckUpdate")) root.optBoolean("autoCheckUpdate", true) else true
     }
 
     private fun trackToJson(t: TrackItem): JSONObject {

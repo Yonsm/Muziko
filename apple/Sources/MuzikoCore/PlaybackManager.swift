@@ -173,6 +173,7 @@ public final class PlaybackManager: ObservableObject {
     private let audioSessionQueue = DispatchQueue(label: "me.muziko.audio-session", qos: .userInitiated)
     private var audioSessionActive: Bool = false
     #endif
+    private static let browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     private static let artworkSession: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 8
@@ -191,6 +192,8 @@ public final class PlaybackManager: ObservableObject {
     private var lastPlayRequestAt: CFAbsoluteTime = 0
     private var loadedItemTrackKey: String = ""
     private var pendingResumeTime: TimeInterval = 0
+    private var seekID = 0
+    private var startedSessionID = 0
 
     private var canStartPlaybackNow: Bool {
         userWantsToPlay && !isAudioSessionInterrupted
@@ -459,7 +462,7 @@ public final class PlaybackManager: ObservableObject {
             playCurrent(retryStage: netSwitched ? 1 : 0, resumeAt: currentTime)
             return
         }
-        player.rate = effectivePlaybackRate
+        if pendingResumeTime <= 0 { player.rate = effectivePlaybackRate }
         if player.timeControlStatus != .playing { scheduleStallRecovery() }
         updateNowPlayingInfo()
     }
@@ -531,13 +534,17 @@ public final class PlaybackManager: ObservableObject {
     public func seek(to seconds: TimeInterval) {
         guard !(currentTrack?.isLive ?? false) else { return }
         let seq = playSessionID
+        seekID += 1
+        let request = seekID
         let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         player.seek(to: target) { [weak self] finished in
             Task { @MainActor in
-                guard let self, self.playSessionID == seq else { return }
-                self.pendingResumeTime = 0
-                if finished {
-                    self.currentTime = max(0, seconds)
+                guard let self, self.playSessionID == seq, self.seekID == request else { return }
+                let position = finished ? target.seconds : self.player.currentTime().seconds
+                if position.isFinite { self.currentTime = max(0, position) }
+                if self.pendingResumeTime > 0 {
+                    self.finishStart()
+                } else {
                     self.updateNowPlayingInfo()
                 }
             }
@@ -641,7 +648,7 @@ public final class PlaybackManager: ObservableObject {
         let seq = playSessionID
         let startBuffered = loadedBufferEnd()
         let isSlowStream = currentTrack?.kind == "podcast" || currentTrack?.kind == "radio"
-        let waitSecs = timeoutSeconds ?? (isSlowStream ? 30 : 9)
+        let waitSecs: UInt64 = timeoutSeconds ?? (isSlowStream ? 30 : 9)
         let timeoutMsg = message ?? tr("缓冲超时", "Buffering timed out")
         stallTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: waitSecs * 1_000_000_000)
@@ -664,22 +671,25 @@ public final class PlaybackManager: ObservableObject {
         timeControlCancellable = player.publisher(for: \.timeControlStatus)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
-                guard let self else { return }
+                guard let self, status == self.player.timeControlStatus else { return }
                 switch status {
                 case .playing:
+                    guard self.canStartPlaybackNow else { self.player.pause(); return }
+                    self.consecutiveFailures = 0
                     self.cancelStallTask()
                     self.isPlaying = true
                     self.isBuffering = false
                 case .waitingToPlayAtSpecifiedRate:
                     self.isPlaying = false
-                    self.isBuffering = true
-                    self.scheduleStallRecovery()
+                    self.isBuffering = self.canStartPlaybackNow
+                    if self.isBuffering { self.scheduleStallRecovery() }
+                    else { self.player.pause() }
                 case .paused:
-                    self.cancelStallTask()
-                    self.isPlaying = false
-                    if !self.canStartPlaybackNow || self.resolveTask == nil {
+                    if !self.canStartPlaybackNow || (self.resolveTask == nil && self.pendingResumeTime <= 0) {
+                        self.cancelStallTask()
                         self.isBuffering = false
                     }
+                    self.isPlaying = false
                 @unknown default:
                     break
                 }
@@ -727,7 +737,7 @@ public final class PlaybackManager: ObservableObject {
         scheduleStallRecovery(timeoutSeconds: 10, message: tr("获取播放地址超时", "Timed out resolving playback URL"))
         let wantFresh = retryStage >= 1
         let useProxy = retryStage >= 2 || self.forceProxy || self.store.forceProxy
-        let quality: AudioQuality = (retryStage >= 2 && self.audioQuality == .lossless) ? .high : self.audioQuality
+        let quality: AudioQuality = retryStage >= 3 ? .standard : ((retryStage >= 2 && self.audioQuality == .lossless) ? .high : self.audioQuality)
         let nextTrack = retryStage == 0 ? peekNextOnlineTrack() : nil
         resolveTask = Task { [weak self] in
             let resolvedURL: String
@@ -761,7 +771,7 @@ public final class PlaybackManager: ObservableObject {
                     self.handlePlaybackFailure(tr("无效播放地址", "Invalid playback URL"), sessionID: seq)
                     return
                 }
-                self.startPlayback(url: url, track: track, resumeAt: resumeAt, sessionID: seq)
+                self.startPlayback(url: url, track: track, sessionID: seq)
             }
         }
     }
@@ -802,7 +812,25 @@ public final class PlaybackManager: ObservableObject {
         return raw
     }
 
-    private func startPlayback(url: URL, track: TrackItem, resumeAt: TimeInterval, sessionID seq: Int) {
+    private func finishStart() {
+        pendingResumeTime = 0
+        guard canStartPlaybackNow else {
+            isBuffering = false
+            player.pause()
+            updateNowPlayingInfo()
+            return
+        }
+        guard ensureAudioSessionActive() else { return }
+        player.rate = effectivePlaybackRate
+        if player.timeControlStatus != .playing { scheduleStallRecovery() }
+        updateNowPlayingInfo()
+        if startedSessionID != playSessionID {
+            startedSessionID = playSessionID
+            if let track = activeMediaTrack { onTrackStarted?(track, playSessionID) }
+        }
+    }
+
+    private func startPlayback(url: URL, track: TrackItem, sessionID seq: Int) {
         guard playSessionID == seq, canStartPlaybackNow else {
             isBuffering = false
             player.pause()
@@ -814,36 +842,28 @@ public final class PlaybackManager: ObservableObject {
         currentPlaybackURL = url.absoluteString
         loadedNetworkSig = networkSig
 
-        let item = AVPlayerItem(asset: AVURLAsset(url: url))
-        if !url.isFileURL { item.preferredForwardBufferDuration = track.isLive ? 1.5 : 12.0 }
+        let assetOpts: [String: Any]? = (!url.isFileURL && !isProxied && (track.kind == "radio" || track.kind == "podcast"))
+            ? [AVURLAssetHTTPUserAgentKey: Self.browserUA] : nil
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: assetOpts))
+        if !url.isFileURL { item.preferredForwardBufferDuration = track.isLive ? 8.0 : 12.0 }
 
         itemCancellables.removeAll()
+        let initialSeekID = seekID
         item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
                 guard let self, self.playSessionID == seq else { return }
                 switch status {
                 case .readyToPlay:
-                    self.consecutiveFailures = 0
                     let durSec = item.duration.seconds
                     self.duration = (durSec.isFinite && durSec > 0) ? durSec : 0
-                    if resumeAt > 2 && !track.isLive && (self.duration <= 0 || resumeAt < self.duration - 2) {
+                    let resumeAt = self.pendingResumeTime
+                    if resumeAt > 0 && self.seekID != initialSeekID { return }
+                    if resumeAt > 0 && (self.duration <= 0 || resumeAt < self.duration - 2) {
                         self.seek(to: resumeAt)
                     } else {
-                        self.pendingResumeTime = 0
+                        self.finishStart()
                     }
-                    // 缓冲就绪回调前再次核验播放意图与系统中断状态，防止旧回调抢播
-                    guard self.canStartPlaybackNow else {
-                        self.isBuffering = false
-                        self.player.pause()
-                        self.updateNowPlayingInfo()
-                        return
-                    }
-                    guard self.ensureAudioSessionActive() else { return }
-                    self.player.rate = self.effectivePlaybackRate
-                    if self.player.timeControlStatus != .playing { self.scheduleStallRecovery() }
-                    self.updateNowPlayingInfo()
-                    self.onTrackStarted?(track, seq)
                 case .failed:
                     self.isBuffering = false
                     self.isPlaying = false
@@ -865,7 +885,7 @@ public final class PlaybackManager: ObservableObject {
         item.publisher(for: \.isPlaybackLikelyToKeepUp).dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] likely in
-                guard let self, self.playSessionID == seq, likely, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
+                guard let self, self.playSessionID == seq, likely, self.pendingResumeTime <= 0, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
                 self.player.rate = self.effectivePlaybackRate
             }
             .store(in: &itemCancellables)
@@ -877,8 +897,12 @@ public final class PlaybackManager: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.playSessionID == seq else { return }
+                guard let self, self.playSessionID == seq, self.canStartPlaybackNow else { return }
                 self.cancelStallTask()
+                if let track = self.currentTrack, track.isLive {
+                    self.handlePlaybackFailure(tr("直播流中断", "Live stream interrupted"), sessionID: seq)
+                    return
+                }
                 if self.duration > 0 {
                     self.currentTime = self.duration
                 }
@@ -914,7 +938,9 @@ public final class PlaybackManager: ObservableObject {
         player.replaceCurrentItem(with: item)
         loadedItemTrackKey = track.key
         if canStartPlaybackNow {
-            player.rate = effectivePlaybackRate
+            if pendingResumeTime <= 0 {
+                player.rate = effectivePlaybackRate
+            }
             scheduleStallRecovery()
         } else {
             player.pause()
@@ -971,12 +997,12 @@ public final class PlaybackManager: ObservableObject {
     }
 
     private func handlePlaybackFailure(_ reason: String, sessionID: Int) {
-        guard playSessionID == sessionID, let track = currentTrack else { return }
+        guard playSessionID == sessionID, canStartPlaybackNow, let track = currentTrack else { return }
         if !isNetworkSatisfied && isNetworkTrack(track) {
             pauseForOffline(tr("网络连接已断开，恢复后将自动续播", "Network disconnected, will resume when back online"))
             return
         }
-        if canStartPlaybackNow && track.kind != "library" {
+        if track.kind != "library" {
             let resume = track.isLive ? 0 : max(currentTime, pendingResumeTime)
             if retryStage == 0 && track.kind == "online" {
                 emitToast(tr("直连失败，正在刷新播放地址…", "Direct stream failed, refreshing URL…"))
@@ -984,21 +1010,40 @@ public final class PlaybackManager: ObservableObject {
                 return
             }
             if retryStage < 2 && !forceProxy && !store.forceProxy {
-                emitToast(audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品…", "Direct failed, falling back to proxy (High)…") : tr("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"))
+                emitToast(track.kind == "online" && audioQuality == .lossless ? tr("直连失败，正在切换代理并临时降为高品…", "Direct failed, falling back to proxy (High)…") : tr("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"))
                 playCurrent(retryStage: 2, resumeAt: resume)
+                return
+            }
+            if retryStage < 3 && track.kind == "online" && audioQuality != .standard {
+                emitToast(tr("当前音质暂不可播，正在降为标准音质重试…", "Current quality unavailable, retrying in Standard…"))
+                playCurrent(retryStage: 3, resumeAt: resume)
                 return
             }
         }
         consecutiveFailures += 1
-        let hasNextTrack = queue.count > 1 && playMode != .single && (playMode != .order || currentIndex + 1 < queue.count)
-        if consecutiveFailures < 3 && hasNextTrack && canStartPlaybackNow {
+        if consecutiveFailures < 3, let target = failureTarget(for: track) {
             emitToast(tr("「\(track.title)」播放失败，已自动跳至下一首", "\"\(track.title)\" failed, skipping to next"))
-            next(userInitiated: false)
+            currentIndex = target
+            persistQueue()
+            playCurrent(retryStage: 0, resumeAt: 0)
         } else {
             pause()
             emitToast(tr("播放失败：\(reason)", "Playback failed: \(reason)"), isError: true)
             consecutiveFailures = 0
         }
+    }
+
+    private func failureTarget(for track: TrackItem) -> Int? {
+        guard queue.count > 1, !track.isLive, playMode != .single else { return nil }
+        if playMode == .shuffle {
+            if track.kind == "podcast" {
+                return queue.indices.filter { $0 != currentIndex && queue[$0].kind == "podcast" }.randomElement()
+            }
+            return (currentIndex + Int.random(in: 1..<queue.count)) % queue.count
+        }
+        let index = (currentIndex + 1) % queue.count
+        if playMode == .order && index == 0 { return nil }
+        return track.kind != "podcast" || queue[index].kind == "podcast" ? index : nil
     }
 
     private func installTimeObserver() {

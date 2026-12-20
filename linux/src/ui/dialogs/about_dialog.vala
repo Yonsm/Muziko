@@ -1,12 +1,14 @@
 namespace Muziko {
 
-    public class AboutDialog : Gtk.Window {
+    public class AboutDialog : ModalWindow {
         public signal void remote_changed ();
         public signal void choose_directory_requested ();
         public signal void transfer_requested (string kind);
         public signal void vip_requested ();
         public signal void clear_data_requested ();
         public signal void sources_requested (bool edit);
+        public signal void update_state_changed (UpdateInfo? info);
+        private const int SETTING_ICON_PX = 14;
 
         private PlaybackController controller;
         private MuzikoClient client = new MuzikoClient ();
@@ -16,24 +18,23 @@ namespace Muziko {
         private Gtk.Box dots_box;
         private Gtk.Box qual_bar;
         private Gtk.Box remote_slot;
+        private Gtk.Button btn_check_update; private Gtk.Stack btn_check_stack;
+        private Gtk.Image btn_check_ico; private Gtk.Label btn_check_lbl; private Gtk.Spinner btn_check_spin;
+        private UpdateInfo? cached_update = null; private bool update_checking = false;
         public bool is_closed { get; private set; default = false; }
-        private uint about_seq = 0;
 
         public AboutDialog (
             Gtk.Window parent,
             PlaybackController ctrl,
-            ServiceSummary summary
+            ServiceSummary summary,
+            UpdateInfo? initial_update = null,
+            Json.Object? initial_about = null
         ) {
-            Object (
-                transient_for: parent,
-                modal: true,
-                title: tr ("偏好设置", "Settings")
-            );
-            prepare_modal_window (this, parent, 600);
+            base (parent, tr ("偏好设置", "Settings"), 600);
             this.controller = ctrl;
+            this.cached_update = initial_update;
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            outer.append (new ModalHeader (tr ("偏好设置", "Settings"), () => close ()));
 
             var inner = new Gtk.Box (Gtk.Orientation.VERTICAL, 16);
             inner.margin_top = 8;
@@ -107,6 +108,24 @@ namespace Muziko {
             remote_slot = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
             settings_card.append (remote_slot);
             render_remote_rows ();
+            var upd_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            var upd_lbl = new Gtk.Label (tr ("检查更新", "Check Updates")) { xalign = 0.0f, hexpand = true }; upd_lbl.add_css_class ("mz-row-sub");
+            var btn_auto = make_toggle_btn (tr ("自动", "Auto"), controller.user_store.auto_check_update);
+            btn_auto.tooltip_text = tr ("启动时自动检查更新", "Check for updates on startup");
+            btn_auto.clicked.connect (() => {
+                bool next = !controller.user_store.auto_check_update;
+                controller.user_store.auto_check_update = next;
+                controller.user_store.save ();
+                if (next) btn_auto.add_css_class ("active"); else btn_auto.remove_css_class ("active");
+                controller.toast_requested (next ? tr ("已开启启动时自动检查更新", "Auto-check updates on launch enabled") : tr ("已关闭启动时自动检查更新", "Auto-check updates on launch disabled"), false);
+            });
+            var chk_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
+            btn_check_ico = new Gtk.Image.from_icon_name ("view-refresh-symbolic") { pixel_size = SETTING_ICON_PX }; btn_check_lbl = new Gtk.Label (tr ("检查", "Check")); chk_box.append (btn_check_ico); chk_box.append (btn_check_lbl);
+            btn_check_spin = new Gtk.Spinner () { spinning = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER }; btn_check_spin.set_size_request (SETTING_ICON_PX, SETTING_ICON_PX);
+            btn_check_stack = new Gtk.Stack () { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, hhomogeneous = true, vhomogeneous = true, transition_type = Gtk.StackTransitionType.NONE };
+            btn_check_stack.add_named (chk_box, "label"); btn_check_stack.add_named (btn_check_spin, "spin");
+            btn_check_update = new Gtk.Button () { valign = Gtk.Align.CENTER, child = btn_check_stack }; btn_check_update.clicked.connect (on_check_update_clicked); sync_update_button ();
+            upd_row.append (upd_lbl); upd_row.append (btn_auto); upd_row.append (btn_check_update); settings_card.append (upd_row);
             inner.append (settings_card);
 
             info_sec_lbl = new Gtk.Label (tr ("应用信息", "App Info"));
@@ -140,7 +159,7 @@ namespace Muziko {
             }
             inner.append (key_card);
 
-            int ph = (parent != null && parent.get_height () > 0) ? parent.get_height () : 780;
+            int ph = modal_parent_height (parent);
             var scroll = new Gtk.ScrolledWindow () {
                 hscrollbar_policy = Gtk.PolicyType.NEVER,
                 propagate_natural_height = true,
@@ -148,13 +167,14 @@ namespace Muziko {
             };
             scroll.child = inner;
             outer.append (scroll);
-            child = wrap_dialog_with_toast (this, outer, ctrl, 12);
+            set_modal_body (outer, ctrl, 12);
 
             close_request.connect (() => {
                 is_closed = true;
+                btn_check_spin.spinning = false;
                 return false;
             });
-            load_about ();
+            render_about_rows (initial_about);
         }
 
         private void render_theme_dots () {
@@ -208,7 +228,7 @@ namespace Muziko {
             box.halign = Gtk.Align.CENTER;
             box.valign = Gtk.Align.CENTER;
             var ico = new Gtk.Image.from_icon_name (icon_name);
-            ico.pixel_size = 13;
+            ico.pixel_size = SETTING_ICON_PX;
             var lbl = new Gtk.Label (label);
             box.append (ico);
             box.append (lbl);
@@ -217,6 +237,18 @@ namespace Muziko {
             btn.valign = Gtk.Align.CENTER;
             btn.add_css_class ("mz-btn-soft");
             if (danger) btn.add_css_class ("mz-btn-danger");
+            return btn;
+        }
+
+        private static Gtk.Button make_toggle_btn (string label, bool active) {
+            var box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
+            var dot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { valign = Gtk.Align.CENTER };
+            dot.add_css_class ("mz-dot");
+            box.append (dot);
+            box.append (new Gtk.Label (label));
+            var btn = new Gtk.Button () { child = box, valign = Gtk.Align.CENTER };
+            btn.add_css_class ("mz-btn-soft");
+            if (active) btn.add_css_class ("active");
             return btn;
         }
 
@@ -229,7 +261,7 @@ namespace Muziko {
             render_theme_dots ();
         }
 
-        private Gtk.Label add_kv (Gtk.Box parent, string label, string val) {
+        private void add_kv (Gtk.Box parent, string label, string val) {
             var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
             var k = new Gtk.Label (label);
             k.xalign = 0.0f;
@@ -242,7 +274,6 @@ namespace Muziko {
             v.add_css_class ("mz-stat-val");
             row.append (v);
             parent.append (row);
-            return v;
         }
 
         private void add_link_kv (Gtk.Box parent, string label, string uri, string text) {
@@ -324,8 +355,7 @@ namespace Muziko {
                 var prow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
                 var pk = new Gtk.Label (tr ("服务代理", "Server Proxy")); pk.xalign = 0.0f; pk.hexpand = true; pk.add_css_class ("mz-row-sub");
                 bool proxy_on = controller.user_store.force_proxy;
-                var btn_proxy = new Gtk.Button.with_label (proxy_on ? tr ("开启", "On") : tr ("关闭", "Off"));
-                btn_proxy.add_css_class ("mz-btn-soft"); if (proxy_on) btn_proxy.add_css_class ("active");
+                var btn_proxy = make_toggle_btn (proxy_on ? tr ("开启", "On") : tr ("关闭", "Off"), proxy_on);
                 btn_proxy.clicked.connect (() => {
                     bool next = !controller.user_store.force_proxy;
                     controller.user_store.force_proxy = next;
@@ -339,12 +369,11 @@ namespace Muziko {
         }
 
         private void open_switch_core_dialog () {
-            var dlg = new Gtk.Window () { transient_for = this, modal = true, title = tr ("切换核心服务", "Switch Core Service") };
-            prepare_modal_window (dlg, this.transient_for ?? this, 460);
+            var dlg = new ModalWindow (this, tr ("切换核心服务", "Switch Core Service"), 460);
+            clamp_dialog_size (dlg, this.transient_for ?? this, 460);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             bool connecting = false;
-            var header = new ModalHeader (tr ("切换核心服务", "Switch Core Service"), () => { if (!connecting) dlg.close (); });
-            outer.append (header);
+            dlg.set_close_guard (() => !connecting);
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
             var hint = new Gtk.Label (tr ("输入远程服务地址；留空切回内置核心", "Enter remote service URL, or leave blank for built-in core")) { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
@@ -376,16 +405,9 @@ namespace Muziko {
             btn_ok.add_css_class ("mz-btn-primary"); btn_ok.valign = Gtk.Align.CENTER;
             uint delay_src = 0;
             dlg.close_request.connect (() => {
-                if (connecting) return true;
                 if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
                 return false;
             });
-            var esc_ctrl = new Gtk.EventControllerKey ();
-            esc_ctrl.key_pressed.connect ((kv, kc, st) => {
-                if (kv == Gdk.Key.Escape) { if (!connecting) dlg.close (); return true; }
-                return false;
-            });
-            ((Gtk.Widget) dlg).add_controller (esc_ctrl);
             btn_c.clicked.connect (() => { if (!connecting) dlg.close (); });
             entry.changed.connect (() => {
                 btn_clear.visible = !connecting && entry.text.length > 0;
@@ -409,7 +431,6 @@ namespace Muziko {
                 btn_clear.visible = false;
                 btn_c.sensitive = false;
                 btn_ok.sensitive = false;
-                header.set_back_sensitive (false);
                 bool is_built_in = u.length == 0;
                 btn_ok.label = is_built_in ? tr ("切换中…", "Switching…") : tr ("连接中…", "Connecting…");
                 if (delay_src != 0) { Source.remove (delay_src); delay_src = 0; }
@@ -422,10 +443,17 @@ namespace Muziko {
                 });
                 new Thread<void> ("muziko-remote", () => {
                     ServiceSummary? sum = null;
+                    Json.Object? about_obj = null;
                     string err_msg = "";
+                    string lang = MuzikoClient.default_lang ();
                     try {
                         client.set_remote (u);
                         sum = client.fetch_summary ();
+                        try {
+                            var args = new Json.Object ();
+                            args.set_string_member ("lang", lang);
+                            about_obj = EmbeddedService.shared ().invoke ("about", args);
+                        } catch (ServiceError e) {}
                     } catch (ServiceError e) {
                         err_msg = e.message;
                     }
@@ -436,7 +464,6 @@ namespace Muziko {
                         btn_clear.visible = entry.text.length > 0;
                         btn_c.sensitive = true;
                         btn_ok.sensitive = true;
-                        header.set_back_sensitive (true);
                         btn_ok.label = entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect");
                         if (sum == null) {
                             status_lbl.add_css_class ("mz-btn-danger");
@@ -448,7 +475,7 @@ namespace Muziko {
                         dlg.close ();
                         if (is_closed) { remote_changed (); return Source.REMOVE; }
                         cur_summary = sum;
-                        load_about ();
+                        render_about_rows (about_obj);
                         render_remote_rows ();
                         controller.toast_requested (cur_summary.is_remote () ? tr (@"已连接远程服务：$(cur_summary.remote_url)", @"Connected to remote: $(cur_summary.remote_url)") : tr ("已切回内置核心", "Switched to built-in core"), false);
                         remote_changed ();
@@ -461,7 +488,7 @@ namespace Muziko {
             btns.append (status_lbl); btns.append (btn_c); btns.append (btn_ok);
             box.append (hint); box.append (entry_wrap); box.append (btns);
             outer.append (box);
-            dlg.child = outer; dlg.present ();
+            dlg.set_modal_body (outer); dlg.present ();
             if (entry.text.length == 0) entry.grab_focus ();
         }
 
@@ -479,6 +506,43 @@ namespace Muziko {
                 });
                 qual_bar.append (btn);
             }
+        }
+
+        public void set_update_info (UpdateInfo? info) { cached_update = info; if (!is_closed) sync_update_button (); }
+        private void sync_update_button () {
+            var upd = (!update_checking && cached_update != null && cached_update.is_actionable (controller.user_store)) ? cached_update : null;
+            btn_check_update.remove_css_class (upd != null ? "mz-btn-soft" : "mz-btn-primary"); btn_check_update.add_css_class (upd != null ? "mz-btn-primary" : "mz-btn-soft");
+            btn_check_update.sensitive = !update_checking; btn_check_ico.visible = (upd == null); btn_check_ico.icon_name = "view-refresh-symbolic";
+            btn_check_lbl.label = upd != null ? upd.latest_ver () : tr ("检查", "Check"); btn_check_spin.spinning = update_checking; btn_check_stack.visible_child_name = update_checking ? "spin" : "label";
+        }
+        private void open_update_dialog (UpdateInfo info) {
+            var dlg = new UpdateDialog (this, controller, info); dlg.version_ignored.connect (() => { if (!is_closed) sync_update_button (); update_state_changed (cached_update); }); dlg.present ();
+        }
+        private void on_check_update_clicked () {
+            if (update_checking) return;
+            if (cached_update != null && cached_update.is_actionable (controller.user_store)) { open_update_dialog (cached_update); return; }
+            update_checking = true; sync_update_button ();
+            new Thread<void> ("muziko-check-update", () => {
+                UpdateInfo? res = null; string err = ""; try { res = client.check_update (true); } catch (ServiceError e) { err = e.message; }
+                Idle.add (() => {
+                    update_checking = false;
+                    if (res != null) {
+                        ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000);
+                        if (res.has_update && res.latest_ver ().length > 0 && controller.user_store.ignored_update_version.strip () == res.latest_ver ()) {
+                            controller.user_store.ignored_update_version = "";
+                            controller.user_store.save ();
+                        }
+                        cached_update = res;
+                        update_state_changed (res);
+                    }
+                    if (is_closed) return Source.REMOVE;
+                    sync_update_button ();
+                    if (res == null) controller.toast_requested (err.length > 0 ? err : tr ("检查更新失败", "Failed to check for updates"), true);
+                    else if (res.has_update && res.latest_ver ().length > 0) open_update_dialog (res);
+                    else controller.toast_requested (tr ("当前已是最新版本", "You're up to date"), false);
+                    return Source.REMOVE;
+                });
+            });
         }
 
         private void render_about_rows (Json.Object? obj) {
@@ -500,32 +564,6 @@ namespace Muziko {
             bool show = info_card.get_first_child () != null;
             info_sec_lbl.visible = show;
             info_card.visible = show;
-        }
-
-        private void load_about () {
-            uint seq = ++about_seq;
-            var lang = MuzikoClient.default_lang ();
-            if (!cur_summary.is_remote ()) {
-                Json.Object? obj = null;
-                try {
-                    var args = new Json.Object ();
-                    args.set_string_member ("lang", lang);
-                    obj = EmbeddedService.shared ().invoke ("about", args);
-                } catch (ServiceError e) {}
-                render_about_rows (obj);
-                return;
-            }
-            render_about_rows (null);
-            if (cur_summary.remote_error.length > 0) return;
-            new Thread<void> ("muziko-about", () => {
-                Json.Object? obj = null;
-                try {
-                    var args = new Json.Object ();
-                    args.set_string_member ("lang", lang);
-                    obj = EmbeddedService.shared ().invoke ("about", args);
-                } catch (ServiceError e) {}
-                Idle.add (() => { if (!is_closed && seq == about_seq) render_about_rows (obj); return Source.REMOVE; });
-            });
         }
     }
 }

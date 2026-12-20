@@ -35,8 +35,8 @@ Muziko 是一个**自托管优先、全端体验一致的个人音乐播放器�
 
 - **本地曲库**：支持常见无损/有损音频格式与软链接，启动异步扫描、手动重扫、读取内嵌标签与封面、同目录 `.lrc` 歌词、按目录筛选、下载去重入库及曲库文件删除。
 - **动态音源引擎**：在线音乐、播客与电台统一由声明式 `sources.json` 驱动，默认按 `library → online → podcast → radio` 排列并由顶层 JSON 键顺序决定页签顺序，支持节点级 `disabled` 开关、可视化草稿预览与排序删除，以及在「曲库」或「我的」搜索框粘贴 URL、JSON 或天书实时热重载（`-tags no_sources` 可编出无内置源版本）。
-- **在线音乐、播客与电台**：支持官方榜单、在线/云端歌单浏览与跨平台推送、单源/全源聚合搜索（去重且可播优先）、跨源自动兜底、扫码 / WebView / Cookie 会员授权，以及粘贴 RSS / 音频流 / 清单链接收藏、播客断点续播与未听筛选。
-- **个人数据**：统一的 `playlists` 模型（内置音乐收藏、播客收藏、电台收藏 + 自定义歌单）、最近播放、播放队列与断点进度。
+- **在线音乐、播客与电台**：支持官方榜单、在线/云端歌单浏览与跨平台推送、单源/全源聚合搜索（去重且可播优先）、跨源自动兜底、扫码 / WebView / Cookie 会员授权与声明式凭据自动续期，以及粘贴 RSS / 音频流 / 清单链接收藏、播客断点续播与未听筛选。
+- **个人数据与更新**：统一的 `playlists` 模型（内置音乐收藏、播客收藏、电台收藏 + 自定义歌单）、最近播放、播放队列与断点进度；全端内置统一「检查更新」体系（`latest.json` + GitHub Releases 双源容错与产物匹配）。
 
 ### 明确不做（Out of Scope）
 
@@ -60,7 +60,7 @@ Muziko 是一个**自托管优先、全端体验一致的个人音乐播放器�
 | 平台 | 状态 | 现状与交付物 |
 | --- | --- | --- |
 | **Go Server + Web PWA** | 已正式发布 | 单二进制静态编译、动态音源、无状态 `/<token>` 鉴权、R1/MCP 可选插件、内嵌响应式 PWA |
-| **Android** | 已正式发布 | `app-daemon`（内嵌 HTTP 守护）+ `app-player`（手机/平板/TV，含 D-pad 焦点导航），`arm64-v8a`/`armeabi-v7a` 签名 APK |
+| **Android** | 已正式发布 | `app-daemon`（众乐源 / Muzikon 内嵌 HTTP 守护）+ `app-player`（手机/平板/TV，内嵌播放页与 D-pad 焦点导航），`arm64-v8a`/`armeabi-v7a` 签名 APK |
 | **Apple（macOS / iOS / iPadOS）** | 已正式发布 | Swift 6 + SwiftUI 零依赖三端适配、`-tags no_svr` 静态链接、`AVFoundation` 播控与锁屏控制 |
 | **Linux** | 已正式发布 | GTK4 + Vala + GStreamer + MPRIS2，静态链接 Go 核心单二进制，产出 `.deb` 与 `AppImage` |
-| **Windows** | 开发草稿 | Win32 + Direct2D + Media Foundation + SMTC（C++20 MinGW 单 `.exe` 便携包），待验收合入 `main` |
+| **Windows** | 已正式发布 | Win32 + Direct2D + Media Foundation + SMTC（C++20 MinGW 单 `.exe` 便携包，全面对齐 macOS 并支持原地校验更新） |

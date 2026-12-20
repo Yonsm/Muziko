@@ -1,0 +1,157 @@
+name: Build Windows Desktop
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'windows/**'
+      - 'server/**'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（如 1.0.0）；留空取最新 Git Tag'
+        required: false
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: ''
+
+run-name: Build Windows ${{ inputs.version || 'snapshot' }}
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Set timezone to GMT+8
+        shell: pwsh
+        run: tzutil /s "China Standard Time"
+
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            zip
+
+      - name: Record environment
+        run: |
+          echo "Commit: $(git rev-parse HEAD)"
+          go version
+          gcc --version | head -n 1
+          g++ --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+
+      - name: Build & package Windows single binary
+        env:
+          MUZIKO_VERSION: ${{ inputs.version }}
+        run: bash windows/build.sh
+
+      - name: Verify PE architecture & single-binary imports
+        run: |
+          EXE="dist/muziko-windows-amd64.exe"
+          test -f "$EXE"
+          objdump -f "$EXE" | tee windows/build/pe-header.txt
+          grep -qi "x86-64" windows/build/pe-header.txt
+          objdump -p "$EXE" | grep -i "DLL Name:" | tee windows/build/imports.txt
+          test -s windows/build/imports.txt
+          ! grep -iE "muziko\.dll|libstdc\+\+|libgcc|libwinpthread|libc\+\+|libunwind|vcruntime|msvcp" windows/build/imports.txt
+          echo "Single-binary PE architecture and system-only DLL imports verified."
+
+      - name: Upload Windows single-binary artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: muziko-windows-amd64
+          path: |
+            dist/muziko-windows-amd64.exe
+            dist/muziko-windows-amd64.zip
+            dist/muziko-windows-amd64/SHA256SUMS.txt
+            windows/build/imports.txt
+
+  windows-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - name: Install CMake, Ninja, zip & llvm-mingw toolchain
+        env:
+          LLVM_MINGW_VER: '20261215'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build zip xz-utils
+          TARBALL="llvm-mingw-${LLVM_MINGW_VER}-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VER}/${TARBALL}" \
+            | sudo tar -xJ -C /opt
+          echo "/opt/llvm-mingw-${LLVM_MINGW_VER}-ucrt-ubuntu-22.04-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Record environment
+        run: |
+          echo "Commit: $(git rev-parse HEAD)"
+          go version
+          aarch64-w64-mingw32-gcc --version | head -n 1
+          aarch64-w64-mingw32-g++ --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+
+      - name: Build & package Windows arm64 single binary
+        env:
+          MUZIKO_VERSION: ${{ inputs.version }}
+        run: bash windows/build.sh arm64
+
+      - name: Verify PE architecture & single-binary imports (arm64)
+        run: |
+          EXE="dist/muziko-windows-arm64.exe"
+          test -f "$EXE"
+          llvm-objdump -f "$EXE" | tee windows/build/arm64/pe-header.txt
+          grep -qiE "aarch64|arm64" windows/build/arm64/pe-header.txt
+          llvm-objdump -p "$EXE" | grep -i "DLL Name:" | tee windows/build/arm64/imports.txt
+          test -s windows/build/arm64/imports.txt
+          ! grep -iE "muziko\.dll|libstdc\+\+|libgcc|libwinpthread|libc\+\+|libunwind|vcruntime|msvcp" windows/build/arm64/imports.txt
+          echo "Single-binary ARM64 PE architecture and system-only DLL imports verified."
+
+      - name: Upload Windows arm64 single-binary artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: muziko-windows-arm64
+          path: |
+            dist/muziko-windows-arm64.exe
+            dist/muziko-windows-arm64.zip
+            dist/muziko-windows-arm64/SHA256SUMS.txt
+            windows/build/arm64/imports.txt
+          if-no-files-found: error

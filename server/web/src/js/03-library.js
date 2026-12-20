@@ -51,6 +51,17 @@
   function renderChips(wrapId, tabsId, items, syncArrows, hideEmpty) {
     const wrap = $(wrapId), box = $(tabsId);
     if (!wrap || !box) return;
+    const isSkel = items === 'skeleton';
+    wrap.classList.toggle('is-skel', isSkel);
+    if (isSkel) {
+      wrap.style.display = '';
+      wrap.classList.remove('fade-l', 'fade-r');
+      box.scrollLeft = 0;
+      const sw = [64, 82, 68, 76, 60];
+      const n = Math.max(5, Math.ceil((wrap.clientWidth || window.innerWidth || 800) / 70));
+      box.innerHTML = Array.from({ length: n }, (_, i) => '<span class="chip skel" style="width:' + sw[i % 5] + 'px"></span>').join('');
+      return;
+    }
     if (hideEmpty && !items.length) { wrap.style.display = 'none'; box.innerHTML = ''; return; }
     wrap.style.display = '';
     const prev = box.scrollLeft;
@@ -122,7 +133,7 @@
     }
     if (!view.total) {
       const empty = (!view.q && !view.dir) ? tr('曲库为空，可从发现页下载', 'Library is empty — download from Discover') : tr('没有匹配的曲目', 'No matching tracks');
-      box.innerHTML = '<div class="empty">' + empty + '</div>';
+      renderListError(box, empty);
     } else {
       box.appendChild(frag);
     }

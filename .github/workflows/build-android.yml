@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号（如 0.6.0，可带 v）；留空取最新 Git Tag'
+        description: '版本号（如 1.0.0）；留空取最新 Git Tag'
         required: false
         type: string
         default: ''

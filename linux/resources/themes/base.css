@@ -6,7 +6,7 @@ window.muziko-window {
 
 .mz-header {
   background-color: transparent;
-  padding: 0;
+  padding: 8px 0 4px 0;
 }
 
 .mz-brand-btn {
@@ -24,6 +24,14 @@ window.muziko-window {
   background-color: @mz_card_hover;
 }
 
+.mz-now-btn {
+  padding: 2px 6px 2px 2px;
+}
+
+.mz-now-btn.active .mz-cover {
+  border-color: @mz_accent;
+}
+
 .mz-brand-mark {
   background-color: @mz_card;
   border: 1px solid @mz_line;
@@ -39,23 +47,11 @@ window.muziko-window {
   color: @mz_text;
 }
 
-.mz-brand-sub {
-  font-size: 13.5px;
-  color: @mz_text_3;
-}
-
 .mz-card {
   background-color: @mz_card;
   border: 1px solid @mz_line;
   border-radius: 22px;
   padding: 12px;
-}
-
-.mz-acc-slot {
-  min-height: 64px;
-  border-radius: 14px;
-  border: 1px dashed @mz_line;
-  background-color: alpha(@mz_text, 0.015);
 }
 
 window.mz-modal-window {
@@ -84,8 +80,9 @@ window.mz-modal-window .mz-card {
   opacity: 0.78;
 }
 
-.mz-modal-header {
-  padding: 16px 22px 10px 22px;
+headerbar.mz-modal-header {
+  min-height: 42px;
+  padding: 0 8px;
 }
 
 .mz-modal-title {
@@ -118,9 +115,15 @@ window.mz-modal-window .mz-card {
   opacity: 0.38;
 }
 
+.mz-modal-back-pill {
+  padding: 0 13px 0 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
 .mz-modal-seg {
-  background-color: @mz_bg;
-  border: 1px solid @mz_line;
+  background-color: @mz_line;
+  border: none;
   border-radius: 999px;
   padding: 3px;
 }
@@ -150,11 +153,64 @@ window.mz-modal-window .mz-card {
   box-shadow: 0 1px 4px @mz_shadow;
 }
 
+.mz-modal-seg.mz-seg-locked {
+  opacity: 0.72;
+}
+
+.mz-modal-seg.mz-seg-locked .mz-chip.active {
+  background-color: transparent;
+  box-shadow: none;
+  color: @mz_text_2;
+  font-weight: 500;
+}
+
+.mz-modal-seg.mz-seg-locked .mz-chip:hover,
+.mz-modal-seg.mz-seg-locked .mz-chip.active:hover {
+  color: @mz_text;
+}
+
 .mz-vip-row {
   background-color: @mz_bg;
   border: 1px solid @mz_line;
   border-radius: 14px;
   padding: 11px 12px;
+}
+
+.mz-vip-bar {
+  background-color: @mz_bg;
+  border: 1px solid @mz_line;
+  border-radius: 14px;
+  min-height: 46px;
+  padding: 6px 10px 6px 12px;
+}
+
+.mz-modal-seg-sm {
+  padding: 2px;
+}
+
+.mz-modal-seg-sm .mz-chip {
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.mz-plat-dot {
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 999px;
+  background-color: alpha(@mz_text, 0.25);
+}
+
+.mz-plat-dot.valid {
+  background-color: #16a34a;
+}
+
+.mz-plat-dot.untested {
+  background-color: #2563eb;
+}
+
+.mz-plat-dot.invalid {
+  background-color: @mz_danger;
 }
 
 .mz-cookie-box {
@@ -214,12 +270,6 @@ textview.mz-mono > text {
   min-height: 42px;
   color: @mz_text;
   font-size: 14px;
-}
-
-.mz-search-entry:focus-within {
-  border-color: alpha(@mz_accent, 0.55);
-  box-shadow: 0 0 0 3px @mz_accent_soft;
-  outline: none;
 }
 
 entry.mz-search-input {
@@ -303,7 +353,7 @@ popover > contents {
   border: 1px solid @mz_line_strong;
   border-radius: 14px;
   box-shadow: 0 8px 24px @mz_shadow;
-  padding: 6px;
+  padding: 5px;
 }
 
 popover.mz-search-hist-pop > contents {
@@ -387,8 +437,7 @@ window.mz-modal-window .mz-qr-card {
   font-weight: 600;
 }
 
-.mz-play-main.buffering,
-.mz-play-main-lg.buffering {
+.mz-play-main.buffering {
   animation: mzPlayPulse 900ms ease-in-out infinite alternate;
 }
 
@@ -462,6 +511,17 @@ scrollbar slider:hover {
   border-color: transparent;
 }
 
+.mz-dot {
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 999px;
+  background-color: alpha(@mz_text, 0.28);
+}
+
+.mz-btn-soft.active .mz-dot {
+  background-color: @mz_accent;
+}
+
 .mz-btn-soft.has-vip {
   color: @mz_accent;
 }
@@ -471,13 +531,15 @@ scrollbar slider:hover {
 }
 
 .mz-btn-sm,
-.mz-settings-card .mz-btn-soft {
+.mz-settings-card .mz-btn-soft,
+.mz-settings-card .mz-btn-primary {
   min-height: 32px;
   padding: 0 12px;
   border-radius: 999px;
   font-size: 12.5px;
   box-shadow: none;
 }
+.mz-settings-card .mz-btn-soft, .mz-settings-card .mz-btn-primary { min-width: 52px; }
 
 .mz-btn-lg {
   min-height: 52px;
@@ -490,7 +552,6 @@ scrollbar slider:hover {
 .mz-btn-soft:disabled,
 .mz-icon-btn:disabled,
 .mz-play-main:disabled,
-.mz-play-main-lg:disabled,
 .mz-tool-card:disabled {
   opacity: 0.38;
 }
@@ -541,6 +602,10 @@ scrollbar slider:hover {
   font-weight: 600;
 }
 
+.mz-chip.skel {
+  opacity: 0.65;
+}
+
 .mz-flag-emoji {
   font-family: "Noto Color Emoji", "Twemoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
   font-size: 13px;
@@ -580,8 +645,25 @@ scrollbar slider:hover {
 
 .mz-row {
   border-radius: 14px;
-  padding: 8px 12px;
+  padding: 8px 6px 8px 12px;
   background-color: transparent;
+}
+
+.mz-queue-grip {
+  min-width: 22px;
+  opacity: 0;
+  transition: opacity 150ms ease, color 150ms ease;
+}
+
+.mz-row:hover .mz-queue-grip,
+.mz-row:focus-within .mz-queue-grip,
+.mz-row.dragging .mz-queue-grip {
+  opacity: 0.92;
+}
+
+.mz-queue-grip:hover {
+  opacity: 1;
+  color: @mz_text;
 }
 
 .mz-row:hover {
@@ -620,7 +702,11 @@ scrollbar slider:hover {
 
 .mz-row.playing .mz-row-title {
   color: @mz_accent;
-  font-weight: 600;
+  font-weight: 500;
+}
+
+.mz-row.playing .mz-cover {
+  border-color: @mz_accent;
 }
 
 .mz-row-sub {
@@ -635,6 +721,12 @@ scrollbar slider:hover {
   border-radius: 11px;
   background-image: linear-gradient(140deg, @mz_art_a, @mz_art_b);
   border: 1px solid @mz_divider;
+}
+
+.mz-coll-scrim {
+  background-color: rgba(0, 0, 0, 0.42);
+  border-radius: 11px;
+  color: #ffffff;
 }
 
 .mz-cover-lg {
@@ -722,25 +814,6 @@ scrollbar slider:hover {
 }
 
 .mz-play-main:hover {
-  background-color: mix(@mz_accent, #ffffff, 0.14);
-  background-image: none;
-}
-
-.mz-play-main-lg {
-  background-color: @mz_accent;
-  background-image: none;
-  color: @mz_accent_fg;
-  border: none;
-  border-radius: 999px;
-  box-shadow: none;
-  text-shadow: none;
-  outline: none;
-  min-width: 52px;
-  min-height: 52px;
-  padding: 0;
-}
-
-.mz-play-main-lg:hover {
   background-color: mix(@mz_accent, #ffffff, 0.14);
   background-image: none;
 }
@@ -858,7 +931,7 @@ scrollbar slider:hover {
 }
 
 .mz-dock.mz-dock-compact .mz-tab-btn {
-  min-width: 52px;
+  min-width: 58px;
 }
 
 .mz-dock-bar .mz-tab-btn {
@@ -930,13 +1003,40 @@ scale.mz-scale slider {
 /* 沉浸式正在播放浮层与弹窗 */
 .mz-backdrop {
   background-color: rgba(0, 0, 0, 0.44);
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.mz-backdrop.open {
+  opacity: 1;
+}
+
+.mz-backdrop.mz-embedded {
+  background-color: @mz_bg;
 }
 
 .mz-sheet {
   background-image: linear-gradient(180deg, @mz_sheet_top, @mz_sheet_bottom);
-  border: 1px solid @mz_line_strong;
-  border-radius: 26px;
-  box-shadow: 0 20px 56px @mz_shadow;
+  transform: translateY(10px) scale(0.988);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mz-backdrop.open .mz-sheet {
+  transform: none;
+}
+
+.mz-sheet.mz-sheet-embedded {
+  background-image: none;
+  background-color: @mz_bg;
+}
+
+@keyframes mzFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.mz-pane-in {
+  animation: mzFadeIn 140ms ease-out;
 }
 
 .mz-tool-card {
@@ -997,14 +1097,24 @@ scale.mz-scale slider {
   font-weight: 600;
 }
 
-.mz-lrc-fade-top {
-  background-image: linear-gradient(180deg, @mz_sheet_top, alpha(@mz_sheet_top, 0));
+.mz-scroll-fade-t {
+  background-image: linear-gradient(to bottom, @mz_bg, alpha(@mz_bg, 0));
   min-height: 36px;
 }
 
-.mz-lrc-fade-bottom {
-  background-image: linear-gradient(0deg, @mz_sheet_bottom, alpha(@mz_sheet_bottom, 0));
+.mz-scroll-fade-b {
+  background-image: linear-gradient(to top, @mz_bg, alpha(@mz_bg, 0));
   min-height: 36px;
+}
+
+.mz-card .mz-scroll-fade-t {
+  background-image: linear-gradient(to bottom, @mz_card, alpha(@mz_card, 0));
+  min-height: 20px;
+}
+
+.mz-card .mz-scroll-fade-b {
+  background-image: linear-gradient(to top, @mz_card, alpha(@mz_card, 0));
+  min-height: 20px;
 }
 
 /* 关于弹窗与 5 色主题圆点 */
@@ -1197,6 +1307,12 @@ progressbar.mz-scan-bar > trough {
   padding: 0;
   margin: 0;
 }
+
+/* 更新提示点与更新对话框样式 */
+.mz-update-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background-color: @mz_danger; border: 1.5px solid @mz_bg; }
+.mz-update-ver-pill { background-color: @mz_accent_soft; color: @mz_accent; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; }
+.mz-update-notes-card { padding: 12px 14px; }
+.mz-update-notes { font-size: 13px; line-height: 1.5; color: @mz_text; }
 
 progressbar.mz-scan-bar > trough > progress {
   min-height: 2px;

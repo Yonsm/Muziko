@@ -10,7 +10,7 @@
 | 类别 | 位置 | 内容 | 跨端互通 |
 | --- | --- | --- | --- |
 | **用户存储（`user_store`）** | `<UserConfigDir>/Muziko/muziko.json`（只读成员为 `<token>.muziko.json`） | 歌单与收藏、历史、队列、进度、搜索历史、偏好（不含平台 Cookie）；Go 核心由 `server/store` 维护 | 全端统一扁平 JSON |
-| **会员存储（`vip_store`）** | `<UserConfigDir>/Muziko/muziko.vip`（`0600`） | 各平台会员 Cookie 与昵称/VIP 标识，由 Go 核心独占读写并热刷新在线源 | 主权限管理、全员共享；不写入 `muziko.json`，独立迁移（只读成员返回 `403`） |
+| **会员存储（`vip_store`）** | `<UserConfigDir>/Muziko/muziko.vip`（`0600`） | 各平台会员 Cookie 与昵称/VIP 标识，由 Go 核心独占读写并热刷新在线源，支持 `login.refresh` 声明式单飞自动续期并增量原子写回 | 主权限管理、全员共享；不写入 `muziko.json`，独立迁移（只读成员返回 `403`） |
 | **音源配置** | `<UserConfigDir>/Muziko/muziko.src`（`0600`，可选） | 覆盖或通过 `include`/`import` 组合内置、本地与远程音源规则，以顶层 JSON 键顺序控制全端页签排位与显隐；支持运行期热重载 | 服务端 / 内置核心生效 |
 | **设备配置（`config_store`）** | `<UserConfigDir>/Muziko/muziko.cfg`（Android 存 `SharedPreferences`） | 本地曲库目录、窗口尺寸、托盘/菜单栏行为等 | 不同步 |
 | **远程地址（`muziko.remote`）** | `<UserConfigDir>/Muziko/muziko.remote`（`0600`，原生端可选） | 记录远程 Server 地址，切回内置核心时自动清除 | 不同步 |
@@ -112,7 +112,8 @@ Web 端数据存在浏览器 `localStorage`，可通过 `/rpc/userdata_get` 和 
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`about`、`library`（含零结果后置迁移导入）、`library_delete`、`rescan`、`search`（支持 `offset` 分页与 `hasMore`）、`boards`、`board`、`playlists`、`playlist`（`offset=0 && limit>100` 自动翻页至 500 首上限）、`playlist_export*`、`url`（支持 `next` 延时 5 秒预取下一首）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`sources`、`vip*`、`transfer_*`、`userdata_get`、`userdata_put`（本机 C-ABI 另有 `cancel_downloads`） |
+| `GET/POST /rpc/{op}` | 与本机 C-ABI 一致的统一业务 RPC（写操作仅允许 `POST`）：`health`、`about`、`check_update`、`library`（含零结果后置迁移导入）、`library_delete`、`rescan`、`search`（支持 `offset` 分页与 `hasMore`）、`boards`、`board`、`playlists`、`playlist`（`offset=0 && limit>100` 自动翻页至 500 首上限）、`playlist_export*`、`url`（支持 `next` 延时 5 秒预取下一首）、`lyric`、`pic`、`download`、`download_check`、`radios*`、`podcasts*`、`podcast`、`sources`、`vip*`、`transfer_*`、`userdata_get`、`userdata_put`（本机 C-ABI 另有 `cancel_downloads`） |
+| `GET /api/update` | 全端统一检查更新接口（`latest.json` + GitHub Releases 双源容错，按平台/架构/包形态匹配目标产物并返回版本号、更新日志与校验信息） |
 | `GET/POST /t/{token}` | 局域网三合一双向数据迁移临时页面（5 分钟有效，读后消费支持连续传输，不暴露永久令牌） |
 | `GET /pic?file=<rel>` | 本地曲库内嵌封面字节提取 |
 | `GET /lib/<rel>` | 本地曲库音频文件流（支持 `Range` 断点续传） |

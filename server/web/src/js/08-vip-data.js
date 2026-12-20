@@ -1,21 +1,32 @@
-  let manualPlatform = '';
+  let manualPlatform = '', selectedVipPlatform = '', vipAuthMode = 'qr', qrLoading = false;
   let qrPollTimer = null, qrPlatform = '', qrSessionId = '', qrGen = 0, qrPolling = false;
   function stopQrPoll() {
     if (qrPollTimer) { clearInterval(qrPollTimer); qrPollTimer = null; }
     qrSessionId = '';
     qrPolling = false;
+    qrLoading = false;
   }
 
   function vipLabel(p) {
     return (sourceMetaMap[p] && sourceMetaMap[p].name) || srcNames[p] || String(p || '').toUpperCase();
   }
+  function vipShortLabel(p) {
+    return (sourceMetaMap[p] && sourceMetaMap[p].short) || srcNames[p] || vipLabel(p);
+  }
   function vipStateText(a) {
     if (!a || !a.loggedIn) return tr('未登录', 'Not signed in');
     const st = a.tokenState || 'untested';
-    if (st === 'valid') return tr('有效', 'Valid');
+    if (st === 'valid') return '';
     if (st === 'invalid') return tr('已失效', 'Expired');
     if (st === 'untested') return tr('待验证', 'Unverified');
-    return tr('已登录', 'Signed in');
+    return '';
+  }
+  function vipStatusSummary(a) {
+    if (!a || !a.loggedIn) return tr('未登录', 'Not signed in');
+    const tag = vipStateText(a);
+    const parts = [a.nickname, a.vipLabel, tag, a.tokenReason].filter(Boolean);
+    if (!parts.length) parts.push(tr('已登录', 'Signed in'));
+    return parts.join(' · ');
   }
   function vipStateClass(a) {
     if (!a || !a.loggedIn) return 'none';
@@ -29,6 +40,9 @@
       .filter((m) => m && m.loginMode && m.loginMode !== 'none')
       .map((m) => ({ platform: m.id, loggedIn: false, tokenState: 'none' }));
   }
+  function currentVipList() {
+    return (state.vips && state.vips.length) ? state.vips : vipFallbackList();
+  }
 
   const renderVipCard = () => document.querySelectorAll('#qualityBar .qual-btn').forEach((b) => b.classList.toggle('active', b.dataset.q === state.quality));
 
@@ -36,93 +50,122 @@
     const box = $('accList');
     if (!box) return;
     box.innerHTML = '';
-    const list = (state.vips && state.vips.length) ? state.vips : vipFallbackList();
-    list.forEach((a) => {
+    currentVipList().forEach((a) => {
       const st = vipStateClass(a);
       const row = document.createElement('div');
       row.className = 'acc-row st-' + st;
-      const meta = sourceMetaMap[a.platform] || {};
+      const lbl = vipShortLabel(a.platform), stamp = /^[A-Za-z0-9]{3,4}$/.test(lbl);
       const dot = document.createElement('div');
-      const lbl = meta.short || vipLabel(a.platform), stamp = /^[A-Za-z0-9]{3,4}$/.test(lbl);
       dot.className = 'vip-dot' + (stamp ? ' stamp' : '');
       dot.textContent = stamp ? lbl.slice(0, 2) + '\n' + lbl.slice(2) : lbl.slice(0, 2);
       const main = document.createElement('div');
       main.className = 'acc-main';
       const sub = document.createElement('div');
       sub.className = 'acc-sub';
-      if (a.loggedIn) {
-        sub.textContent = [a.vipLabel, vipStateText(a), a.nickname, a.tokenReason].filter(Boolean).join(' · ');
-      } else if (state.readOnly) {
-        sub.textContent = tr('未登录 · 由主用户管理', 'Not signed in · Managed by primary user');
-      } else {
-        sub.textContent = tr('未登录', 'Not signed in');
-      }
+      sub.textContent = a.loggedIn
+        ? vipStatusSummary(a)
+        : tr('未登录 · 由主用户管理', 'Not signed in · Managed by primary user');
       sub.title = sub.textContent;
       main.appendChild(sub);
       row.appendChild(dot);
       row.appendChild(main);
-      if (!state.readOnly) {
-        const actions = document.createElement('div');
-        actions.className = 'vip-actions';
-        const addAct = (text, onClick, extraCls) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'btn btn-secondary btn-sm' + (extraCls ? ' ' + extraCls : '');
-          btn.textContent = text;
-          btn.onclick = onClick;
-          actions.appendChild(btn);
-        };
-        addAct(a.loggedIn ? tr('更新', 'Update') : tr('登录', 'Sign in'), () => (!a.loggedIn && sourceMetaMap[a.platform]?.supportsQr) ? showQrPanel(a.platform) : showManualPanel(a.platform));
-        if (a.loggedIn) addAct(tr('退出', 'Sign out'), () => logoutVip(a.platform), 'btn-danger');
-        row.appendChild(actions);
-      }
       box.appendChild(row);
     });
-    for (let i = list.length; i < 5; i++) {
-      const slot = document.createElement('div');
-      slot.className = 'acc-slot';
-      slot.setAttribute('aria-hidden', 'true');
-      box.appendChild(slot);
+  }
+
+  function renderVipPlatformSeg() {
+    const seg = $('accPlatformSeg');
+    if (!seg) return;
+    seg.innerHTML = '';
+    currentVipList().forEach((a) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sheet-seg-btn st-' + vipStateClass(a) + (a.platform === selectedVipPlatform ? ' active' : '');
+      btn.innerHTML = '<span class="acc-seg-dot" aria-hidden="true"></span><span></span>';
+      btn.querySelector('span:last-child').textContent = vipShortLabel(a.platform);
+      btn.onclick = () => { if (a.platform !== selectedVipPlatform) selectVipPlatform(a.platform, vipAuthMode); };
+      seg.appendChild(btn);
+    });
+  }
+
+  function renderVipStatusBar(platform) {
+    const list = currentVipList();
+    const acc = list.find((a) => a.platform === platform) || { platform, loggedIn: false, tokenState: 'none' };
+    const st = vipStateClass(acc);
+    const bar = $('accStatusBar');
+    if (bar) bar.className = 'acc-status-bar st-' + st;
+    if ($('accStatusText')) {
+      const txt = vipStatusSummary(acc);
+      $('accStatusText').textContent = txt;
+      $('accStatusText').title = txt;
     }
+    if ($('btnAccLogout')) $('btnAccLogout').style.display = acc.loggedIn ? '' : 'none';
+    const supportsQr = !!sourceMetaMap[platform]?.supportsQr;
+    if ($('accAuthModeSeg')) $('accAuthModeSeg').style.display = supportsQr ? '' : 'none';
+    $('btnAccTabQr')?.classList.toggle('active', supportsQr && vipAuthMode === 'qr');
+    $('btnAccTabManual')?.classList.toggle('active', !supportsQr || vipAuthMode === 'manual');
   }
 
   function setVipPane(mode, platform) {
     const show = (id, on) => { if ($(id)) $(id).style.display = on ? '' : 'none'; };
     const isList = mode === 'list', isQr = mode === 'qr', isManual = mode === 'manual';
-    const meta = platform ? (sourceMetaMap[platform] || {}) : {};
-    const showTabs = !isList && !!meta.supportsQr;
-    $('vipModal')?.querySelector('.modal-box')?.classList.toggle('is-qr', isQr);
-    show('accAuthTabsWrap', showTabs);
-    show('vipModalTitle', !showTabs);
-    show('vipModalHint', !isManual);
-    $('btnAccTabQr')?.classList.toggle('active', isQr);
-    $('btnAccTabManual')?.classList.toggle('active', isManual);
+    const modalBox = $('vipModal')?.querySelector('.modal-box');
+    modalBox?.classList.toggle('is-list', isList);
+    modalBox?.classList.toggle('is-qr', isQr);
+    const showSeg = !isList && currentVipList().length > 1;
+    show('accPlatformSegWrap', showSeg);
+    show('vipModalTitle', !showSeg);
+    show('vipModalHint', isList);
     show('accList', isList);
-    show('accQrPanel', isQr); show('accManualPanel', isManual);
+    show('accFlatBody', !isList);
+    if (!isList && platform) renderVipStatusBar(platform);
+    show('accQrPanel', isQr);
+    show('accManualPanel', isManual);
     show('vipModalBtns', isManual);
     show('btnAccSave', isManual);
     if (!isManual) show('btnAccLogin', false);
   }
 
+  function selectVipPlatform(platform, preferredMode) {
+    const list = currentVipList();
+    if (!list.length) return;
+    const acc = list.find((a) => a.platform === platform) || list[0];
+    const pf = acc.platform;
+    selectedVipPlatform = pf;
+    const supportsQr = !!sourceMetaMap[pf]?.supportsQr;
+    const mode = preferredMode ? (preferredMode === 'qr' && supportsQr ? 'qr' : 'manual')
+      : (supportsQr && (!acc.loggedIn || acc.tokenState === 'invalid') ? 'qr' : 'manual');
+    vipAuthMode = mode;
+    renderVipPlatformSeg();
+    if (mode === 'qr') void showQrPanel(pf);
+    else showManualPanel(pf);
+  }
+
   function showVipList() {
     stopQrPoll();
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    setVipPane('list');
-    if ($('vipModalTitle')) $('vipModalTitle').textContent = tr('平台账号', 'Accounts');
-    if ($('vipModalHint')) $('vipModalHint').textContent = state.readOnly
-      ? tr('平台账号由主用户统一管理，当前仅可查看登录状态', 'Platform accounts are managed by the primary user; read-only status view')
-      : tr('支持扫码或输入凭据登录各平台账号，解锁高音质、云歌单与推送', 'Sign in with QR or Cookie to unlock higher quality, cloud playlists, and push');
-    renderVipRows();
+    if ($('accQrPanel')) delete $('accQrPanel').dataset.pf;
+    if (state.readOnly) {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      setVipPane('list');
+      if ($('vipModalTitle')) $('vipModalTitle').textContent = tr('平台账号', 'Accounts');
+      if ($('vipModalHint')) $('vipModalHint').textContent = tr('平台账号由主用户统一管理，当前仅可查看登录状态', 'Platform accounts are managed by the primary user; read-only status view');
+      renderVipRows();
+      return;
+    }
+    const list = currentVipList();
+    if (!list.length) return;
+    const target = (list.find((a) => a.loggedIn && a.tokenState === 'invalid')
+      || list.find((a) => !a.loggedIn)
+      || list[0]).platform;
+    selectVipPlatform(target);
   }
 
   async function showQrPanel(platform) {
     stopQrPoll();
     const myGen = ++qrGen;
-    qrPlatform = platform; manualPlatform = platform;
+    qrLoading = true;
+    qrPlatform = platform; manualPlatform = platform; selectedVipPlatform = platform; vipAuthMode = 'qr';
     setVipPane('qr', platform);
-    const label = vipLabel(platform);
-    if ($('vipModalTitle')) $('vipModalTitle').textContent = label;
-    if ($('vipModalHint')) $('vipModalHint').textContent = tr('请使用 ' + label + ' 相关 App 扫描下方二维码并确认登录', 'Scan the QR code with the ' + label + ' app and confirm');
     const img = $('accQrImg');
     const st = $('accQrStatus');
     const isRefresh = !!(img && img.getAttribute('src') && $('accQrPanel') && $('accQrPanel').dataset.pf === platform);
@@ -139,10 +182,11 @@
     try {
       const d = await rpc('vip_qr_start', { platform });
       if (myGen !== qrGen || !$('vipModal') || !$('vipModal').classList.contains('open')) return;
+      qrLoading = false;
       qrSessionId = d.id || '';
       if (img && d.image) { img.src = d.image; img.style.opacity = '1'; }
       if (isRefresh) showToast(tr('二维码已刷新', 'QR refreshed'));
-      if (st) st.textContent = tr('等待扫码…', 'Waiting for scan…');
+      if (st) st.textContent = tr('使用 ' + vipLabel(platform) + ' App 扫码确认登录', 'Scan with ' + vipLabel(platform) + ' app to sign in');
       qrPollTimer = setInterval(async () => {
         if (myGen !== qrGen || !qrSessionId || !$('vipModal') || !$('vipModal').classList.contains('open')) { stopQrPoll(); return; }
         if (qrPolling) return;
@@ -163,6 +207,9 @@
           } else if (r.status === 'ok') {
             stopQrPoll();
             await finishVipChange(r.vips, tr('已登录：', 'Signed in: ') + vipLabel(platform));
+            if ($('vipModal') && $('vipModal').classList.contains('open') && selectedVipPlatform === platform) {
+              showManualPanel(platform);
+            }
           }
         } catch (_) {} finally {
           qrPolling = false;
@@ -170,6 +217,7 @@
       }, 2000);
     } catch (err) {
       if (myGen === qrGen) {
+        qrLoading = false;
         if (img && img.getAttribute('src')) img.style.opacity = '1';
         if (st) st.textContent = err.message || tr('获取二维码失败', 'Failed to load QR code');
       }
@@ -178,7 +226,7 @@
 
   function showManualPanel(platform) {
     stopQrPoll();
-    manualPlatform = platform; qrPlatform = platform;
+    manualPlatform = platform; qrPlatform = platform; selectedVipPlatform = platform; vipAuthMode = 'manual';
     setVipPane('manual', platform);
     const label = vipLabel(platform);
     const url = (sourceMetaMap[platform] && sourceMetaMap[platform].loginUrl) || '';
@@ -186,7 +234,9 @@
     if (loginBtn) {
       if (url) {
         loginBtn.href = url;
-        loginBtn.textContent = tr('打开' + label + ' ↗', 'Open ' + label + ' ↗');
+        const sp = loginBtn.querySelector('span');
+        if (sp) sp.textContent = tr('打开官网', 'Open Site');
+        else loginBtn.textContent = tr('打开官网', 'Open Site');
         loginBtn.style.display = '';
       } else {
         loginBtn.removeAttribute('href');
@@ -196,8 +246,6 @@
     const cur = (state.vips || []).find((a) => a.platform === platform);
     if ($('accCookieInput')) $('accCookieInput').value = (cur && cur.cookie) || '';
     if (cur && cur.loggedIn && !cur.cookie && !state.readOnly) void loadVips();
-    if ($('vipModalTitle')) $('vipModalTitle').textContent = label;
-    if ($('vipModalHint')) $('vipModalHint').textContent = '';
     if ($('accManualHint')) $('accManualHint').textContent = (sourceMetaMap[platform] && sourceMetaMap[platform].manualHint) || '';
     setTimeout(() => { const el = $('accCookieInput'); if (el && !el.value && !(cur && cur.loggedIn && !cur.cookie)) el.focus(); }, 50);
   }
@@ -205,7 +253,17 @@
   async function finishVipChange(vips, msg) {
     if (Array.isArray(vips)) applyVipsList(vips, true);
     else await loadVips(true);
-    showVipList();
+    if ($('vipModal')?.classList.contains('open')) {
+      if (state.readOnly) renderVipRows();
+      else if (selectedVipPlatform) {
+        renderVipPlatformSeg();
+        renderVipStatusBar(selectedVipPlatform);
+        if (vipAuthMode === 'manual') {
+          const cur = (state.vips || []).find((a) => a.platform === selectedVipPlatform);
+          if ($('accCookieInput')) $('accCookieInput').value = (cur && cur.cookie) || '';
+        }
+      }
+    }
     refreshOnlineAfterVipChange();
     showToast(msg);
   }
@@ -226,11 +284,15 @@
   }
 
   async function logoutVip(platform) {
+    const btn = $('btnAccLogout');
+    if (btn) btn.disabled = true;
     try {
       const d = await rpc('vip_delete', { platform });
       await finishVipChange(d.vips, tr('已退出：', 'Signed out: ') + vipLabel(platform));
     } catch (err) {
       showToast(err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -240,9 +302,14 @@
     renderVipCard();
     if ($('coreModal')?.classList.contains('open')) renderCoreModal();
     if ($('vipModal')?.classList.contains('open')) {
-      if ($('accList')?.style.display !== 'none') renderVipRows();
-      const el = $('accCookieInput'), cur = manualPlatform && state.vips.find((a) => a.platform === manualPlatform);
-      if ($('accManualPanel')?.style.display !== 'none' && el && !el.value && cur?.cookie) el.value = cur.cookie;
+      if (state.readOnly) {
+        renderVipRows();
+      } else if (selectedVipPlatform) {
+        renderVipPlatformSeg();
+        renderVipStatusBar(selectedVipPlatform);
+        const el = $('accCookieInput'), cur = state.vips.find((a) => a.platform === selectedVipPlatform);
+        if ($('accManualPanel')?.style.display !== 'none' && el && !el.value && cur?.cookie) el.value = cur.cookie;
+      }
     }
     const sig = JSON.stringify(state.vips.map((a) => [a.platform, a.loggedIn, a.tokenState || '', a.vipLabel || '']));
     const changed = vipsSignature !== null && vipsSignature !== sig;
@@ -428,7 +495,7 @@
       const key = localStorage.key(i);
       if (isInternalKey(key)) continue;
       const raw = localStorage.getItem(key);
-      if (key === 'proxy') { out[key] = raw; continue; }
+      if (key === 'proxy' || key === 'ignoredUpdateVersion') { out[key] = raw; continue; }
       try { out[key] = JSON.parse(raw); } catch (_) { out[key] = raw; }
     }
     return out;
@@ -460,7 +527,7 @@
     return root;
   }
 
-  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfGen = 0, tfSeq = 0, tfNeedReload = false, tfImporting = false, tfCopying = false;
+  let tfKind = 'user', tfTab = 'text', tfSessionId = '', tfPollTimer = null, tfPolling = false, tfQrLoading = false, tfGen = 0, tfSeq = 0, tfNeedReload = false, tfImporting = false, tfCopying = false;
   const setTfTextErr = (msg) => { const e = $('tfTextErr'); if (e) { e.textContent = msg || ''; e.style.display = msg ? '' : 'none'; } };
   const syncTfCopyBtn = () => { if ($('btnTfCopy')) $('btnTfCopy').disabled = tfCopying; };
   const syncTfImportBtn = () => { if ($('btnTfImport')) $('btnTfImport').disabled = tfImporting || !($('tfTextInput')?.value || '').trim(); };
@@ -473,6 +540,7 @@
     syncTfImportBtn();
     if (tfPollTimer) { clearInterval(tfPollTimer); tfPollTimer = null; }
     tfPolling = false;
+    tfQrLoading = false;
     tfSessionId = '';
   }
   const tfKindLabel = (k) => k === 'vip' ? tr('平台账号', 'Platform Accounts') : (k === 'sources' ? tr('动态音源', 'Dynamic Sources') : tr('用户数据', 'User Data'));
@@ -497,6 +565,7 @@
   async function startTransferQR(refresh = false) {
     stopTransferSession();
     const myGen = ++tfGen;
+    tfQrLoading = true;
     const img = $('tfQrImg'), st = $('tfQrStatus'), openBtn = $('btnTfOpen');
     const keepPrev = refresh && !!img?.getAttribute('src');
     if (!keepPrev) {
@@ -507,6 +576,7 @@
     try {
       const d = await rpc('transfer_start', { kind: tfKind });
       if (myGen !== tfGen || !$('transferModal')?.classList.contains('open')) return;
+      tfQrLoading = false;
       tfSessionId = d.id || '';
       if (openBtn && d.localUrl) { openBtn.href = d.localUrl; openBtn.style.display = ''; }
       if ($('tfQrStage')) $('tfQrStage').style.display = d.qrPng ? 'flex' : 'none';
@@ -548,7 +618,10 @@
         } catch (_) {} finally { tfPolling = false; }
       }, 1500);
     } catch (err) {
-      if (myGen === tfGen && st) st.textContent = err.message || tr('启动迁移失败', 'Failed to start transfer');
+      if (myGen === tfGen) {
+        tfQrLoading = false;
+        if (st) st.textContent = err.message || tr('启动迁移失败', 'Failed to start transfer');
+      }
     }
   }
   async function finishTransferImport(kind, res) {
@@ -588,7 +661,7 @@
   $('tfTextInput').oninput = () => { setTfTextErr(''); syncTfImportBtn(); };
   $('btnTfTabText').onclick = () => { if (tfTab !== 'text') setTransferTab('text'); };
   $('btnTfTabQr').onclick = () => { if (tfTab !== 'qr') setTransferTab('qr'); };
-  if ($('tfQrBox')) $('tfQrBox').onclick = () => { if (tfTab === 'qr') void startTransferQR(true); };
+  if ($('tfQrBox')) $('tfQrBox').onclick = () => { if (tfTab === 'qr' && !tfQrLoading) void startTransferQR(true); };
   $('btnTfCopy').onclick = async () => {
     if (tfCopying) return;
     const seq = tfSeq;
@@ -675,27 +748,38 @@
   }
   if ($('btnMore')) $('btnMore').onclick = (e) => {
     e.stopPropagation();
-    const tab = state.activeTab, items = [], isCloud = tab === 'mine' && String(state.mineId).startsWith('cloud:');
-    const playable = currentTabPlayableList().filter((t) => t && t.kind !== 'playlist' && t.kind !== 'podcast_feed' && t.kind !== 'radio');
-    const dlSrc = tab === 'online' ? (state.onlineMode === 'search' ? state.search : state.boardTracks)
-      : (tab === 'mine' && !['radio', 'localpls'].includes(state.mineId) && !isCloud ? sortList(state.mineId === 'podcast' ? filterMineList(podcastFavEpisodes()) : filterMineList(currentMineList())) : []);
-    const curDir = localDir || '*', favItems = builtinPlaylistItems('fav'), hasAllLib = tab === 'library' && curDir === '*' && Math.max(libraryCount, localView ? localView.total : 0) > 0;
-    const canPushLib = tab === 'library' && (playable.length || hasAllLib) && !isPodcastDir(curDir);
-    const canPushFav = tab === 'mine' && state.mineId === 'fav' && favItems.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast');
-    const shufList = tab === 'podcast' ? filteredPodcastList() : (tab === 'radio' ? visibleRadioList() : []);
-    if (playable.length || hasAllLib) items.push(['play', tr('播放全部', 'Play'), false, 'playlist-play']);
-    else if (shufList.length > 1) items.push(['shuf', tr('随机播放', 'Shuffle'), false, 'shuffle']);
-    if (canDownloadTracks() && downloadableTracks(dlSrc).length) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
-    if (tab !== 'mine' || isCloud) items.push(['refresh', tr('刷新列表', 'Refresh'), false, 'repeat']);
-    if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'Create'), false, 'playlist-add']);
-    if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'sort']);
-    if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
-    const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
-    if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), 'Push ' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
-    items.push(null);
+    const items = [];
+    const sheetOpen = !!($('sheetBackdrop') && $('sheetBackdrop').classList.contains('open'));
+    const embedded = sheetOpen;
+    const tab = state.activeTab, isCloud = tab === 'mine' && String(state.mineId).startsWith('cloud:');
+    let playable = [], dlSrc = [], curDir = localDir || '*', favItems = [], hasAllLib = false, canPushLib = false, canPushFav = false, shufList = [];
+    if (embedded) {
+      if (queueVisible() && state.queue.length) items.push(...buildQueueMenuItems());
+    } else {
+      playable = currentTabPlayableList().filter((t) => t && t.kind !== 'playlist' && t.kind !== 'podcast_feed' && t.kind !== 'radio');
+      dlSrc = tab === 'online' ? (state.onlineMode === 'search' ? state.search : state.boardTracks)
+        : (tab === 'mine' && !['radio', 'localpls'].includes(state.mineId) && !isCloud ? sortList(state.mineId === 'podcast' ? filterMineList(podcastFavEpisodes()) : filterMineList(currentMineList())) : []);
+      favItems = builtinPlaylistItems('fav');
+      hasAllLib = tab === 'library' && curDir === '*' && Math.max(libraryCount, localView ? localView.total : 0) > 0;
+      canPushLib = tab === 'library' && (playable.length || hasAllLib) && !isPodcastDir(curDir);
+      canPushFav = tab === 'mine' && state.mineId === 'fav' && favItems.some((t) => t && t.kind !== 'radio' && t.kind !== 'podcast');
+      shufList = tab === 'podcast' ? filteredPodcastList() : (tab === 'radio' ? visibleRadioList() : []);
+      if (playable.length || hasAllLib) items.push(['play', tr('播放全部', 'Play'), false, 'playlist-play']);
+      else if (shufList.length > 1) items.push(['shuf', tr('随机播放', 'Shuffle'), false, 'shuffle']);
+      if (canDownloadTracks() && downloadableTracks(dlSrc).length) items.push(['dl', tr('下载全部', 'Download'), false, 'download']);
+      if (tab !== 'mine' || isCloud) items.push(['refresh', tr('刷新列表', 'Refresh'), false, 'repeat']);
+      if (tab === 'mine' && state.mineId === 'localpls') items.push(['newpl', tr('新建歌单', 'Create'), false, 'playlist-add']);
+      if (tab === 'library' || tab === 'mine') items.push(['sort', sortLabel(state.sort), false, 'sort']);
+      if (tab === 'mine' && state.mineId === 'hist' && state.history.length) items.push(null, ['clrhist', tr('清空历史', 'Clear'), true, 'trash']);
+      const expSrcs = !pushingPlatform && (canPushLib || canPushFav) ? exportablePlaylistSources() : [];
+      if (expSrcs.length) { if (items.length) items.push(null); expSrcs.forEach((s) => items.push(['push:' + s, tr('推至' + (srcNames[s] || s.toUpperCase()), '→' + (srcNames[s] || s.toUpperCase())), false, 'ext'])); }
+    }
+    if (items.length) items.push(null);
+    if (!state.readOnly) items.push(['src', tr('动态音源', 'Sources'), false, 'sliders']);
     if ((state.vips.length ? state.vips : vipFallbackList()).length) items.push(['acc', tr('平台账号', 'Accounts'), false, 'user']);
     items.push(['set', tr('偏好设置', 'Settings'), false, 'settings']);
     openRegionPopover(e.currentTarget, items, null, (act) => {
+      if (embedded && runQueueMenuAction(act)) return;
       if (act === 'play') {
         if (!playable.length && hasAllLib) void enterOnlinePlaylist({ kind: 'playlist', source: '_libdir', rid: '*', title: tr('曲库', 'Library') }, false);
         else playFromList(tab === 'mine' && state.mineId === 'hist' ? (playable[0].kind === 'podcast' ? [playable[0]] : playable.filter((t) => t.kind !== 'podcast')) : playable, 0);
@@ -715,7 +799,8 @@
         const data = readPersonal(); data.history = []; writePersonal(data, 'history'); state.history = [];
         renderMineTabs(); renderFavOrHist(); showToast(tr('已清空最近播放', 'Play history cleared'));
       } else if (act.startsWith('push:')) void pushToPlatform(act.slice(5), canPushLib ? { dir: curDir } : { pl: { name: tr('音乐收藏', 'Favorites'), items: favItems } });
-      else if (act === 'acc') { openOverlay($('vipModal'), $('btnAccBack')); showVipList(); loadVips(); }
+      else if (act === 'src') openSrcModal(false);
+      else if (act === 'acc') { showVipList(); openOverlay($('vipModal')); loadVips(); }
       else if (act === 'set') openCoreModal();
     });
   };
@@ -732,7 +817,6 @@
     const next = !!on;
     if (state.forceProxy === next) return;
     state.forceProxy = next;
-    state.usedProxyFallback = false;
     try {
       if (state.forceProxy) saveLocalValue('proxy', '1');
       else saveLocalValue('proxy');
@@ -746,7 +830,7 @@
   if ($('btnProxyToggle')) $('btnProxyToggle').onclick = () => setForceProxy(!state.forceProxy);
   if ($('btnClearData')) $('btnClearData').onclick = () => clearUserData();
   if ($('btnTransferData')) $('btnTransferData').onclick = () => openTransferModal('user', 'qr');
-  if ($('btnOpenVip')) $('btnOpenVip').onclick = () => { openOverlay($('vipModal'), $('btnAccBack')); showVipList(); loadVips(); };
+  if ($('btnOpenVip')) $('btnOpenVip').onclick = () => { showVipList(); openOverlay($('vipModal')); loadVips(); };
   if ($('btnVipTransfer')) $('btnVipTransfer').onclick = () => openTransferModal('vip', 'qr');
   if ($('btnSrcTransfer')) $('btnSrcTransfer').onclick = () => openTransferModal('sources', 'qr');
   if ($('btnUploadData')) $('btnUploadData').onclick = () => uploadUserDataToServer();
@@ -823,12 +907,12 @@
   function showDownloadErrors(errors, total) {
     const wrap = document.createElement('div');
     wrap.className = 'modal-backdrop';
+    wrap.dataset.ephemeral = '1';
     wrap.setAttribute('role', 'dialog');
     wrap.setAttribute('aria-modal', 'true');
     wrap.setAttribute('aria-label', tr('下载失败', 'Download failed'));
-    wrap.innerHTML = '<div class="modal-box"><div class="modal-head"><button class="icon-btn modal-back" type="button" data-dl-close title="' + tr('返回', 'Back') + '">' + ico('chev-l', 18) + '</button><h3></h3></div><div class="modal-body"><p></p><ul class="dl-err-list"></ul></div></div>';
+    wrap.innerHTML = '<div class="modal-box"><div class="modal-head"><h3></h3><button class="icon-btn" type="button" data-close title="' + tr('关闭', 'Close') + '">' + ico('close', 18) + '</button></div><div class="modal-body"><p></p><ul class="dl-err-list"></ul></div></div>';
     wrap.querySelector('h3').textContent = tr('下载失败', 'Download failed');
-    const close = wrap.querySelector('[data-dl-close]');
     wrap.querySelector('p').textContent = total > errors.length
       ? tr('共失败 ' + total + ' 首，列出前 ' + errors.length + ' 条：', total + ' failed, first ' + errors.length + ':')
       : tr('共失败 ' + total + ' 首：', total + ' failed:');
@@ -839,10 +923,9 @@
       ul.appendChild(li);
     });
     document.body.appendChild(wrap);
-    openOverlay(wrap, close);
-    const dismiss = () => { closeOverlay(wrap); wrap.remove(); };
+    openOverlay(wrap);
     wrap.addEventListener('click', (e) => {
-      if (e.target === wrap || e.target.closest('[data-dl-close]')) dismiss();
+      if (e.target === wrap || e.target.closest('[data-close]')) closeOverlay(wrap);
     });
   }
 

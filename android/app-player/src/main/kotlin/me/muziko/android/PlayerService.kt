@@ -193,32 +193,28 @@ class PlayerService : Service() {
         super.onDestroy()
     }
 
-    fun flushProgressAsync() {
-        if (destroyed) return
+    private fun captureFlushTask(): () -> Unit {
         val snap = engine.snapshotActiveProgress()
-        runCatching {
-            io.execute {
-                if (snap != null) {
-                    val (track, posSec, durSec) = snap
-                    if (track.kind == "podcast" || durSec >= 600.0) {
-                        runCatching { userStore.saveProgress(track.key, posSec, durSec) }
-                    }
+        val queueSnap = if (snap != null && snap.first.key == engine.currentTrack?.key) engine.queue.toList() to engine.currentIndex else null
+        return {
+            if (snap != null) {
+                val (track, posSec, durSec) = snap
+                if (track.kind == "podcast" || durSec >= 600.0) {
+                    runCatching { userStore.saveProgress(track.key, posSec, durSec) }
                 }
-                userStore.flushSync()
+                if (queueSnap != null) userStore.saveQueue(queueSnap.first, queueSnap.second, posSec)
             }
+            userStore.flushSync()
         }
     }
 
-    private fun flushProgressSync() {
-        val snap = engine.snapshotActiveProgress()
-        if (snap != null) {
-            val (track, posSec, durSec) = snap
-            if (track.kind == "podcast" || durSec >= 600.0) {
-                try { userStore.saveProgress(track.key, posSec, durSec) } catch (_: Throwable) {}
-            }
-        }
-        userStore.flushSync()
+    fun flushProgressAsync() {
+        if (destroyed) return
+        val task = captureFlushTask()
+        runCatching { io.execute(task) }
     }
+
+    private fun flushProgressSync() = captureFlushTask()()
 
     private fun syncMediaSessionAndNotification() {
         if (destroyed) return
@@ -339,6 +335,7 @@ class PlayerService : Service() {
         stopping = true
         lastNotifSig = ""
         engine.pause()
+        flushProgressSync()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLockAcquiredAtMs = 0L
         mediaSession.setPlaybackState(

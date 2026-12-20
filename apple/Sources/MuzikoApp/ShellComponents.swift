@@ -13,7 +13,9 @@ func dismissMuzikoKeyboard() {
     #endif
 }
 
-// MARK: - Web-Style Track Row (matches Web .row inside .list.grid-2: ♡ + ▶/bars ⋯)
+let muzikoRowCornerRadius: CGFloat = 16
+
+// MARK: - Unified Track Row (shared by Tab lists and Now Playing Queue)
 
 struct WebStyleTrackRow: View {
     @EnvironmentObject private var state: AppState
@@ -28,16 +30,25 @@ struct WebStyleTrackRow: View {
     var onDeleteLocal: (() -> Void)? = nil
     var onAddToPlaylist: () -> Void = {}
     var onShowTrackInfo: () -> Void = {}
-    var customMenu: (() -> [MuzikoContextItem])? = nil
+    var customMenu: (@MainActor () -> [MuzikoContextItem])? = nil
     var isCompact: Bool = false
+    var isActiveOverride: Bool? = nil
+    var subtitleSuffix: String = ""
+    var isDragging: Bool = false
+    var forceHovered: Bool = false
+    var onTapOverride: (() -> Void)? = nil
+    var onHoverChange: ((Bool) -> Void)? = nil
+    var trailingAccessory: ((Bool) -> AnyView)? = nil
 
     @State private var isHovered: Bool = false
+    private var effectiveHovered: Bool { isHovered || forceHovered }
 
     private var isPl: Bool { track.kind == "playlist" }
     private var isFeed: Bool { track.kind == "podcast_feed" }
     private var isColl: Bool { isPl || isFeed }
     private var plKey: String { "\(track.source):\(track.rid)" }
     private var isActive: Bool {
+        if let isActiveOverride { return isActiveOverride }
         if isFeed { return player.currentTrack?.kind == "podcast" && !track.url.isEmpty && player.currentTrack?.feedUrl == track.url }
         return isPl ? (!plKey.isEmpty && state.activePlaylistQueueKey == plKey && !player.queue.isEmpty) : (player.currentTrack?.key == track.key)
     }
@@ -45,7 +56,8 @@ struct WebStyleTrackRow: View {
     private var resumeSeconds: TimeInterval { isColl ? 0 : (state.progressMap[track.key] ?? 0) }
 
     var body: some View {
-        let actionSide: CGFloat = 36
+        let hPad: CGFloat = isCompact ? 8 : 12
+        let isPlaying = player.isPlayingOrLoading
         HStack(spacing: isCompact ? 10 : 12) {
             Button {
                 muzikoHaptic(.light)
@@ -54,36 +66,21 @@ struct WebStyleTrackRow: View {
                 ZStack {
                     pal.artBg
                     if !track.pic.isEmpty, let url = URL(string: track.pic) {
-                        CoverImage(url: url) { phase in
-                            if case .success(let img) = phase {
-                                img.resizable().scaledToFill()
-                            } else {
-                                artNumberFallback
-                            }
-                        }
+                        CoverImage(url: url) { if case .success(let img) = $0 { img.resizable().scaledToFill() } else { artFallback } }
                     } else {
-                        artNumberFallback
+                        artFallback
                     }
-
                     if isLoadingColl {
-                        Color.black.opacity(0.44)
-                        ProgressView().controlSize(.small).tint(.white)
-                    } else if isActive || isHovered {
-                        let icon = isHovered
-                            ? (isActive && player.isPlayingOrLoading ? "pause.fill" : "play.fill")
-                            : (player.isPlayingOrLoading ? "waveform" : "pause.fill")
+                        Color.black.opacity(0.44); ProgressView().controlSize(.small).tint(.white)
+                    } else if isActive || effectiveHovered {
+                        let icon = effectiveHovered ? (isActive && isPlaying ? "pause.fill" : "play.fill") : (isPlaying ? "waveform" : "pause.fill")
                         Color.black.opacity(0.42)
-                        Image(systemName: icon)
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
+                        Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                     }
                 }
                 .frame(width: 50, height: 50)
                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75)
-                )
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(isActive ? pal.accent : pal.line, lineWidth: isActive ? 1.25 : 0.75))
                 .background(alignment: .top) {
                     if isColl {
                         ZStack(alignment: .top) {
@@ -108,19 +105,24 @@ struct WebStyleTrackRow: View {
                 }
             }
             .buttonStyle(.muzikoIcon)
-            .help(isActive && player.isPlayingOrLoading ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")))
+            .help(isActive && isPlaying ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
                     .font(.system(size: 15, weight: isActive ? .medium : .regular))
                     .foregroundStyle(isActive ? pal.accent : pal.text)
                     .lineLimit(1)
-
                 HStack(spacing: 5) {
                     Text(track.subtitle)
                         .font(.system(size: 13))
                         .foregroundStyle(pal.text2)
                         .lineLimit(1)
+                    if !subtitleSuffix.isEmpty {
+                        Text("· \(subtitleSuffix)")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(pal.text3)
+                            .lineLimit(1)
+                    }
                     if resumeSeconds > 5 {
                         Text(tr("· 续播 \(AppState.formatTime(resumeSeconds))", "· Resume \(AppState.formatTime(resumeSeconds))"))
                             .font(.system(size: 12, weight: .medium))
@@ -131,19 +133,7 @@ struct WebStyleTrackRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !track.vipTag.isEmpty {
-                let playable = state.isVIPPlayable(for: track)
-                Text(track.vipTag)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        (playable ? Color.orange : pal.text3).opacity(playable ? 0.16 : 0.12),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    )
-                    .foregroundStyle(playable ? Color.orange : pal.text3)
-                    .help(playable ? tr("会员已解锁，可播放", "Unlocked & playable") : tr("需对应平台会员或数字专辑，当前可能无法播放", "Requires membership/album"))
-            }
+            if !track.vipTag.isEmpty { MuzikoVIPBadge(track: track, pal: pal) }
 
             if !badgeText.isEmpty {
                 Text(badgeText)
@@ -154,16 +144,16 @@ struct WebStyleTrackRow: View {
                     .background(pal.cardHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            MuzikoRowMoreButton(pal: pal, size: actionSide, rowHovered: isHovered) { rowMenuItems() }
+            HStack(spacing: 0) {
+                if let trailingAccessory { trailingAccessory(effectiveHovered) }
+                MuzikoRowMoreButton(pal: pal, size: 36, rowHovered: effectiveHovered) { rowMenuItems() }
+            }
         }
-        .padding(.horizontal, isCompact ? 8 : 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isActive ? pal.accentSoft : (isHovered ? pal.cardHover : Color.clear))
-        )
+        .padding(.leading, hPad).padding(.trailing, max(4, hPad - 6)).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: muzikoRowCornerRadius, style: .continuous).fill((isActive && !isDragging) ? pal.accentSoft : ((isDragging || effectiveHovered) ? pal.cardHover : Color.clear)))
         .contentShape(Rectangle())
         .onTapGesture {
+            if let onTapOverride { onTapOverride(); return }
             dismissMuzikoKeyboard()
             if isColl { onPlay(); return }
             if isActive {
@@ -172,8 +162,18 @@ struct WebStyleTrackRow: View {
                 onPlay()
             }
         }
-        .onHover { hovering in isHovered = hovering }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverChange?(hovering)
+        }
         .muzikoContextMenu(pal: pal) { rowMenuItems() }
+    }
+
+    private var artFallback: some View {
+        ZStack {
+            pal.artBg
+            MuzikoSymbolView(isFeed ? "mic" : track.placeholderSymbol, size: 17, weight: .medium).foregroundStyle(pal.text3)
+        }
     }
 
     @MainActor
@@ -186,7 +186,8 @@ struct WebStyleTrackRow: View {
             onPlayNext: enqueueNext,
             onShowAddToPlaylist: onAddToPlaylist,
             onShowTrackInfo: onShowTrackInfo,
-            destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove It") : (onDeleteLocal != nil ? tr("从曲库删除", "Delete from Library") : nil),
+            destructiveTitle: onRemoveFromPlaylist != nil ? tr("移出歌单", "Remove") : (onDeleteLocal != nil ? tr("删除曲目", "Delete") : nil),
+            destructiveSymbol: onRemoveFromPlaylist != nil ? "minus.circle" : "trash",
             onDestructive: onRemoveFromPlaylist ?? onDeleteLocal
         )
     }
@@ -200,19 +201,32 @@ struct WebStyleTrackRow: View {
     private var rowBaseFill: some View {
         if isActive {
             ZStack { pal.card; pal.accentSoft }
-        } else if isHovered {
+        } else if effectiveHovered {
             pal.cardHover
         } else {
             pal.card
         }
     }
+}
 
-    private var artNumberFallback: some View {
-        ZStack {
-            pal.artBg
-            MuzikoSymbolView(isFeed ? "mic" : track.placeholderSymbol, size: 17, weight: .medium)
-                .foregroundStyle(pal.text3)
-        }
+/// 曲目列表与播放队列共用的 VIP/数字专辑标签。
+struct MuzikoVIPBadge: View {
+    @EnvironmentObject private var state: AppState
+    let track: TrackItem
+    let pal: WebPalette
+
+    var body: some View {
+        let playable = state.isVIPPlayable(for: track)
+        Text(track.vipTag)
+            .font(.system(size: 10.5, weight: .bold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(
+                (playable ? Color.orange : pal.text3).opacity(playable ? 0.16 : 0.12),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .foregroundStyle(playable ? Color.orange : pal.text3)
+            .help(playable ? tr("会员已解锁，可播放", "Unlocked & playable") : tr("需对应平台会员或数字专辑，当前可能无法播放", "Requires membership/album"))
     }
 }
 
@@ -411,20 +425,44 @@ func isClickInSearchHistory(_ event: NSEvent) -> Bool {
 }
 #endif
 
-private struct MuzikoListSurfaceMinHeightKey: EnvironmentKey {
-    static let defaultValue: CGFloat? = nil
-}
+let muzikoContentGap: CGFloat = 14
+let muzikoColumnGap: CGFloat = 18
 
-extension EnvironmentValues {
-    var muzikoListSurfaceMinHeight: CGFloat? {
-        get { self[MuzikoListSurfaceMinHeightKey.self] }
-        set { self[MuzikoListSurfaceMinHeightKey.self] = newValue }
+extension View {
+    /// 全端统一的内容卡片表面（Tab 列表与播放队列共用）
+    func muzikoSurfaceCard(pal: WebPalette, minHeight: CGFloat? = nil, alignment: Alignment = .topLeading) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return self
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: alignment)
+            .background(pal.card, in: shape)
+            .clipShape(shape)
+            .overlay(shape.stroke(LinearGradient(colors: [pal.theme.isDark ? Color.white.opacity(0.14) : pal.line, pal.line], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+    }
+
+    /// OS 26+ 滚到悬浮条边缘时启用系统柔化边缘效果
+    @ViewBuilder
+    func muzikoScrollEdgeSoft(_ edges: Edge.Set) -> some View {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            self.scrollEdgeEffectStyle(.soft, for: edges)
+        } else {
+            self
+        }
+    }
+
+    /// 内容未溢出视口时禁止无意义弹性滚动
+    @ViewBuilder
+    func muzikoScrollBounceBasedOnSize() -> some View {
+        if #available(iOS 16.4, macOS 13.3, *) {
+            self.scrollBounceBehavior(.basedOnSize)
+        } else {
+            self
+        }
     }
 }
 
-/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化 + 铺满剩余视口高度
+/// 对标 Web 端 .list-surface：无缓存骨架屏 + 有缓存柔化
 struct ShellListSurfaceContainer<Content: View>: View {
-    @Environment(\.muzikoListSurfaceMinHeight) private var surfaceMinHeight
     let pal: WebPalette
     let tabKey: String
     let isLoading: Bool
@@ -432,6 +470,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
     let colCount: Int
     @ViewBuilder let content: () -> Content
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showDim: Bool = false
     @State private var pulse: Bool = false
 
@@ -439,7 +478,7 @@ struct ShellListSurfaceContainer<Content: View>: View {
         let showSkeleton = isLoading && !hasContent
         VStack(alignment: .leading, spacing: 8) {
             if showSkeleton {
-                let cols = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: max(1, colCount))
+                let cols = Array(repeating: GridItem(.flexible(), spacing: muzikoColumnGap, alignment: .top), count: max(1, colCount))
                 LazyVGrid(columns: cols, spacing: 4) {
                     ForEach(0..<6, id: \.self) { _ in
                         HStack(spacing: 12) {
@@ -453,38 +492,25 @@ struct ShellListSurfaceContainer<Content: View>: View {
                         .padding(.horizontal, 12).padding(.vertical, 10)
                     }
                 }
-                .opacity(pulse ? 0.5 : 0.92)
+                .opacity(reduceMotion ? 0.72 : (pulse ? 0.5 : 0.92))
             } else {
                 content()
                     .opacity(showDim && hasContent ? 0.48 : 1.0)
                     .allowsHitTesting(!(showDim && hasContent))
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: surfaceMinHeight, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
-        .background(pal.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [pal.theme.isDark ? Color.white.opacity(0.14) : pal.line, pal.line],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-        )
-        .shadow(color: pal.shadowColor, radius: 14, y: 4)
+        .muzikoSurfaceCard(pal: pal, minHeight: (!showSkeleton && !hasContent) ? 98 : nil, alignment: (!showSkeleton && !hasContent) ? .center : .topLeading)
         .task(id: "\(tabKey)|\(isLoading)") {
             guard isLoading else {
                 showDim = false
                 pulse = false
                 return
             }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+            if !reduceMotion {
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
+            }
             try? await Task.sleep(nanoseconds: 200_000_000)
-            if !Task.isCancelled && isLoading { withAnimation(.easeOut(duration: 0.15)) { showDim = true } }
+            if !Task.isCancelled && isLoading { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { showDim = true } }
         }
     }
 }
@@ -516,8 +542,15 @@ private func enclosingScrollView(from view: NSView) -> NSScrollView? {
 
 private let shellChipsCoordSpace = "MuzikoShellHScrollChips"
 
+private struct ShellChipsScrollKey: EnvironmentKey {
+    static let defaultValue: ShellChipsScrollController? = nil
+}
+
 extension EnvironmentValues {
-    @Entry var shellChipsScroll: ShellChipsScrollController? = nil
+    var shellChipsScroll: ShellChipsScrollController? {
+        get { self[ShellChipsScrollKey.self] }
+        set { self[ShellChipsScrollKey.self] = newValue }
+    }
 }
 
 @MainActor
@@ -763,6 +796,9 @@ struct MacOSHWheelBridge: NSViewRepresentable {
                 guard let self, let sv = self.sv, let win = sv.window, event.window === win, let doc = sv.documentView else { return event }
                 let maxX = doc.frame.width - sv.contentView.bounds.width
                 guard maxX > 2, sv.bounds.contains(sv.convert(event.locationInWindow, from: nil)) else { return event }
+                guard let root = win.contentView else { return event }
+                let hitPt = root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+                guard let hit = root.hitTest(hitPt), hit.isDescendant(of: sv) else { return event }
                 let dy = event.scrollingDeltaY
                 guard abs(dy) > abs(event.scrollingDeltaX), abs(dy) > 0.1 else { return event }
                 let nextX = min(maxX, max(0, sv.contentView.bounds.origin.x + (event.hasPreciseScrollingDeltas ? -dy : -dy * 12)))
@@ -1080,14 +1116,37 @@ private struct ShellDropdownAnchor: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) { ref.view = uiView }
 }
 
+private final class PassthroughContainerView: UIView {
+    private var lastSize: CGSize = .zero
+    var onSizeChange: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let sz = bounds.size
+        if lastSize != .zero && (abs(sz.width - lastSize.width) > 1 || abs(sz.height - lastSize.height) > 1) {
+            onSizeChange?()
+        }
+        lastSize = sz
+    }
+}
+
 @MainActor
 private final class ShellDropdownPresenter {
     static let shared = ShellDropdownPresenter()
+    private var containerView: PassthroughContainerView?
     private var hostVC: UIHostingController<AnyView>?
+    private var resignObserver: NSObjectProtocol?
 
     func dismiss() {
+        if let o = resignObserver {
+            NotificationCenter.default.removeObserver(o)
+            resignObserver = nil
+        }
+        containerView?.onSizeChange = nil
         hostVC?.view.removeFromSuperview()
         hostVC = nil
+        containerView?.removeFromSuperview()
+        containerView = nil
     }
 
     func show(anchor: UIView, items: [ShellDropdownItem], pal: WebPalette, xOffset: CGFloat, yGap: CGFloat) {
@@ -1100,13 +1159,28 @@ private final class ShellDropdownPresenter {
             rowHeight: 40, xOffset: xOffset, yGap: yGap,
             onDismiss: { [weak self] in self?.dismiss() }
         )
+        let container = PassthroughContainerView(frame: win.bounds)
+        container.backgroundColor = .clear
+        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.onSizeChange = { [weak self] in
+            DispatchQueue.main.async { self?.dismiss() }
+        }
         let vc = UIHostingController(rootView: AnyView(overlay))
         if #available(iOS 16.4, *) { vc.safeAreaRegions = [] }
         vc.view.backgroundColor = .clear
-        vc.view.frame = win.bounds
+        vc.view.frame = container.bounds
         vc.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        win.addSubview(vc.view)
+        container.addSubview(vc.view)
+        win.addSubview(container)
+        containerView = container
         hostVC = vc
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.dismiss() }
+        }
     }
 }
 #endif
@@ -1151,8 +1225,13 @@ private struct ShellDropdownOverlayView: View {
         let estH = CGFloat(rows.count) * (rowHeight + 2) + CGFloat(items.count - rows.count) * 9 + 12
         let showFlags = rows.contains { $0.flagCode.flatMap { regionFlagEmoji($0) } != nil }
         let showSymbols = !showFlags && rows.contains { $0.symbol != nil }
-        let longest = rows.map { $0.title.reduce(CGFloat(0)) { $0 + ($1.isASCII ? 8.1 : 14.2) } }.max() ?? 100
-        let menuW = min(max(longest + (showFlags || showSymbols ? 60 : 34), 152), min(280, boundsW - 20))
+        #if os(macOS)
+        let font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+        #else
+        let font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+        #endif
+        let longest = rows.map { ceil(($0.title as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
+        let menuW = min(longest + ((showFlags || showSymbols) ? 88 : 36), min(280, max(80, boundsW - 20)))
         let below = safeBottom - (anchorRect.maxY + yGap)
         let above = (anchorRect.minY - yGap) - safeTop
         let openAbove = below < min(estH, 180) && above > below
@@ -1186,23 +1265,23 @@ private struct ShellDropdownOverlayView: View {
                                     it.action()
                                 } label: {
                                     HStack(spacing: 8) {
-                                        if showFlags, let code = it.flagCode {
-                                            Group {
-                                                if let flag = regionFlagEmoji(code) {
+                                        if showFlags {
+                                            ZStack {
+                                                if let code = it.flagCode, let flag = regionFlagEmoji(code) {
                                                     Text(flag).font(.system(size: 14))
-                                                } else {
+                                                } else if it.flagCode != nil {
                                                     Image(systemName: "globe").font(.system(size: 13.5)).foregroundStyle(it.active ? pal.accent : pal.text3)
                                                 }
                                             }
-                                            .frame(width: 18, alignment: .center)
+                                            .frame(width: 18, height: 18)
                                         } else if showSymbols {
-                                            Group {
+                                            ZStack {
                                                 if let sym = it.symbol {
                                                     MuzikoSymbolView(sym, size: 13.5, weight: .medium)
                                                         .foregroundStyle(it.isDestructive ? Color.red : (it.active ? pal.accent : pal.text2))
                                                 }
                                             }
-                                            .frame(width: 18, alignment: .center)
+                                            .frame(width: 18, height: 18)
                                         }
                                         Text(it.title)
                                             .font(.system(size: 14, weight: it.active ? .semibold : .medium))
@@ -1210,7 +1289,8 @@ private struct ShellDropdownOverlayView: View {
                                             .lineLimit(1)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 12)
+                                    .padding(.leading, 12)
+                                    .padding(.trailing, (showFlags || showSymbols) ? 38 : 12)
                                     .frame(height: rowHeight)
                                     .background(
                                         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -1386,10 +1466,8 @@ private struct TabScrollPersistence18Modifier: ViewModifier {
     }
 }
 
+#if os(iOS)
 extension View {
-#if os(macOS)
-    func noWrapEditor(_ text: String, size: CGFloat = 13) -> some View { background(NoWrapEditor()) }
-#elseif os(iOS)
     func noWrapEditor(_ text: String, size: CGFloat = 13) -> some View {
         GeometryReader { g in
             let line = text.split(separator: "\n").max(by: { $0.unicodeScalars.reduce(0) { $0 + ($1.value > 0x7F ? 2 : 1) } < $1.unicodeScalars.reduce(0) { $0 + ($1.value > 0x7F ? 2 : 1) } }) ?? ""
@@ -1397,11 +1475,5 @@ extension View {
             ScrollView(.horizontal) { self.frame(width: max(g.size.width, ceil(w) + 32), height: g.size.height) }
         }
     }
-#endif
-}
-#if os(macOS)
-private struct NoWrapEditor: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ v: NSView, context: Context) { Task { @MainActor in var p = v.superview; while let r = p { var q = r.subviews; while let c = q.popLast() { if let tv = c as? NSTextView { if tv.textContainer?.widthTracksTextView != false { tv.isHorizontallyResizable = true; tv.maxSize = .init(width: 1e7, height: 1e7); tv.textContainer?.widthTracksTextView = false; tv.textContainer?.containerSize = tv.maxSize; tv.enclosingScrollView?.hasHorizontalScroller = true }; return }; q += c.subviews }; p = r.superview } } }
 }
 #endif

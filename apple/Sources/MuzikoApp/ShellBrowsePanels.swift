@@ -87,18 +87,33 @@ extension MainShellView {
     }
 
     var chipSkeletonRow: some View {
-        ForEach([64, 82, 68, 76, 60], id: \.self) { w in
-            Capsule()
-                .fill(pal.card.opacity(0.65))
-                .overlay(Capsule().stroke(pal.line, lineWidth: 1))
-                .frame(width: CGFloat(w), height: 36)
-        }
+        let widths: [CGFloat] = [64, 82, 68, 76, 60]
+        return Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .overlay(alignment: .leading) {
+                HStack(spacing: 9) {
+                    ForEach(0..<32, id: \.self) { i in
+                        Capsule()
+                            .fill(pal.card.opacity(0.65))
+                            .overlay(Capsule().stroke(pal.line, lineWidth: 1))
+                            .frame(width: widths[i % widths.count], height: 36)
+                    }
+                }
+            }
+            .clipped()
+            .mask(HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+            })
+            .allowsHitTesting(false)
+            .padding(.vertical, -2)
     }
 
+    @ViewBuilder
     func discoverPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let entries: [(id: String, name: String)] = [("", tr("全部", "All"))] + state.features.onlineSources.map { ($0, state.features.sourceShortName($0)) }
         let collapse = shouldCollapsePlainSources(winW: winW, hPad: hPad, plainLabels: entries.map(\.name), regionLabels: [])
-        return VStack(alignment: .leading, spacing: 14) {
             browseTopBar(hasLeft: state.features.onlineSources.count > 1) {
                 if collapse {
                     let curName = entries.first(where: { $0.id == state.selectedOnlineSource })?.name ?? entries[0].name
@@ -148,7 +163,7 @@ extension MainShellView {
                         tracks: activeOnlineTracks,
                         colCount: colCount,
                         isCompact: isCompact,
-                        badge: { state.onlineSearchMode && state.selectedOnlineSource.isEmpty ? TrackItem.providerName($0.source) : "" },
+                        badge: { state.onlineSearchMode && state.selectedOnlineSource.isEmpty && state.features.onlineSources.count > 1 ? TrackItem.providerName($0.source) : "" },
                         onPlay: { idx in
                             if state.onlineSearchMode { state.playInsertNext(activeOnlineTracks[idx]) }
                             else { state.playTracks(activeOnlineTracks, startIndex: idx) }
@@ -159,37 +174,34 @@ extension MainShellView {
                             }
                         }
                     )
+                    if state.onlineHasMore {
+                        loadMoreButton(tr("加载更多", "Load more"), isLoading: state.onlineLoadingMore) {
+                            Task { await state.loadMoreOnline() }
+                        }
+                        .padding(.top, 4)
+                    }
                 }
             }
-
-            if state.onlineHasMore {
-                loadMoreButton(tr("加载更多", "Load more"), isLoading: state.onlineLoadingMore) {
-                    Task { await state.loadMoreOnline() }
-                }
-                .padding(.top, 2)
-            }
-        }
     }
 
     @ViewBuilder
     var boardTabsBar: some View {
         let boards = state.filteredBoards
         let busy = state.onlineLoading || (state.isLoading && !state.isConnected)
-        if state.onlineSearchMode || !boards.isEmpty || busy {
+        if boards.isEmpty && busy && !state.onlineSearchMode {
+            chipSkeletonRow
+                .transition(.opacity)
+        } else if state.onlineSearchMode || !boards.isEmpty {
             ShellHScrollChips(pal: pal) {
                 if state.onlineSearchMode {
                     webChip(tr("搜索结果 · \(state.searchTracks.count)", "Results · \(state.searchTracks.count)"), active: true) {}
                 }
-                if boards.isEmpty && busy && !state.onlineSearchMode {
-                    chipSkeletonRow
-                } else {
-                    ForEach(boards) { board in
-                        let active = !state.onlineSearchMode && state.activeBoardID == board.id
-                        webChip(board.name, active: active) {
-                            guard !active || activeOnlineTracks.isEmpty || state.onlineError != nil else { return }
-                            state.onlineSearchMode = false
-                            Task { await state.loadBoard(board.id) }
-                        }
+                ForEach(boards) { board in
+                    let active = !state.onlineSearchMode && state.activeBoardID == board.id
+                    webChip(board.name, active: active) {
+                        guard !active || activeOnlineTracks.isEmpty || state.onlineError != nil else { return }
+                        state.onlineSearchMode = false
+                        Task { await state.loadBoard(board.id) }
                     }
                 }
             }
@@ -217,8 +229,8 @@ extension MainShellView {
 
     // MARK: - Panel 2: 曲库 (Library)
 
+    @ViewBuilder
     func libraryPanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
             if isImportingAudio {
                 HStack(spacing: 10) {
@@ -294,7 +306,7 @@ extension MainShellView {
                             #endif
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 56)
+                        .padding(.vertical, 20)
                     } else {
                         emptySurfaceText(state.features.isRemote ? tr("远程曲库暂无音频", "No tracks in remote library") : tr("没有匹配的曲目", "No matching tracks"))
                     }
@@ -317,26 +329,27 @@ extension MainShellView {
                                 }
                             )
                         }
+                        if state.localRemaining > 0 {
+                            loadMoreButton(tr("加载更多（剩余 \(state.localRemaining) 首）", "Load more (\(state.localRemaining) left)"), isLoading: state.localLoadingMore) {
+                                Task { await state.loadLocalPage(reset: false) }
+                            }
+                            .padding(.top, 4)
+                        }
                     }
                 }
             }
-
-            if state.localRemaining > 0 {
-                loadMoreButton(tr("加载更多（剩余 \(state.localRemaining) 首）", "Load more (\(state.localRemaining) left)"), isLoading: state.localLoadingMore) {
-                    Task { await state.loadLocalPage(reset: false) }
-                }
-            }
-        }
     }
 
 
     // MARK: - Panel 3: 播客 (Podcast)
 
+    @ViewBuilder
     func podcastPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         podcastChannelsView(winW: winW, hPad: hPad, colCount: colCount, popMaxH: popMaxH)
     }
 
     /// 播客二级结构 · 第一层：频道浏览（源/地区 + 分类胶囊 + 双列频道卡片）
+    @ViewBuilder
     func podcastChannelsView(winW: CGFloat, hPad: CGFloat, colCount: Int, popMaxH: CGFloat) -> some View {
         let enabledPod = state.features.podcastSources
         let plainPods = enabledPod.filter { !(state.features.sourceMeta(for: $0, kind: "podcast")?.region ?? false) }
@@ -387,8 +400,7 @@ extension MainShellView {
             }
         }
 
-        return VStack(alignment: .leading, spacing: 14) {
-            browseTopBar(hasLeft: showPodSourceSeg) {
+        browseTopBar(hasLeft: showPodSourceSeg) {
                 podcastSourceSegment
             } search: {
                 webSearchField(
@@ -405,21 +417,20 @@ extension MainShellView {
             .animation(.snappy(duration: 0.2), value: collapsePlainPod)
 
             let podBusy = state.podcastLoading || (state.isLoading && !state.isConnected)
-            if state.podcastSearchMode || (isPodRemote && (!state.podcastBoards.isEmpty || podBusy)) {
+            if isPodRemote && state.podcastBoards.isEmpty && podBusy && !state.podcastSearchMode {
+                chipSkeletonRow
+                    .transition(.opacity)
+            } else if state.podcastSearchMode || (isPodRemote && !state.podcastBoards.isEmpty) {
                 ShellHScrollChips(pal: pal) {
                     if state.podcastSearchMode {
                         webChip(tr("搜索结果 · \(state.podcastSearchResults.count)", "Results · \(state.podcastSearchResults.count)"), active: true) {}
                     }
                     if isPodRemote {
-                        if state.podcastBoards.isEmpty && podBusy && !state.podcastSearchMode {
-                            chipSkeletonRow
-                        } else {
-                            ForEach(state.podcastBoards) { board in
-                                let active = !state.podcastSearchMode && state.activePodcastGenre == board.id
-                                webChip(board.name, active: active) {
-                                    guard !active || state.podcastFeeds.isEmpty || state.podcastError != nil else { return }
-                                    Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
-                                }
+                        ForEach(state.podcastBoards) { board in
+                            let active = !state.podcastSearchMode && state.activePodcastGenre == board.id
+                            webChip(board.name, active: active) {
+                                guard !active || state.podcastFeeds.isEmpty || state.podcastError != nil else { return }
+                                Task { await state.loadPodcastBoard(genre: board.id, autoLoadFirst: false) }
                             }
                         }
                     }
@@ -459,7 +470,6 @@ extension MainShellView {
                     }
                 }
             }
-        }
     }
 
     func podcastFeedRow(feed: PodcastFeed, badge: String = "", onOpen: @escaping () -> Void, onPlayLatest: @escaping () -> Void) -> some View {
@@ -467,16 +477,16 @@ extension MainShellView {
         return WebStyleTrackRow(pal: pal, track: item, badgeText: badge, onPlay: onOpen, onCoverPlay: onPlayLatest, customMenu: {
             let subbed = state.isPodcastSubscribed(feed)
             var items = [
-                MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlayLatest),
+                MuzikoContextItem(title: tr("立即播放", "Play"), symbol: "play.fill", action: onPlayLatest),
             ]
             if state.features.canWriteLibrary {
-                items.append(MuzikoContextItem(title: tr("下载频道", "Download Show"), symbol: "arrow.down.to.line") {
+                items.append(MuzikoContextItem(title: tr("下载频道", "Download"), symbol: "arrow.down.to.line") {
                     Task { if let eps = await state.fetchPodcastForQueue(feed) { state.enqueueDownloads(eps) } }
                 })
             }
-            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow Show"), symbol: subbed ? "heart.fill" : "heart") { _ = state.togglePodcastSub(feed) })
+            items.append(MuzikoContextItem(title: subbed ? tr("取消订阅", "Unfollow") : tr("订阅频道", "Follow"), symbol: subbed ? "heart.fill" : "heart") { _ = state.togglePodcastSub(feed) })
             if !feed.url.isEmpty {
-                items.append(MuzikoContextItem(title: tr("复制链接", "Copy Link"), symbol: "arrow.up.right") { copyToClipboard(feed.url); state.showToast(tr("已复制", "Copied")) })
+                items.append(MuzikoContextItem(title: tr("复制链接", "Copy"), symbol: "arrow.up.right") { copyToClipboard(feed.url); state.showToast(tr("已复制", "Copied")) })
             }
             return items
         })
@@ -508,6 +518,7 @@ extension MainShellView {
 
     // MARK: - Panel 4: 电台 (Radio)
 
+    @ViewBuilder
     func radioPanel(winW: CGFloat, hPad: CGFloat, colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let enabledRadio = state.features.radioSources
         let plainRadios = enabledRadio.filter { !(state.features.sourceMeta(for: $0, kind: "radio")?.region ?? false) }
@@ -547,8 +558,7 @@ extension MainShellView {
             }
         }
 
-        return VStack(alignment: .leading, spacing: 14) {
-            browseTopBar(hasLeft: enabledRadio.count > 1 || !regionRadios.isEmpty) {
+        browseTopBar(hasLeft: enabledRadio.count > 1 || !regionRadios.isEmpty) {
                 radioSourceSegment
             } search: {
                 webSearchField(
@@ -566,21 +576,20 @@ extension MainShellView {
 
             let isRadioRemote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
             let radioBusy = state.radioLoading || (state.isLoading && !state.isConnected)
-            if state.radioSearchMode || (isRadioRemote && (!state.radioBoards.isEmpty || radioBusy)) || (!isRadioRemote && !state.radios.isEmpty) {
+            if isRadioRemote && state.radioBoards.isEmpty && radioBusy && !state.radioSearchMode {
+                chipSkeletonRow
+                    .transition(.opacity)
+            } else if state.radioSearchMode || (isRadioRemote && !state.radioBoards.isEmpty) || (!isRadioRemote && !state.radios.isEmpty) {
                 ShellHScrollChips(pal: pal) {
                     if state.radioSearchMode {
                         webChip(tr("搜索结果 · \(state.radioSearchResults.count)", "Results · \(state.radioSearchResults.count)"), active: true) {}
                     }
                     if isRadioRemote {
-                        if state.radioBoards.isEmpty && radioBusy && !state.radioSearchMode {
-                            chipSkeletonRow
-                        } else {
-                            ForEach(state.radioBoards) { b in
-                                let active = !state.radioSearchMode && state.activeRadioBoard == b.id
-                                webChip(b.name, active: active) {
-                                    guard !active || state.radios.isEmpty || state.radioError != nil else { return }
-                                    Task { await state.loadRadioBoard(b.id) }
-                                }
+                        ForEach(state.radioBoards) { b in
+                            let active = !state.radioSearchMode && state.activeRadioBoard == b.id
+                            webChip(b.name, active: active) {
+                                guard !active || state.radios.isEmpty || state.radioError != nil else { return }
+                                Task { await state.loadRadioBoard(b.id) }
                             }
                         }
                     } else if !state.radioSearchMode {
@@ -613,7 +622,6 @@ extension MainShellView {
                     )
                 }
             }
-        }
     }
 
     // MARK: - Panel 5: 我的 (Mine)
@@ -623,10 +631,10 @@ extension MainShellView {
         let sub = pl.artist.isEmpty ? (isLibDir ? tr("目录", "Folder") : tr("在线歌单", "Playlist")) : pl.artist
         let item = TrackItem(key: pl.key, kind: "playlist", title: pl.title, artist: sub, source: pl.source, rid: pl.rid, pic: pl.pic, url: "")
         return WebStyleTrackRow(pal: pal, track: item, badgeText: badge, onPlay: onOpen, onCoverPlay: onPlayNow, customMenu: {
-            var items = [MuzikoContextItem(title: tr("立即播放", "Play Now"), symbol: "play.fill", action: onPlayNow)]
+            var items = [MuzikoContextItem(title: tr("立即播放", "Play"), symbol: "play.fill", action: onPlayNow)]
             let localPl = isLocal ? state.playlists.first(where: { $0.id == pl.rid }) : nil
             if !isLibDir && state.features.canWriteLibrary && (!isLocal || (localPl?.items.contains(where: \.isDownloadable) == true)) {
-                items.append(MuzikoContextItem(title: tr("下载歌单", "Download Playlist"), symbol: "arrow.down.to.line") {
+                items.append(MuzikoContextItem(title: tr("下载歌单", "Download"), symbol: "arrow.down.to.line") {
                     let dlDir = tr("歌单", "Playlists") + "/" + (localPl?.name ?? pl.title)
                     if let localPl { state.enqueueDownloads(localPl.items, dir: dlDir) }
                     else { Task { if let tracks = await state.fetchOnlinePlaylistForQueue(pl) { state.enqueueDownloads(tracks, dir: dlDir) } } }
@@ -655,7 +663,7 @@ extension MainShellView {
                     if !push.isEmpty { items.append(.divider()); items.append(contentsOf: push) }
                 }
             } else {
-                items.append(MuzikoContextItem(title: tr("存为歌单", "Save as Playlist"), symbol: "text.badge.plus") {
+                items.append(MuzikoContextItem(title: tr("存为歌单", "Save"), symbol: "text.badge.plus") {
                     Task { await state.importOnlinePlaylistAsLocal(pl) }
                 })
                 let push = pushMenuItems(name: pl.title, fromSource: pl.source, fromId: pl.rid)
@@ -669,7 +677,7 @@ extension MainShellView {
         guard !state.libraryPushing else { return [] }
         return state.exportablePlaylistSources.filter { $0 != fromSource }.map { s in
             let sl = state.features.sourceShortName(s)
-            return MuzikoContextItem(title: tr("推至\(sl)", "Push \(sl)"), symbol: "arrow.up.right") {
+            return MuzikoContextItem(title: tr("推至\(sl)", "→\(sl)"), symbol: "arrow.up.right") {
                 Task { await state.pushPlaylist(source: s, name: name, items: items, dir: dir, fromSource: fromSource, fromId: fromId) }
             }
         }
@@ -682,10 +690,10 @@ extension MainShellView {
         }
     }
 
+    @ViewBuilder
     func minePanel(colCount: Int, isCompact: Bool, popMaxH: CGFloat) -> some View {
         let q = mineQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let cloudSrcs = state.loggedInUserPlaylistSources
-        return VStack(alignment: .leading, spacing: 14) {
             webSearchField(
                 placeholder: tr("名称、歌手或天书", "Name, artist, or Tianshu"),
                 text: $mineQuery,
@@ -749,7 +757,22 @@ extension MainShellView {
                 }
             }
 
-            listSurface {
+            let mineHasContent: Bool = {
+                switch mineMode {
+                case .localPlaylists:
+                    return !(q.isEmpty ? state.playlists : state.playlists.filter { $0.name.lowercased().contains(q) }).isEmpty
+                case .cloudPlaylists(let src):
+                    let allPls = state.cloudPlaylists[src] ?? []
+                    return !(q.isEmpty ? allPls : allPls.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) }).isEmpty
+                case .podcast:
+                    let hasSubs = !(q.isEmpty ? state.podcastSubs : state.podcastSubs.filter { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) }).isEmpty
+                    let hasEps = !(q.isEmpty ? state.podcastFavEpisodes : state.podcastFavEpisodes.filter { $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.album.lowercased().contains(q) }).isEmpty
+                    return hasSubs || hasEps
+                default:
+                    return !activeMineTracks.isEmpty
+                }
+            }()
+            listSurface(hasContent: mineHasContent, colCount: colCount) {
                 if mineMode == .localPlaylists {
                     let filteredPls = state.sorted(q.isEmpty ? state.playlists : state.playlists.filter { $0.name.lowercased().contains(q) }, title: \.name)
                     if filteredPls.isEmpty {
@@ -828,6 +851,5 @@ extension MainShellView {
                     }
                 }
             }
-        }
     }
 }

@@ -27,6 +27,7 @@
 
 ## 5. 客户端运行时外链、明文流量与本机代理
 
+- **检查更新外链与安装包校验**：启动静默检查或手动点击「检查更新」时，向 GitHub Releases / `latest.json` 拉取版本清单，不上传个人数据与会员凭据；服务端校验更新链接协议（仅 `http/https`）与合法 Host；Android 与 Windows 下载安装包后均经 SHA-256 校验再安装或原地替换。
 - **Web 端按需加载 `hls.js`**：只在非 Safari 浏览器播 `.m3u8` HLS 电台流时，才从 `cdn.jsdelivr.net` 按需加载 `hls.js@1`。纯内网离线或敏感环境用 Safari 原生 HLS，或者不播 HLS 流就完全不会触发该请求。
 - **Android 与 Apple 放行明文 HTTP**：Android（`usesCleartextTraffic="true"`）和 Apple 双端（`NSAllowsArbitraryLoads = true`）都放行明文 HTTP，用来兼容公开 `http://` 电台流、局域网 HTTP Server 和本机 `127.0.0.1` 媒体代理；走公网连远程 Server 时仍建议配 HTTPS。
 - **忽略上游证书校验（`-tags no_tls`）**：默认严格校验上游 TLS 证书。只有在根证书过期的老旧设备（32 位 Android `arm` 编译期自动开启）或可控内网自签证书场景下，才用 `-tags no_tls` 关掉；公网常规部署保持默认开启。
