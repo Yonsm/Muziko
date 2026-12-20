@@ -675,7 +675,11 @@ class PlaybackEngine(context: Context) {
         }
         val fresh = stage >= 1
         val proxy = stage >= 2 || forceProxy
-        val quality = if (stage >= 2 && audioQuality == AudioQuality.LOSSLESS) AudioQuality.HIGH else audioQuality
+        val quality = when {
+            stage >= 3 -> AudioQuality.STANDARD
+            stage >= 2 && audioQuality == AudioQuality.LOSSLESS -> AudioQuality.HIGH
+            else -> audioQuality
+        }
         val nextTrack = if (stage == 0) peekNextOnlineTrack() else null
         urlExecutor.execute {
             val result = runCatching { resolver(track, quality, fresh, proxy, nextTrack) }
@@ -830,8 +834,13 @@ class PlaybackEngine(context: Context) {
                 return
             }
             if (retryStage < 2 && !forceProxy) {
-                notifyToast(if (audioQuality == AudioQuality.LOSSLESS) tr("直连受限，正在切换代理并临时降为高品…", "Direct failed, retrying via proxy (High)…") else tr("直连受限，正在切换代理重试…", "Direct stream failed, retrying via proxy…"))
+                notifyToast(if (track.kind == "online" && audioQuality == AudioQuality.LOSSLESS) tr("直连受限，正在切换代理并临时降为高品…", "Direct failed, retrying via proxy (High)…") else tr("直连受限，正在切换代理重试…", "Direct stream failed, retrying via proxy…"))
                 playCurrent(stage = 2, resumeAtMs = currentPositionMs)
+                return
+            }
+            if (retryStage < 3 && track.kind == "online" && audioQuality != AudioQuality.STANDARD) {
+                notifyToast(tr("当前音质暂不可播，正在降为标准音质重试…", "Current quality unavailable, retrying in Standard…"))
+                playCurrent(stage = 3, resumeAtMs = currentPositionMs)
                 return
             }
         }
