@@ -173,6 +173,7 @@ public final class PlaybackManager: ObservableObject {
     private let audioSessionQueue = DispatchQueue(label: "me.muziko.audio-session", qos: .userInitiated)
     private var audioSessionActive: Bool = false
     #endif
+    private static let browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     private static let artworkSession: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 8
@@ -641,7 +642,7 @@ public final class PlaybackManager: ObservableObject {
         let seq = playSessionID
         let startBuffered = loadedBufferEnd()
         let isSlowStream = currentTrack?.kind == "podcast" || currentTrack?.kind == "radio"
-        let waitSecs = timeoutSeconds ?? (isSlowStream ? 30 : 9)
+        let waitSecs: UInt64 = timeoutSeconds ?? (isSlowStream ? 30 : 9)
         let timeoutMsg = message ?? tr("缓冲超时", "Buffering timed out")
         stallTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: waitSecs * 1_000_000_000)
@@ -814,8 +815,10 @@ public final class PlaybackManager: ObservableObject {
         currentPlaybackURL = url.absoluteString
         loadedNetworkSig = networkSig
 
-        let item = AVPlayerItem(asset: AVURLAsset(url: url))
-        if !url.isFileURL { item.preferredForwardBufferDuration = track.isLive ? 1.5 : 12.0 }
+        let assetOpts: [String: Any]? = (!url.isFileURL && !isProxied && (track.kind == "radio" || track.kind == "podcast"))
+            ? [AVURLAssetHTTPUserAgentKey: Self.browserUA] : nil
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: assetOpts))
+        if !url.isFileURL { item.preferredForwardBufferDuration = track.isLive ? 8.0 : 12.0 }
 
         itemCancellables.removeAll()
         item.publisher(for: \.status)
