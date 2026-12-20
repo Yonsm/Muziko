@@ -948,6 +948,8 @@ void MainWindow::sync_scrollbar_timer() {
   if (wait_ms > 0U && inertia_timer_ms_ != wait_ms) {
     SetTimer(hwnd_, kTimerInertia, wait_ms, nullptr);
     inertia_timer_ms_ = wait_ms;
+  } else if (wait_ms == 0U && inertia_timer_ms_ > 16U) {
+    stop_inertia_timer();
   }
 }
 

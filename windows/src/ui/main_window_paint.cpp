@@ -1951,7 +1951,7 @@ void MainWindow::open_popup_menu(POINT screen_pt, bool align_right, std::vector<
     float pad_l = any_leading ? 38.0f : 18.0f;
     for (const auto& it : items) {
       if (it.is_separator) continue;
-      float pad_r = it.badge.empty() ? pad_l : (std::clamp(static_cast<float>(it.badge.size()) * 8.0f + 12.0f, 26.0f, 64.0f) + 20.0f);
+      float pad_r = it.badge.empty() ? pad_l : (std::clamp(measure_text_w(dw, np_tag_fmt_.Get(), it.badge, 64.0f, 20.0f, 0.0f) + 12.0f, 26.0f, 64.0f) + 20.0f);
       max_lbl_w = std::max(max_lbl_w, measure_text_w(dw, menu_fmt_.Get(), it.label, 320.0f, 32.0f, 0.0f) + pad_l + pad_r);
     }
   }
@@ -2037,7 +2037,7 @@ void MainWindow::paint_popup_menu(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* 
           dock_.icons().draw(dc, brush, lead_rc, it.icon, 14.5f, 1.75f);
         }
         if (!it.badge.empty()) {
-          float bw = std::clamp(static_cast<float>(it.badge.size()) * 8.0f + 12.0f, 26.0f, 64.0f);
+          float bw = std::clamp(measure_text_w(d2d_.dwrite(), np_tag_fmt_.Get(), it.badge, 64.0f, 20.0f, 0.0f) + 12.0f, 26.0f, 64.0f);
           D2D1_RECT_F brc{row_rc.right - 8.0f - bw, row_rc.top + 6.0f, row_rc.right - 8.0f, row_rc.bottom - 6.0f};
           draw_pill(dc, brush, np_tag_fmt_.Get(), brc, 5.0f, it.badge, theme_.surface_hover, theme_.text_secondary);
           text_r = brc.left - 6.0f;
