@@ -423,6 +423,7 @@
       const mainEl = document.querySelector('main');
       if (mainEl) mainEl.inert = locked;
       document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
+      document.querySelectorAll('.modal-backdrop.open').forEach((el, i) => { el.classList.toggle('is-nested', i > 0); });
     }
     if (typeof syncSheetDockActive === 'function') syncSheetDockActive();
     syncToastPos();
@@ -572,7 +573,7 @@
     if (box === $('transferModal')) { stopTransferSession(); if (tfNeedReload) { tfNeedReload = false; setTimeout(() => location.reload(), 120); } }
     const wasTop = topOverlay() === box;
     if (box.contains(document.activeElement)) document.activeElement.blur();
-    box.classList.remove('open');
+    box.classList.remove('open', 'is-nested');
     if (box.dataset.ephemeral) box.remove();
     const top = syncOverlayLock();
     const previous = overlayFocus.get(box);

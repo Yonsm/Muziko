@@ -456,6 +456,9 @@
   .qual-btn:not(.active):hover { color: var(--text); background: var(--card-hover); }
   .qual-btn.active { background: var(--chip-active-bg); color: var(--chip-active-fg); }
   .modal-backdrop { z-index: 55; }
+  @media (min-height: 520px) {
+    .modal-backdrop.is-nested { padding-top: 64px; padding-bottom: 24px; }
+  }
   .modal-box {
     width: 100%; max-width: 440px; max-height: 100%; display: flex; flex-direction: column;
     background: var(--card); border: 1px solid var(--line-strong);
