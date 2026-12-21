@@ -1,10 +1,9 @@
 #include "ui/dialogs_internal.hpp"
+#include "core/muziko_bridge.hpp"
+#include "core/muziko_client.hpp"
 
-#include <bcrypt.h>
 #include <richedit.h>
-#include <winhttp.h>
 
-#include <cctype>
 #include <cstring>
 #include <cwchar>
 #include <filesystem>
@@ -16,7 +15,7 @@ using namespace detail;
 namespace {
 
 // ============================================================================
-// 主题化「软件更新」弹窗 (WinHTTP + CNG SHA-256 + 原地替换 + MSFTEDIT RTF)
+// 主题化「软件更新」弹窗 (Go 统一更新下载 + 原地替换 + MSFTEDIT RTF)
 // ============================================================================
 
 constexpr UINT WM_APP_UPD_STATE = WM_APP + 240;
@@ -31,128 +30,41 @@ std::wstring format_bytes_w(int64_t b) {
   return buf;
 }
 
-bool download_and_verify_winhttp(const std::string& url, const std::wstring& dest_path, int64_t fallback_total,
-                                 std::string expected_sha, const std::shared_ptr<std::atomic<bool>>& cancel,
-                                 const std::function<void(int64_t, int64_t)>& on_progress, std::string& err_out) {
-  expected_sha = trim_ascii_ws(std::move(expected_sha));
-  for (char& c : expected_sha) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  if (expected_sha.rfind("sha256:", 0) == 0) expected_sha = trim_ascii_ws(expected_sha.substr(7));
-  std::wstring wurl = utf8_to_wide(url);
-  URL_COMPONENTSW uc{}; uc.dwStructSize = sizeof(uc);
-  uc.dwSchemeLength = uc.dwHostNameLength = uc.dwUrlPathLength = uc.dwExtraInfoLength = static_cast<DWORD>(-1);
-  if (wurl.empty() || !WinHttpCrackUrl(wurl.c_str(), static_cast<DWORD>(wurl.size()), 0, &uc) || !uc.dwHostNameLength) { err_out = tr_u8("无效的下载地址", "Invalid download URL"); return false; }
-  std::wstring host(uc.lpszHostName, uc.dwHostNameLength), path(uc.lpszUrlPath, uc.dwUrlPathLength);
-  if (uc.dwExtraInfoLength) path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
-  if (path.empty()) path = L"/";
-
-  HINTERNET sess = WinHttpOpen(L"Muziko-Updater/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
-  if (!sess) sess = WinHttpOpen(L"Muziko-Updater/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
-  HINTERNET conn = nullptr, req = nullptr; BCRYPT_ALG_HANDLE alg = nullptr; BCRYPT_HASH_HANDLE hash = nullptr;
-  std::ofstream ofs; bool created = false;
-  auto cleanup = [&](bool rm) {
-    if (ofs.is_open()) ofs.close();
-    if (rm && created) { std::error_code ec; std::filesystem::remove(std::filesystem::path(dest_path), ec); }
-    if (hash) BCryptDestroyHash(hash); if (alg) BCryptCloseAlgorithmProvider(alg, 0);
-    if (req) WinHttpCloseHandle(req); if (conn) WinHttpCloseHandle(conn); if (sess) WinHttpCloseHandle(sess);
-  };
-  auto fail = [&](std::string msg) { err_out = std::move(msg); cleanup(true); return false; };
-  if (!sess) return fail(tr_u8("初始化 WinHTTP 失败", "Failed to initialize WinHTTP"));
-  WinHttpSetTimeouts(sess, 15000, 15000, 30000, 60000);
-#ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
-  constexpr DWORD kTls13 = 0x00002000;
-#else
-  constexpr DWORD kTls13 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
-#endif
-  DWORD tls = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | kTls13, redir = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, status = 0, ssz = sizeof(status);
-  if (!WinHttpSetOption(sess, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls, sizeof(tls))) { tls = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2; WinHttpSetOption(sess, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls, sizeof(tls)); }
-  if (!(conn = WinHttpConnect(sess, host.c_str(), uc.nPort, 0))) return fail(tr_u8("连接下载服务器失败", "Failed to connect to download server"));
-  if (!(req = WinHttpOpenRequest(conn, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)))
-    return fail(tr_u8("创建下载请求失败", "Failed to create HTTP request"));
-  WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
-  if (!WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) || !WinHttpReceiveResponse(req, nullptr)) return fail(tr_u8("下载请求失败，请检查网络连接", "Download request failed"));
-  if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &ssz, nullptr) || status != 200)
-    return fail(std::string(tr_u8("服务器返回异常状态：", "Unexpected HTTP status: ")) + std::to_string(status));
-
-  DWORD obj_len = 0, hash_len = 0, cb = 0; std::vector<UCHAR> obj, digest;
-  if (!expected_sha.empty() && (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0 ||
-      BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&obj_len), sizeof(obj_len), &cb, 0) < 0 ||
-      BCryptGetProperty(alg, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hash_len), sizeof(hash_len), &cb, 0) < 0 || !obj_len || !hash_len ||
-      (obj.resize(obj_len), digest.resize(hash_len), BCryptCreateHash(alg, &hash, obj.data(), obj_len, nullptr, 0, 0) < 0)))
-    return fail(tr_u8("初始化 SHA-256 校验失败", "Failed to initialize SHA-256"));
-
-  int64_t total = fallback_total, downloaded = 0; wchar_t lbuf[64]{}; DWORD lsz = sizeof(lbuf);
-  if (WinHttpQueryHeaders(req, WINHTTP_QUERY_CONTENT_LENGTH, nullptr, lbuf, &lsz, nullptr)) if (int64_t p = _wtoi64(lbuf); p > 0) total = p;
-  ofs.open(std::filesystem::path(dest_path), std::ios::binary | std::ios::trunc);
-  if (!ofs) return fail(tr_u8("无法创建临时安装包文件", "Failed to create temporary file"));
-  created = true; std::vector<char> buf(65536); uint64_t last_rep = 0; on_progress(0, total);
-  for (DWORD avail = 0, got = 0;;) {
-    if (cancel->load()) return fail(tr_u8("已取消下载", "Download cancelled"));
-    if (!WinHttpQueryDataAvailable(req, &avail)) return fail(tr_u8("读取下载流失败", "Failed to read download stream"));
-    if (!avail) break;
-    if (!WinHttpReadData(req, buf.data(), std::min<DWORD>(avail, static_cast<DWORD>(buf.size())), &got)) return fail(tr_u8("下载中断，请重试", "Download interrupted"));
-    if (!got) break;
-    if (!ofs.write(buf.data(), static_cast<std::streamsize>(got))) return fail(tr_u8("写入临时文件失败（磁盘空间不足）", "Failed to write temporary file"));
-    if (hash && BCryptHashData(hash, reinterpret_cast<PUCHAR>(buf.data()), got, 0) < 0) return fail(tr_u8("计算 SHA-256 失败", "SHA-256 hashing failed"));
-    downloaded += got;
-    if (uint64_t now = GetTickCount64(); now - last_rep >= 80 || (total > 0 && downloaded >= total)) { last_rep = now; on_progress(downloaded, total); }
-  }
-  ofs.flush();
-  if (downloaded <= 0) return fail(tr_u8("下载的文件为空", "Downloaded file is empty"));
-  if (hash) {
-    if (BCryptFinishHash(hash, digest.data(), hash_len, 0) < 0) return fail(tr_u8("完成 SHA-256 校验失败", "Failed to finalize SHA-256 hash"));
-    std::string hex; hex.reserve(digest.size() * 2);
-    for (UCHAR b : digest) { hex.push_back("0123456789abcdef"[b >> 4]); hex.push_back("0123456789abcdef"[b & 0xF]); }
-    if (hex != expected_sha) return fail(tr_u8("SHA-256 校验不匹配，已删除下载文件", "SHA-256 mismatch; downloaded file removed"));
-  }
-  cleanup(false); on_progress(downloaded, total > 0 ? total : downloaded);
-  return true;
-}
-
-bool launch_in_place_update_script(const std::wstring& downloaded_exe, const std::wstring& cur_exe, std::string& err_out) {
+bool launch_self_updater(const std::wstring& downloaded_tmp, const std::wstring& cur_exe, std::string& err_out) {
   if (cur_exe.empty()) { err_out = tr_u8("无法获取当前程序路径", "Failed to resolve current executable path"); return false; }
-  auto escape_cmd_val = [](const std::wstring& w, std::string& out) -> bool {
-    std::string u8 = wide_to_utf8(w);
-    if (u8.empty()) return false;
-    out.clear(); out.reserve(u8.size() + 8);
-    for (char ch : u8) {
-      if (ch == '\r' || ch == '\n' || ch == '"') return false;
-      if (ch == '%') out += "%%";
-      else out.push_back(ch);
-    }
-    return true;
-  };
-  std::string src_esc, dst_esc;
-  if (!escape_cmd_val(downloaded_exe, src_esc) || !escape_cmd_val(cur_exe, dst_esc)) {
-    err_out = tr_u8("更新路径包含不支持的特殊字符", "Update path contains unsupported characters");
+  DWORD pid = GetCurrentProcessId();
+  std::filesystem::path cur_path(cur_exe);
+  std::wstring ext = cur_path.extension().wstring();
+  if (ext.empty()) ext = L".exe";
+  // 避免文件名包含 update/updater/setup/install 等 Windows UAC 安装器启发式关键词，防止无 manifest 的目标程序触发 ERROR_ELEVATION_REQUIRED(740)
+  std::filesystem::path updater_path = cur_path.parent_path() / (L".muziko_stage_" + std::to_wstring(pid) + ext);
+  if (!MoveFileExW(downloaded_tmp.c_str(), updater_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    err_out = tr_u8("准备更新程序失败", "Failed to prepare updater executable");
     return false;
   }
-  std::error_code ec; DWORD pid = GetCurrentProcessId();
-  auto script = std::filesystem::temp_directory_path(ec) / (L"muziko_updater_" + std::to_wstring(pid) + L".cmd");
-  std::ostringstream bat;
-  bat << "@echo off\r\nchcp 65001 >nul\r\nsetlocal\r\nset \"PID=" << pid << "\"\r\nset \"SRC=" << src_esc << "\"\r\nset \"DST=" << dst_esc
-      << "\"\r\nset /a WAITS=0\r\n:wait_loop\r\ntasklist /FI \"PID eq %PID%\" /FO CSV /NH 2>nul | find \"\"\"%PID%\"\"\" >nul\r\n"
-      << "if not errorlevel 1 (\r\nset /a WAITS+=1\r\nif %WAITS% LSS 30 (\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait_loop\r\n)\r\n)\r\n"
-      << "set /a RETRIES=0\r\n:move_loop\r\nmove /y \"%SRC%\" \"%DST%\" >nul 2>&1\r\nif errorlevel 1 (\r\nset /a RETRIES+=1\r\nif %RETRIES% LSS 15 (\r\nping -n 2 127.0.0.1 >nul\r\ngoto move_loop\r\n)\r\ndel /f /q \"%SRC%\" >nul 2>&1\r\nstart \"\" \"%DST%\"\r\ndel /f /q \"%~f0\" >nul 2>&1\r\nexit /b 1\r\n)\r\nstart \"\" \"%DST%\"\r\ndel /f /q \"%~f0\" >nul 2>&1\r\n";
-  if (std::ofstream ofs(script, std::ios::binary | std::ios::trunc); !(ofs << bat.str()).flush()) { err_out = tr_u8("写入更新脚本失败", "Failed to write updater script"); return false; }
-  std::wstring cmd = L"cmd.exe /c \"" + script.wstring() + L"\"";
-  STARTUPINFOW si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE; PROCESS_INFORMATION pi{};
-  if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
-    std::filesystem::remove(script, ec); err_out = tr_u8("启动更新脚本失败", "Failed to launch updater script"); return false;
+  std::wstring cmd = L"\"" + updater_path.wstring() + L"\" --apply-update " + std::to_wstring(pid) + L" \"" + cur_exe + L"\"";
+  STARTUPINFOW si{}; si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(updater_path.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+    DWORD gle = GetLastError();
+    std::error_code ec;
+    std::filesystem::remove(updater_path, ec);
+    err_out = std::string(tr_u8("启动更新程序失败", "Failed to launch updater executable")) + " (" + std::to_string(gle) + ")";
+    return false;
   }
-  CloseHandle(pi.hThread); CloseHandle(pi.hProcess); return true;
+  CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+  return true;
 }
 
 struct UpdateDialogState : DialogBase {
   UpdateInfo info;
   UpdateDialogAction action = UpdateDialogAction::Close;
   bool busy = false, is_error = false, finished_restart = false;
-  float progress = 0.0f;
-  std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
   mutable std::mutex mu;
   std::wstring status_text;
-  RECT ver_card_rc{}, notes_rc{}, prog_rc{};
+  RECT ver_card_rc{}, notes_rc{};
   HFONT f_ver_bold = nullptr, f_ver_small = nullptr;
-  HWND lbl_status = nullptr, ed_notes = nullptr, btn_ignore = nullptr, btn_cancel = nullptr, btn_action = nullptr;
+  HWND lbl_status = nullptr, ed_notes = nullptr, btn_ignore = nullptr, btn_action = nullptr;
 
   bool can_close() override { std::lock_guard<std::mutex> lk(mu); return !busy; }
 
@@ -161,8 +73,10 @@ struct UpdateDialogState : DialogBase {
     { std::lock_guard<std::mutex> lk(mu); b = busy; r = finished_restart; s = status_text; }
     set_text_redraw(lbl_status, s.c_str());
     if (btn_ignore) EnableWindow(btn_ignore, !b);
-    if (btn_action) { EnableWindow(btn_action, TRUE); SetWindowTextW(btn_action, b ? tr(L"取消下载", L"Cancel") : (info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now") : tr(L"前往下载", L"Download"))); }
-    InvalidateRect(hwnd, &prog_rc, FALSE);
+    if (btn_action) {
+      EnableWindow(btn_action, !b);
+      SetWindowTextW(btn_action, b ? tr(L"正在更新…", L"Updating…") : (info.can_in_place_exe_update() ? tr(L"立即更新", L"Update Now") : tr(L"前往下载", L"Download")));
+    }
     if (r) { action = UpdateDialogAction::AppliedAndRestart; close_now(hwnd); }
   }
   bool custom_static_color(HWND c, HDC hdc, LRESULT& out) const override {
@@ -170,45 +84,42 @@ struct UpdateDialogState : DialogBase {
     SetTextColor(hdc, tg.text); SetBkColor(hdc, tg.card); out = reinterpret_cast<LRESULT>(tg.br_card); return true;
   }
   bool is_danger_static(HWND c) const override { if (c != lbl_status) return false; std::lock_guard<std::mutex> lk(mu); return is_error; }
-  void on_destroy(HWND) override { cancel->store(true); }
 };
 
 void start_in_place_update_worker(HWND hwnd, std::shared_ptr<UpdateDialogState> st) {
-  auto cancel = st->cancel = std::make_shared<std::atomic<bool>>(false);
-  auto post = [hwnd, st](bool busy, bool err, float prog, std::wstring txt, bool restart = false) {
-    { std::lock_guard<std::mutex> lk(st->mu); st->busy = busy; st->is_error = err; st->progress = prog; st->status_text = std::move(txt); st->finished_restart = restart; }
+  auto post = [hwnd, st](bool busy, bool err, std::wstring txt, bool restart = false) {
+    { std::lock_guard<std::mutex> lk(st->mu); st->busy = busy; st->is_error = err; st->status_text = std::move(txt); st->finished_restart = restart; }
     if (st->alive.load() && IsWindow(hwnd)) PostMessageW(hwnd, WM_APP_UPD_STATE, 0, 0);
   };
-  post(true, false, 0.0f, tr(L"正在连接下载服务器…", L"Connecting to download server…"));
-  st->sync_ui(hwnd);
+  post(true, false, tr(L"正在下载并校验更新…", L"Downloading and verifying update…"));
   UpdateInfo info = st->info;
-  std::thread([cancel, info, post]() {
+  std::thread([info, post]() {
     wchar_t cur_buf[4096]{}; DWORD cn = GetModuleFileNameW(nullptr, cur_buf, 4096);
     std::wstring cur_exe = (cn > 0 && cn < 4096) ? std::wstring(cur_buf, cn) : L"";
-    std::error_code ec; std::wstring fname = L"muziko_update_" + std::to_wstring(GetCurrentProcessId()) + L".exe.tmp";
+    std::error_code ec;
     std::filesystem::path temp_p;
-    bool dir_writable = false;
     if (!cur_exe.empty()) {
-      auto same = std::filesystem::path(cur_exe).parent_path() / fname;
+      auto same = std::filesystem::path(cur_exe).parent_path() / (L".muziko_dl_" + std::to_wstring(GetCurrentProcessId()) + L".tmp");
       if (std::ofstream probe(same, std::ios::binary | std::ios::trunc); probe.is_open()) {
-        probe.close(); std::filesystem::remove(same, ec); temp_p = same; dir_writable = true;
+        probe.close(); std::filesystem::remove(same, ec); temp_p = same;
       }
     }
-    if (!dir_writable) {
-      post(false, true, 0.0f, tr(L"当前安装目录不可写，请点击「查看发布页」手动下载更新", L"Install folder is not writable. Please open Release Page to download manually."));
+    if (temp_p.empty()) {
+      post(false, true, tr(L"当前安装目录不可写，请点击「查看发布页」手动下载更新", L"Install folder is not writable. Please open Release Page to download manually."));
       return;
     }
     std::string err;
-    bool ok = download_and_verify_winhttp(info.download_url, temp_p.wstring(), info.asset_size, info.sha256, cancel, [&](int64_t got, int64_t total) {
-      float p = total > 0 ? std::clamp(static_cast<float>(got) / total, 0.0f, 1.0f) : 0.0f;
-      post(true, false, p, std::wstring(tr(L"正在下载更新 ", L"Downloading ")) +
-          (total > 0 ? std::to_wstring(static_cast<int>(std::lround(p * 100.0f))) + L"% (" + format_bytes_w(got) + L" / " + format_bytes_w(total) + L")" : format_bytes_w(got)));
-    }, err);
-    if (!ok) { post(false, !cancel->load(), 0.0f, utf8_to_wide(err.empty() ? tr_u8("下载失败", "Download failed") : err)); return; }
-    if (cancel->load()) { std::filesystem::remove(temp_p, ec); post(false, false, 0.0f, tr(L"已取消更新", L"Update cancelled")); return; }
-    post(true, false, 1.0f, tr(L"校验通过，正在准备替换并重启…", L"Verified. Preparing to restart…"));
-    if (!launch_in_place_update_script(temp_p.wstring(), cur_exe, err)) { std::filesystem::remove(temp_p, ec); post(false, true, 0.0f, utf8_to_wide(err)); return; }
-    post(false, false, 1.0f, tr(L"正在重启应用…", L"Restarting…"), true);
+    if (!MuzikoClient().download_update(info.download_url, wide_to_utf8(temp_p.wstring()), info.sha256, err)) {
+      std::filesystem::remove(temp_p, ec);
+      post(false, true, utf8_to_wide(err.empty() ? tr_u8("下载失败", "Download failed") : err));
+      return;
+    }
+    if (!launch_self_updater(temp_p.wstring(), cur_exe, err)) {
+      std::filesystem::remove(temp_p, ec);
+      post(false, true, utf8_to_wide(err));
+      return;
+    }
+    post(false, false, tr(L"正在重启应用…", L"Restarting…"), true);
   }).detach();
 }
 
@@ -277,11 +188,11 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       st->f_ver_small = st->fonts.add(12, st->dpi, FW_SEMIBOLD);
       HFONT f2 = st->fonts.add(13, st->dpi), f3 = st->fonts.add(12, st->dpi);
       RECT cli{}; GetClientRect(hwnd, &cli);
-      int pad = S(20), cw = cli.right - pad * 2, bh = S(34), sh = S(18), ph = S(6), in = S(12);
-      int fy = cli.bottom - pad - bh, py = fy - S(14) - ph, sy = py - S(6) - sh;
+      int pad = S(20), cw = cli.right - pad * 2, bh = S(34), sh = S(32), in = S(12);
+      int fy = cli.bottom - pad - bh, sy = fy - S(8) - sh;
       st->ver_card_rc = {pad, S(14), pad + cw, S(76)};
-      st->notes_rc = {pad, st->ver_card_rc.bottom + S(12), pad + cw, std::max<int>(st->ver_card_rc.bottom + S(100), sy - S(10))};
-      std::string notes_md = st->info.release_notes.empty() ? tr_u8("暂无更新说明。", "No release notes provided.") : normalize_release_notes(st->info.release_notes);
+      st->notes_rc = {pad, st->ver_card_rc.bottom + S(12), pad + cw, std::max<int>(st->ver_card_rc.bottom + S(100), sy - S(8))};
+      std::string notes_md = st->info.release_notes.empty() ? tr_u8("暂无更新说明", "No release notes") : normalize_release_notes(st->info.release_notes);
       static HMODULE msftedit = LoadLibraryW(L"Msftedit.dll");
       int nx = st->notes_rc.left + in, ny = st->notes_rc.top + in, nw = st->notes_rc.right - st->notes_rc.left - in * 2, nh = st->notes_rc.bottom - st->notes_rc.top - in * 2;
       if (msftedit) st->ed_notes = CreateWindowExW(0, MSFTEDIT_CLASS, L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, nx, ny, nw, nh, hwnd, nullptr, nullptr, nullptr);
@@ -295,8 +206,7 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
         st->ed_notes = mk_ctrl(hwnd, L"EDIT", notes.c_str(), WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, nx, ny, nw, nh, f2);
       }
       if (st->ed_notes) SetWindowTheme(st->ed_notes, st->tg.is_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
-      st->lbl_status = mk_static(hwnd, *st, L"", pad, sy, cw, sh, f3, false, true, SS_ENDELLIPSIS);
-      st->prog_rc = {pad, py, pad + cw, py + ph};
+      st->lbl_status = mk_static(hwnd, *st, L"", pad, sy, cw, sh, f3, false, true);
       int gap = S(8), w_ign = is_zh() ? S(96) : S(92), w_rel = is_zh() ? S(96) : S(112), w_act = is_zh() ? S(100) : S(114);
       HFONT bf = f2;
       if (w_ign + w_rel + w_act + gap * 2 > cw) {
@@ -356,16 +266,6 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       SelectObject(hdc, old_f);
 
       draw_round_box(hdc, st->notes_rc, S(14), st->tg.card, st->tg.border, 1.0f);
-      float prog = 0.0f; bool busy = false; { std::lock_guard<std::mutex> lk(st->mu); prog = st->progress; busy = st->busy; }
-      if (busy || prog > 0.0f) {
-        int rad = std::max<int>(2, (st->prog_rc.bottom - st->prog_rc.top) / 2);
-        draw_round_box(hdc, st->prog_rc, rad, st->tg.border, st->tg.border, 0.0f);
-        if (prog > 0.0f) {
-          RECT frc = st->prog_rc;
-          frc.right = std::min<int>(st->prog_rc.right, st->prog_rc.left + std::max<int>(rad * 2, static_cast<int>(std::lround((st->prog_rc.right - st->prog_rc.left) * std::clamp(prog, 0.0f, 1.0f)))));
-          draw_round_box(hdc, frc, rad, st->tg.accent, st->tg.accent, 0.0f);
-        }
-      }
       return 0;
     }
     case WM_DRAWITEM:
@@ -377,14 +277,13 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
       break;
     case WM_COMMAND: {
       int id = LOWORD(wp);
-      if (id == IDCANCEL) { bool b = false; { std::lock_guard<std::mutex> lk(st->mu); b = st->busy; } if (b) st->cancel->store(true); else st->close_now(hwnd); return 0; }
-      if (id == kIdUpdIgnore) { st->action = UpdateDialogAction::IgnoreVersion; st->close_now(hwnd); return 0; }
+      if (id == IDCANCEL) { if (st->can_close()) st->close_now(hwnd); return 0; }
+      if (id == kIdUpdIgnore) { if (!st->can_close()) return 0; st->action = UpdateDialogAction::IgnoreVersion; st->close_now(hwnd); return 0; }
       if (id == kIdUpdRelease) { open_http_url_u8(hwnd, st->info.release_url); return 0; }
       if (id == kIdUpdAction) {
-        bool b = false; { std::lock_guard<std::mutex> lk(st->mu); b = st->busy; }
-        if (b) { st->cancel->store(true); return 0; }
+        if (!st->can_close()) return 0;
         if (st->info.can_in_place_exe_update()) start_in_place_update_worker(hwnd, st);
-        else { open_http_url_u8(hwnd, !st->info.download_url.empty() ? st->info.download_url : st->info.release_url); st->close_now(hwnd); }
+        else open_http_url_u8(hwnd, "https://muziko.me/#download");
         return 0;
       }
       break;
@@ -398,7 +297,7 @@ LRESULT update_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::
 
 UpdateDialogAction show_update_dialog(HWND owner, const UpdateInfo& info) {
   auto st = std::make_shared<UpdateDialogState>(); st->info = info;
-  run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 500, 420, WS_POPUP | WS_CAPTION | WS_SYSMENU, st);
+  run_modal_dialog(owner, L"MuzikoUpdateDlg", modal_wnd_proc<UpdateDialogState, update_dialog_msg>, tr(L"发现新版本", L"Update Available"), 500, 620, WS_POPUP | WS_CAPTION | WS_SYSMENU, st, 0, true);
   return st->action;
 }
 

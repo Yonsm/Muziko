@@ -843,4 +843,11 @@ bool MuzikoClient::check_update(bool force, UpdateInfo& out, std::string& err) {
   return true;
 }
 
+bool MuzikoClient::download_update(const std::string& url, const std::string& dest_path,
+                                   const std::string& sha256, std::string& err) {
+  json::Object args{{"url", url}, {"destPath", dest_path}, {"sha256", sha256}};
+  json::Value res;
+  return invoke("update_download", std::move(args), res, err);
+}
+
 }  // namespace muziko
