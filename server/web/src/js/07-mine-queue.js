@@ -288,7 +288,7 @@
       btn.classList.toggle('active', btn.id === 'embFav' && isOn);
       const svg = btn.querySelector('svg');
       if (svg) svg.classList.toggle('ico-fill', isOn);
-      btn.title = isOn ? tr('取消收藏', 'Remove from favorites') : tr('收藏', 'Favorite');
+      btn.title = isOn ? tr('取消收藏', 'Remove favorite') : tr('收藏', 'Favorite');
     });
     if ($('embFav')) {
       const lbl = $('embFav').querySelector('.np-tool-lbl');
@@ -481,7 +481,7 @@
         '<div class="row-art">' + artHTML + (isPlaying ? '<div class="eq-overlay"><span class="eq"><i></i><i></i><i></i></span></div>' : '') + '</div>' +
         '<div class="row-info"><div class="row-title"></div><div class="row-sub"></div></div>' +
         vipHTML +
-        '<div class="row-actions"><button type="button" class="drag-handle" data-act="drag" title="' + tr('拖动排序', 'Drag to reorder') + '">' + SVG_GRIP + '</button><button class="icon-btn" type="button" data-act="m" title="' + tr('更多操作', 'More') + '">' + SVG_MORE + '</button></div>';
+        '<div class="row-actions"><button type="button" class="drag-handle" data-act="drag" title="' + tr('拖拽排序', 'Drag to reorder') + '">' + SVG_GRIP + '</button><button class="icon-btn" type="button" data-act="m" title="' + tr('更多操作', 'More') + '">' + SVG_MORE + '</button></div>';
       if (picSrc) row.querySelector('.row-art img').src = picSrc;
       row.querySelector('.row-title').textContent = item.title;
       row.querySelector('.row-sub').textContent = item.kind === 'podcast' ? podcastEpisodeSub(item) : (item.artist || (item.kind === 'radio' ? tr('网络电台', 'Radio') : tr('曲库', 'Library')));

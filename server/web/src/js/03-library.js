@@ -142,7 +142,7 @@
       const btn = $('btnLocalLoadMore');
       if (view !== localView || !btn || btn.disabled) return;
       btn.disabled = true;
-      btn.textContent = tr('加载中...', 'Loading...');
+      btn.textContent = tr('加载中…', 'Loading…');
       if (loadMoreObs.localLoadMoreWrap) { loadMoreObs.localLoadMoreWrap.disconnect(); delete loadMoreObs.localLoadMoreWrap; }
       try {
         if (end === view.list.length) {

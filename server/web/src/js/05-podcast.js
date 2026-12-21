@@ -576,7 +576,7 @@
     }
   }
   async function addPodcastFromPaste(q) {
-    showToast(tr('正在解析播客地址...', 'Resolving podcast URL...'));
+    showToast(tr('正在解析播客地址…', 'Resolving podcast URL…'));
     try {
       const data = await rpc('podcast_resolve', { input: q, limit: 15 }, undefined, getApiTimeoutMs());
       if (data.mode === 'list') {

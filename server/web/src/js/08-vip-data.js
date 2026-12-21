@@ -178,7 +178,7 @@
         img.removeAttribute('src');
       }
     }
-    if (st) { st.classList.remove('is-warn'); st.textContent = tr('正在获取二维码...', 'Loading QR code...'); }
+    if (st) { st.classList.remove('is-warn'); st.textContent = tr('正在获取二维码…', 'Loading QR code…'); }
     try {
       const d = await rpc('vip_qr_start', { platform });
       if (myGen !== qrGen || !$('vipModal') || !$('vipModal').classList.contains('open')) return;
@@ -639,7 +639,7 @@
     } else if (kind === 'sources') {
       closeOverlay($('srcModal'));
       if (res.health) return !!applySourcesReload(res.health);
-      showToast(tr('已更新动态音源', 'Dynamic sources updated'));
+      showToast(tr('音源配置已更新', 'Sources updated'));
     }
     return false;
   }
@@ -743,7 +743,7 @@
       showToast(formatApiError(err, tr('清除', 'Clear')), true);
       return;
     }
-    showToast(tr('已清除本地数据', 'Local data cleared'));
+    showToast(tr('已清除本机数据', 'Local data cleared'));
     setTimeout(() => location.reload(), 400);
   }
   if ($('btnMore')) $('btnMore').onclick = (e) => {
@@ -823,8 +823,8 @@
     } catch (_) {}
     renderProxyToggle();
     showToast(state.forceProxy
-      ? tr('已开启服务端代理（所有音频经服务端转发）', 'Server proxy enabled (all audio via server)')
-      : tr('已关闭服务端代理（恢复直连）', 'Server proxy disabled (direct playback)'));
+      ? tr('已开启服务端代理', 'Server proxy enabled')
+      : tr('已关闭服务端代理', 'Server proxy disabled'));
   }
   renderProxyToggle();
   if ($('btnProxyToggle')) $('btnProxyToggle').onclick = () => setForceProxy(!state.forceProxy);
