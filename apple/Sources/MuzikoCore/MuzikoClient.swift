@@ -33,7 +33,7 @@ public actor MuzikoClient {
     // MARK: - 检查更新
     public func checkUpdate(clientVersion: String = "", force: Bool = false) async throws -> UpdateCheckResult {
         #if os(macOS)
-        var args: [String: Any] = ["platform": "macos", "packageType": "dmg"]
+        var args: [String: Any] = ["platform": "macos", "packageType": "zip"]
         #else
         var args: [String: Any] = ["platform": "ios"]
         #endif
