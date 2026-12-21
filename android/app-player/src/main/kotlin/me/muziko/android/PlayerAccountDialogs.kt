@@ -303,7 +303,7 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true, preloadedAb
         settingsCard.addView(aboutCustomRow(tr("服务代理", "Server Proxy"), th) {
             settingPill(if (proxyOn) tr("开启", "On") else tr("关闭", "Off"), active = proxyOn, dot = true) {
                 val next = !proxyOn; playerService?.engine?.forceProxy = next; if (playerService == null) userStore.setForceProxy(next)
-                toast(if (next) tr("已开启服务端代理", "Server proxy enabled") else tr("已关闭服务端代理，恢复直连", "Server proxy disabled")); showAboutDialog(animate = false)
+                toast(if (next) tr("已开启服务端代理", "Server proxy enabled") else tr("已关闭服务端代理", "Server proxy disabled")); showAboutDialog(animate = false)
             }
         })
     }
@@ -469,7 +469,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean, preloaded: M
                 render(focusTag, false)
             }.onFailure { e ->
                 render(focusTag, false)
-                toast(e.message ?: tr("操作失败", "Failed"), isError = true)
+                toast(e.message ?: tr("操作失败", "Operation failed"), isError = true)
             }
         }
         busy = true
@@ -621,7 +621,7 @@ internal fun PlayerActivity.showSourcesDialog(initialEdit: Boolean, preloaded: M
                         saving = false; cancelDim()
                         if (dlgRef?.isShowing != true) return@post
                         syncActions()
-                        toast(e.message ?: tr("操作失败", "Failed"), isError = true)
+                        toast(e.message ?: tr("操作失败", "Operation failed"), isError = true)
                     }
                 }
             }
@@ -1022,7 +1022,7 @@ internal fun PlayerActivity.showVipDialog(initialPlatform: String? = null) {
                                         sessionId = ""; qrIv.alpha = 0.2f
                                         qrStatusTv.setTextColor(th.danger); qrStatusTv.setTypeface(null, Typeface.BOLD)
                                         qrStatusTv.background = roundRect(alphaColor(th.danger, 0.12f), dp(10)); qrStatusTv.setPadding(dp(12), dp(8), dp(12), dp(8))
-                                        qrStatusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换上方其他登录方式", "QR login blocked — try another sign-in method") }
+                                        qrStatusTv.text = pr.message.ifEmpty { tr("扫码受限，请切换上方其他登录方式", "QR login blocked — switch to another tab above") }
                                     }
                                     "ok" -> {
                                         sessionId = ""
@@ -1571,7 +1571,7 @@ internal fun PlayerActivity.applyTransferImported(kind: String, health: ServerFe
         }
         "sources" -> {
             if (health != null) return applySourcesReload(health, newVips ?: vips)
-            toast(tr("已更新动态音源", "Dynamic sources updated"))
+            toast(tr("音源配置已更新", "Sources updated"))
         }
     }
     return false
@@ -1682,9 +1682,9 @@ private fun PlayerActivity.showTransferDialog(kind: String, defaultTab: String =
     startQrRef = ::startQr
 
     val textHint = when (kind) {
-        "vip" -> tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste below (contains credentials)")
+        "vip" -> tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste Tianshu / JSON below (contains credentials)")
         "sources" -> tr("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入", "Copy sources Tianshu to another device, or paste Tianshu / JSON / URL below")
-        else -> tr("复制用户数据天书到其他设备，或在下方粘贴天书 / JSON 导入", "Copy user data Tianshu to another device, or paste below")
+        else -> tr("复制用户数据天书到其他设备，或在下方粘贴天书 / JSON 导入", "Copy user data Tianshu to another device, or paste Tianshu / JSON below")
     }
     textPanel.addView(TextView(this).apply { text = textHint; textSize = 12.5f; setTextColor(th.text2) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
     val input = EditText(this).apply {
@@ -1777,7 +1777,7 @@ private fun PlayerActivity.confirmAndClearPersonalData() = showConfirmDialog(
             if (!isUiAlive()) return@post
             res.onSuccess {
                 applyImportedState(keepTab = true)
-                toast(tr("已清空本机数据", "Local data cleared"))
+                toast(tr("已清除本机数据", "Local data cleared"))
             }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("清空失败", "Clear failed"), isError = true) }
         }
     }

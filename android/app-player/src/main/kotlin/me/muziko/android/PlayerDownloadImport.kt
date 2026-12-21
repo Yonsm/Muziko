@@ -19,7 +19,7 @@ private fun PlayerActivity.showCreateAndAddPlaylistDialog(track: TrackItem) {
             userStore.createPlaylist(name).onSuccess { pl ->
                 userStore.addToPlaylist(pl.id, track)
                 main.post { toast(tr("已加入歌单：${pl.name}", "Added to playlist: ${pl.name}")) }
-            }.onFailure { e -> main.post { toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("创建歌单失败", "Failed to create playlist"), isError = true) } }
+            }.onFailure { e -> main.post { toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("创建歌单失败", "Create playlist failed"), isError = true) } }
         }
     }
 }
@@ -96,7 +96,7 @@ internal fun PlayerActivity.showCreatePlaylistDialog(initialTracks: List<TrackIt
                 } else {
                     toast(tr("已存为歌单「${pl.name}」（${initialTracks.size} 首）", "Saved \"${pl.name}\" (${initialTracks.size} tracks)"))
                 }
-            }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("创建歌单失败", "Failed to create playlist"), isError = true) }
+            }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("创建歌单失败", "Create playlist failed"), isError = true) }
         }
     }
 }
@@ -117,11 +117,11 @@ internal fun PlayerActivity.showRenamePlaylistDialog(pl: PlaylistInfo) = showInp
     }
 }
 
-internal fun PlayerActivity.confirmDeletePlaylist(pl: PlaylistInfo) = showConfirmDialog(tr("删除歌单", "Delete Playlist"), tr("确定删除歌单「${pl.name}」吗？", "Delete playlist \"${pl.name}\"? This cannot be undone."), tr("删除", "Delete")) {
+internal fun PlayerActivity.confirmDeletePlaylist(pl: PlaylistInfo) = showConfirmDialog(tr("删除歌单", "Delete Playlist"), tr("确定删除歌单「${pl.name}」？此操作不可撤销。", "Delete playlist \"${pl.name}\"? This cannot be undone."), tr("删除", "Delete")) {
     runIo {
         val res = userStore.deletePlaylist(pl.id)
         main.post {
-            res.onSuccess { toast(tr("已删除歌单", "Playlist deleted")) }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("删除歌单失败", "Delete failed"), isError = true) }
+            res.onSuccess { toast(tr("已删除歌单", "Playlist deleted")) }.onFailure { e -> toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("删除歌单失败", "Delete playlist failed"), isError = true) }
         }
     }
 }
@@ -215,13 +215,13 @@ internal fun PlayerActivity.enqueueDownloads(tracks: List<TrackItem>, dir: Strin
     if (!features.canWriteLibrary) return
     val candidates = tracks.filter { it.isDownloadable }.distinctBy { it.key }
     if (candidates.isEmpty()) {
-        toast(tr("当前列表中没有可下载的在线曲目", "No downloadable online tracks in this list"))
+        toast(tr("没有可下载的在线曲目", "No downloadable online tracks"))
         return
     }
     val existingKeys = downloadQueue.mapTo(HashSet()) { it.key }.apply { activeDownloadKey?.let(::add) }
     val pending = candidates.filter { !existingKeys.contains(it.key) }
     if (pending.isEmpty()) {
-        toast(tr("所选曲目已在下载队列中", "Selected tracks are already queued"))
+        toast(tr("所选曲目已在下载队列中", "Already in download queue"))
         return
     }
     val checkAndConfirm = {
@@ -325,7 +325,7 @@ private fun PlayerActivity.processNextDownload(seq: Int) {
         if (ok + skipped + fail > 0) {
             val parts = ArrayList<String>()
             if (ok > 0) parts.add(tr("成功 $ok 首", "$ok downloaded"))
-            if (skipped > 0) parts.add(tr("已存在 $skipped 首", "$skipped existing"))
+            if (skipped > 0) parts.add(tr("已存在 $skipped 首", "$skipped skipped"))
             if (fail > 0) parts.add(tr("失败 $fail 首", "$fail failed"))
             val base = if (parts.size == 1 && skipped == 1) tr("该曲目已存在", "Track already exists") else tr("下载完成：${parts.joinToString("，")}", "Download finished: ${parts.joinToString(", ")}")
             toast(if (fail > 0 && ok == 0 && errMsg.isNotEmpty()) "$base ($errMsg)" else base, isError = fail > 0 && ok == 0)

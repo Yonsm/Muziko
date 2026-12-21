@@ -974,7 +974,7 @@ class PlayerActivity : Activity() {
                 if (reopened) userStore.reloadFromCore()
                 main.post { connectAndLoad() }
             } catch (e: Throwable) {
-                main.post { toast(tr("音频服务启动失败：${e.message}", "Core start failed: ${e.message}"), isError = true) }
+                main.post { toast(tr("服务启动失败：${e.message}", "Core start failed: ${e.message}"), isError = true) }
             }
         }
     }

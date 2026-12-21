@@ -977,7 +977,7 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     }
     miniSleepBtn = dockIcon(tr("睡眠定时", "Sleep timer"), opt = true) {
         val mins = playerService?.engine?.cycleSleepTimer() ?: return@dockIcon
-        toast(if (mins == 0) tr("已关闭睡眠定时", "Sleep timer off") else tr("${mins} 分钟后自动暂停", "Pause in ${mins}m"))
+        toast(if (mins == 0) tr("已关闭睡眠定时", "Sleep timer off") else tr("${mins} 分钟后自动暂停", "Pause in ${mins} min"))
         updateMiniPlayer()
     }
     miniLyricBtn = dockIcon(tr("同步歌词", "Lyrics"), opt = true) {

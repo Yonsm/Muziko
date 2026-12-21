@@ -469,7 +469,7 @@ internal fun PlayerActivity.enterPodcastChannel(feed: PodcastFeed, openQueue: Bo
                     podcastListFeeds = podcastListFeeds.filterNot { it.url == feed.url }
                     podcastFeeds = podcastFeeds.filterNot { it.url == feed.url }
                     if (activeTab == "podcast") renderPodcastTab()
-                    toast(tr("该播客暂无内容，已隐藏", "No episodes found, hidden"))
+                    toast(tr("该播客暂无内容，已隐藏", "No episodes — hidden"))
                     return@post
                 }
                 playTracks(eps, pickPodcastResumeIndex(eps))
@@ -534,7 +534,7 @@ internal fun PlayerActivity.enterPlaylist(pl: TrackItem, openQueue: Boolean = tr
 }
 
 private fun PlayerActivity.openOnlinePlaylistFromPaste(input: String) {
-    toast(tr("正在解析歌单链接…", "Resolving playlist link…"))
+    toast(tr("正在解析歌单链接…", "Resolving playlist URL…"))
     runIo {
         try {
             val (pl, tracks) = client.fetchOnlinePlaylistDetail(input = input, limit = 500, offset = 0)
@@ -714,7 +714,7 @@ internal fun PlayerActivity.toggleFavorite(track: TrackItem) {
                 val label = if (track.kind == "radio") tr("电台", " radio") else ""
                 toast(if (nowFav) tr("已收藏${label}：${track.title}", "Favorited${label}: ${track.title}") else tr("已取消收藏${label}：${track.title}", "Removed favorite${label}: ${track.title}"))
             }.onFailure { e ->
-                toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("保存收藏失败", "Favorite failed"), isError = true)
+                toast(e.message?.takeIf { it.isNotEmpty() } ?: tr("收藏失败", "Favorite failed"), isError = true)
             }
         }
     }
@@ -1107,7 +1107,7 @@ internal fun PlayerActivity.showTrackContextMenu(anchor: View, dataIdx: Int, que
             val r = eng?.enqueueNext(item)
             if (r == 1 || r == 2) activeQueueTitle = ""
             when (r) {
-                1 -> toast(tr("已加入队列：${item.title}", "Added to queue: ${item.title}"))
+                1 -> toast(tr("已加入队列：${item.title}", "Queued: ${item.title}"))
                 2 -> toast(tr("下一首播放：${item.title}", "Playing next: ${item.title}"))
                 0 -> toast(tr("当前正在播放：${item.title}", "Already playing: ${item.title}"))
             }
