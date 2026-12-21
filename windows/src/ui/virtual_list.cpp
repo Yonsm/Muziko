@@ -510,7 +510,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       empty_action_rc_ = D2D1::RectF(cx - 60.0f, cy + 24.0f, cx + 60.0f, cy + 60.0f);
       brush->SetColor(theme.accent);
       dc->FillRoundedRectangle(D2D1::RoundedRect(empty_action_rc_, 18.0f, 18.0f), brush);
-      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
+      brush->SetColor(theme.accent_fg);
       const wchar_t* retry_txt = tr(L"重试", L"Retry");
       dc->DrawText(retry_txt, static_cast<UINT32>(wcslen(retry_txt)), empty_fmt_.Get(), empty_action_rc_, brush);
     } else if (!empty_action_label_.empty()) {
@@ -522,7 +522,7 @@ void VirtualList::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
       empty_action_rc_ = D2D1::RectF(cx - 68.0f, cy + 4.0f, cx + 68.0f, cy + 40.0f);
       brush->SetColor(theme.accent);
       dc->FillRoundedRectangle(D2D1::RoundedRect(empty_action_rc_, 18.0f, 18.0f), brush);
-      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f));
+      brush->SetColor(theme.accent_fg);
       dc->DrawText(empty_action_label_.c_str(), static_cast<UINT32>(empty_action_label_.size()),
                    empty_fmt_.Get(), empty_action_rc_, brush);
     } else {

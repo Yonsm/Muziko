@@ -911,9 +911,9 @@ void MainWindow::on_command(WORD id) {
     user_store_.theme = name; user_store_.save(); apply_theme(); invalidate();
   };
 
-  if (id >= kCmdThemeAuto && id <= kCmdThemeMintAuto) {
-    static const char* kNames[] = {"auto", "porcelain", "mint", "paper", "obsidian", "forest", "mint-auto"};
-    set_theme(kNames[id - kCmdThemeAuto]);
+  if (id >= kCmdThemeGoldAuto && id <= kCmdThemeForest) {
+    static const char* kNames[] = {"gold-auto", "paper", "gold", "auto", "porcelain", "obsidian", "mint-auto", "mint", "forest"};
+    set_theme(kNames[id - kCmdThemeGoldAuto]);
     return;
   }
   if (id >= kCmdQualStandard && id <= kCmdQualLossless) {
@@ -961,18 +961,18 @@ void MainWindow::on_command(WORD id) {
         HWND host = about_hwnd ? about_hwnd : hwnd_;
         if (lcmd.rfind(L"theme:", 0) == 0) {
           const auto& cur_t = user_store_.theme;
-          bool green = (cur_t == "mint" || cur_t == "forest" || cur_t == "mint-auto");
-          bool paper = (cur_t == "paper");
-          int mode = (cur_t == "porcelain" || cur_t == "mint") ? 0 : ((cur_t == "obsidian" || cur_t == "forest") ? 1 : 2);
-          static const char* kPair[2][3] = {{"porcelain", "obsidian", "auto"}, {"mint", "forest", "mint-auto"}};
-          if (lcmd == L"theme:fam_red") { set_theme(kPair[0][paper ? 2 : mode]); return true; }
-          if (lcmd == L"theme:fam_green") { set_theme(kPair[1][paper ? 2 : mode]); return true; }
-          if (lcmd == L"theme:paper") { set_theme("paper"); return true; }
-          if (!paper && lcmd == L"theme:mode_light") { set_theme(kPair[green ? 1 : 0][0]); return true; }
-          if (!paper && lcmd == L"theme:mode_dark") { set_theme(kPair[green ? 1 : 0][1]); return true; }
-          if (!paper && lcmd == L"theme:mode_auto") { set_theme(kPair[green ? 1 : 0][2]); return true; }
-          if (lcmd == L"theme:auto" || lcmd == L"theme:porcelain" || lcmd == L"theme:mint" ||
-              lcmd == L"theme:obsidian" || lcmd == L"theme:forest" || lcmd == L"theme:mint-auto") {
+          int fam = (cur_t == "mint" || cur_t == "forest" || cur_t == "mint-auto") ? 2 : ((cur_t == "paper" || cur_t == "gold" || cur_t == "gold-auto") ? 0 : 1);
+          int mode = (cur_t == "paper" || cur_t == "porcelain" || cur_t == "mint") ? 0 : ((cur_t == "gold" || cur_t == "obsidian" || cur_t == "forest") ? 1 : 2);
+          static const char* kPair[3][3] = {{"paper", "gold", "gold-auto"}, {"porcelain", "obsidian", "auto"}, {"mint", "forest", "mint-auto"}};
+          if (lcmd == L"theme:fam_gold") { set_theme(kPair[0][mode]); return true; }
+          if (lcmd == L"theme:fam_red") { set_theme(kPair[1][mode]); return true; }
+          if (lcmd == L"theme:fam_green") { set_theme(kPair[2][mode]); return true; }
+          if (lcmd == L"theme:mode_light") { set_theme(kPair[fam][0]); return true; }
+          if (lcmd == L"theme:mode_dark") { set_theme(kPair[fam][1]); return true; }
+          if (lcmd == L"theme:mode_auto") { set_theme(kPair[fam][2]); return true; }
+          if (lcmd == L"theme:gold-auto" || lcmd == L"theme:paper" || lcmd == L"theme:gold" ||
+              lcmd == L"theme:auto" || lcmd == L"theme:porcelain" || lcmd == L"theme:obsidian" ||
+              lcmd == L"theme:mint-auto" || lcmd == L"theme:mint" || lcmd == L"theme:forest") {
             set_theme(wide_to_utf8(lcmd.substr(6))); return true;
           }
           return false;

@@ -573,7 +573,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETTINGCHANGE: {
       const wchar_t* area = reinterpret_cast<const wchar_t*>(lp);
       bool is_color_set = (area && _wcsicmp(area, L"ImmersiveColorSet") == 0);
-      bool is_auto_theme = (user_store_.theme.empty() || user_store_.theme == "auto" || user_store_.theme == "mint-auto");
+      bool is_auto_theme = (user_store_.theme.empty() || user_store_.theme == "gold-auto" || user_store_.theme == "auto" || user_store_.theme == "mint-auto");
       if (is_color_set || is_auto_theme) {
         ThemePalette next = resolve_theme(user_store_.theme);
         if (next.id != theme_.id || next.is_dark != theme_.is_dark) {

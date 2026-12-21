@@ -36,13 +36,15 @@ inline constexpr WORD kCmdTrayNext = 5003;
 inline constexpr WORD kCmdTrayQuit = 5004;
 inline constexpr WORD kCmdTrayPrev = 5005;
 
-inline constexpr WORD kCmdThemeAuto = 5100;
-inline constexpr WORD kCmdThemePorcelain = 5101;
-inline constexpr WORD kCmdThemeMint = 5102;
-inline constexpr WORD kCmdThemePaper = 5103;
-inline constexpr WORD kCmdThemeObsidian = 5104;
-inline constexpr WORD kCmdThemeForest = 5105;
+inline constexpr WORD kCmdThemeGoldAuto = 5100;
+inline constexpr WORD kCmdThemePaper = 5101;
+inline constexpr WORD kCmdThemeGold = 5102;
+inline constexpr WORD kCmdThemeAuto = 5103;
+inline constexpr WORD kCmdThemePorcelain = 5104;
+inline constexpr WORD kCmdThemeObsidian = 5105;
 inline constexpr WORD kCmdThemeMintAuto = 5106;
+inline constexpr WORD kCmdThemeMint = 5107;
+inline constexpr WORD kCmdThemeForest = 5108;
 
 inline constexpr WORD kCmdQualStandard = 5150;
 inline constexpr WORD kCmdQualHigh = 5151;

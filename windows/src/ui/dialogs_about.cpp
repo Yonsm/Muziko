@@ -20,7 +20,7 @@ constexpr UINT_PTR kTimerAboutCopyReset = 710, kTimerAboutCheckSpin = 711;
 constexpr UINT kMsgAboutCheckDone = WM_APP + 74;
 
 enum AboutCtrlId : int {
-  kIdAboutThemeRed = 5001, kIdAboutThemeGreen, kIdAboutThemePaper, kIdAboutThemeLight, kIdAboutThemeDark, kIdAboutThemeAuto,
+  kIdAboutThemeGold = 5001, kIdAboutThemeRed, kIdAboutThemeGreen, kIdAboutThemeLight, kIdAboutThemeDark, kIdAboutThemeAuto,
   kIdAboutQualStd = 5010, kIdAboutQualHigh, kIdAboutQualLossless,
   kIdAboutCloseSmart = 5020, kIdAboutCloseTray, kIdAboutCloseExit,
   kIdAboutSrcManage = 5030, kIdAboutSrcTransfer, kIdAboutVipManage, kIdAboutVipTransfer, kIdAboutUserClear, kIdAboutUserTransfer,
@@ -47,17 +47,17 @@ struct AboutDialogState : DialogBase {
   UpdateInfo check_result{}, available_update_info{};
   std::vector<RECT> card_rects, sep_rects, seg_rects;
   RECT theme_bar_rc{}, theme_sep_rc{};
-  HWND lbl_theme_name = nullptr, btn_mode_light = nullptr, btn_mode_dark = nullptr, btn_mode_auto = nullptr, btn_copy_core = nullptr, btn_proxy = nullptr, lbl_music_dir = nullptr, btn_check_update = nullptr, lbl_check_status = nullptr;
+  HWND lbl_theme_name = nullptr, btn_copy_core = nullptr, btn_proxy = nullptr, lbl_music_dir = nullptr, btn_check_update = nullptr, lbl_check_status = nullptr;
   bool is_danger_static(HWND c) const override { return c == lbl_check_status && check_status_err; }
   void on_destroy(HWND hwnd) override {
     KillTimer(hwnd, kTimerAboutCopyReset); KillTimer(hwnd, kTimerAboutCheckSpin);
   }
 };
 
-std::string about_theme_family(const std::string& t) { return (t == "mint" || t == "forest" || t == "mint-auto") ? "green" : (t == "paper" ? "paper" : "red"); }
-int about_theme_mode(const std::string& t) { return (t == "porcelain" || t == "mint") ? 0 : ((t == "obsidian" || t == "forest") ? 1 : 2); }
+std::string about_theme_family(const std::string& t) { return (t == "mint" || t == "forest" || t == "mint-auto") ? "green" : ((t == "paper" || t == "gold" || t == "gold-auto") ? "gold" : "red"); }
+int about_theme_mode(const std::string& t) { return (t == "paper" || t == "porcelain" || t == "mint") ? 0 : ((t == "gold" || t == "obsidian" || t == "forest") ? 1 : 2); }
 std::string compose_theme_name(const std::string& fam, int mode) {
-  if (fam == "paper") return "paper";
+  if (fam == "gold") return mode == 0 ? "paper" : (mode == 1 ? "gold" : "gold-auto");
   if (fam == "green") return mode == 0 ? "mint" : (mode == 1 ? "forest" : "mint-auto");
   return mode == 0 ? "porcelain" : (mode == 1 ? "obsidian" : "auto");
 }
@@ -70,8 +70,6 @@ std::wstring format_core_url_label(const ServiceSummary& s) {
 }
 
 void about_sync_theme_controls(HWND hwnd, AboutDialogState* st) {
-  BOOL en = (st->cur_theme == "paper") ? FALSE : TRUE;
-  for (HWND b : {st->btn_mode_light, st->btn_mode_dark, st->btn_mode_auto}) if (b) EnableWindow(b, en);
   apply_dark_titlebar(hwnd, st->tg);
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
@@ -170,15 +168,16 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
         int bar_w = dots_w + bar_pad_x * 2, bar_x = ctrl_right - bar_w, bar_y = cur_y + (row_h - bar_h) / 2;
         st->theme_bar_rc = {bar_x, bar_y, bar_x + bar_w, bar_y + bar_h};
         int dx = bar_x + bar_pad_x, dy = bar_y + (bar_h - dot_sz) / 2;
-        for (int id : {kIdAboutThemeRed, kIdAboutThemeGreen, kIdAboutThemePaper}) {
+        for (int id : {kIdAboutThemeRed, kIdAboutThemeGreen, kIdAboutThemeGold}) {
           mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, id, f_small);
-          dx += dot_sz + (id == kIdAboutThemePaper ? sep_gap_l : dot_gap);
+          dx += dot_sz + (id == kIdAboutThemeGold ? sep_gap_l : dot_gap);
         }
         st->theme_sep_rc = {dx, bar_y + S(8), dx + 1, bar_y + bar_h - S(8)};
         dx += 1 + sep_gap_r;
-        st->btn_mode_light = mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, kIdAboutThemeLight, f_small); dx += dot_sz + dot_gap;
-        st->btn_mode_dark = mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, kIdAboutThemeDark, f_small); dx += dot_sz + dot_gap;
-        st->btn_mode_auto = mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, kIdAboutThemeAuto, f_small);
+        for (int id : {kIdAboutThemeLight, kIdAboutThemeDark, kIdAboutThemeAuto}) {
+          mk_btn(hwnd, L"", dx, dy, dot_sz, dot_sz, id, f_small);
+          dx += dot_sz + dot_gap;
+        }
       }
       cur_y += row_h;
 
@@ -294,8 +293,6 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       st->view_h = fitted_cli.bottom - fitted_cli.top;
       st->sb_on_scroll = [s = st.get()](HWND h, int ny) { about_scroll_to(h, s, ny); };
       st->update_overlay_sb(hwnd, st->content_h, st->view_h, 0, 0, false);
-      BOOL en = (st->cur_theme == "paper") ? FALSE : TRUE;
-      for (HWND b : {st->btn_mode_light, st->btn_mode_dark, st->btn_mode_auto}) if (b) EnableWindow(b, en);
       return 0;
     }
     case WM_PAINT: {
@@ -312,11 +309,11 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       if (lp) {
         auto* dis = reinterpret_cast<const DRAWITEMSTRUCT*>(lp); int id = static_cast<int>(dis->CtlID);
         std::string fam = about_theme_family(st->cur_theme); int mode = about_theme_mode(st->cur_theme);
-        if (id >= kIdAboutThemeRed && id <= kIdAboutThemeAuto) {
-          static constexpr COLORREF kSw[6][2] = {{RGB(250, 35, 59), RGB(250, 35, 59)}, {RGB(24, 184, 106), RGB(24, 184, 106)},
-              {RGB(241, 235, 224), RGB(154, 74, 26)}, {RGB(250, 250, 252), RGB(236, 238, 242)}, {RGB(24, 24, 29), RGB(12, 12, 16)}, {RGB(248, 248, 250), RGB(24, 24, 29)}};
-          int idx = id - kIdAboutThemeRed;
-          bool act = (idx == 0 && fam == "red") || (idx == 1 && fam == "green") || (idx == 2 && fam == "paper") || (idx >= 3 && fam != "paper" && mode == idx - 3);
+        if (id >= kIdAboutThemeGold && id <= kIdAboutThemeAuto) {
+          static constexpr COLORREF kSw[6][2] = {{RGB(223, 185, 118), RGB(223, 185, 118)}, {RGB(217, 48, 68), RGB(217, 48, 68)},
+              {RGB(27, 138, 90), RGB(27, 138, 90)}, {RGB(255, 255, 255), RGB(255, 255, 255)}, {RGB(20, 20, 24), RGB(20, 20, 24)}, {RGB(244, 242, 237), RGB(20, 20, 24)}};
+          int idx = id - kIdAboutThemeGold;
+          bool act = (idx == 0 && fam == "gold") || (idx == 1 && fam == "red") || (idx == 2 && fam == "green") || (idx >= 3 && mode == idx - 3);
           draw_theme_swatch(dis, st->tg, kSw[idx][0], kSw[idx][1], act, st->dpi, false); return TRUE;
         }
         if (id == kIdAboutCheckUpdate) {
@@ -437,7 +434,7 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
         return 0;
       }
       static constexpr std::pair<int, const wchar_t*> kCmds[] = {
-          {kIdAboutThemeRed, L"theme:fam_red"}, {kIdAboutThemeGreen, L"theme:fam_green"}, {kIdAboutThemePaper, L"theme:paper"},
+          {kIdAboutThemeGold, L"theme:fam_gold"}, {kIdAboutThemeRed, L"theme:fam_red"}, {kIdAboutThemeGreen, L"theme:fam_green"},
           {kIdAboutThemeLight, L"theme:mode_light"}, {kIdAboutThemeDark, L"theme:mode_dark"}, {kIdAboutThemeAuto, L"theme:mode_auto"},
           {kIdAboutQualStd, L"qual:standard"}, {kIdAboutQualHigh, L"qual:high"}, {kIdAboutQualLossless, L"qual:lossless"},
           {kIdAboutCloseSmart, L"close:smart"}, {kIdAboutCloseTray, L"close:tray"}, {kIdAboutCloseExit, L"close:exit"},
@@ -451,11 +448,11 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
       if (st->on_live_cmd && st->on_live_cmd(hwnd, cmd)) {
         std::string fam = about_theme_family(st->cur_theme); int mode = about_theme_mode(st->cur_theme); bool theme_changed = false;
         switch (id) {
-          case kIdAboutThemeRed: st->cur_theme = compose_theme_name("red", fam == "paper" ? 2 : mode); theme_changed = true; break;
-          case kIdAboutThemeGreen: st->cur_theme = compose_theme_name("green", fam == "paper" ? 2 : mode); theme_changed = true; break;
-          case kIdAboutThemePaper: st->cur_theme = "paper"; theme_changed = true; break;
+          case kIdAboutThemeGold: st->cur_theme = compose_theme_name("gold", mode); theme_changed = true; break;
+          case kIdAboutThemeRed: st->cur_theme = compose_theme_name("red", mode); theme_changed = true; break;
+          case kIdAboutThemeGreen: st->cur_theme = compose_theme_name("green", mode); theme_changed = true; break;
           case kIdAboutThemeLight: case kIdAboutThemeDark: case kIdAboutThemeAuto:
-            if (fam != "paper") { st->cur_theme = compose_theme_name(fam, id - kIdAboutThemeLight); theme_changed = true; } break;
+            st->cur_theme = compose_theme_name(fam, id - kIdAboutThemeLight); theme_changed = true; break;
           case kIdAboutQualStd: st->cur_quality = AudioQuality::Standard; break;
           case kIdAboutQualHigh: st->cur_quality = AudioQuality::High; break;
           case kIdAboutQualLossless: st->cur_quality = AudioQuality::Lossless; break;

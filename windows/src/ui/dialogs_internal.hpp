@@ -63,7 +63,7 @@ struct DialogThemeGdi {
     { D2D1_COLOR_F st_c = pal.border; st_c.a *= is_dark ? 0.65f : 0.55f; seg_track = blend_colorref(st_c, pal.bg); }
     text = to_colorref(pal.text_primary); text_sec = to_colorref(pal.text_secondary);
     accent = to_colorref(pal.accent); accent_soft = blend_colorref(pal.accent_soft, pal.card);
-    danger = to_colorref(pal.danger); danger_soft = mix_colorref(card, danger, is_dark ? 0.18f : 0.10f); on_accent = RGB(255, 255, 255);
+    danger = to_colorref(pal.danger); danger_soft = mix_colorref(card, danger, is_dark ? 0.18f : 0.10f); on_accent = to_colorref(pal.accent_fg);
     br_bg = CreateSolidBrush(bg); br_surface = CreateSolidBrush(surface); br_card = CreateSolidBrush(card);
     br_hover = CreateSolidBrush(hover); br_accent = CreateSolidBrush(accent); br_accent_soft = CreateSolidBrush(accent_soft); br_border = CreateSolidBrush(border);
   }

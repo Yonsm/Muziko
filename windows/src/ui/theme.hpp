@@ -24,6 +24,7 @@ struct ThemePalette {
   D2D1_COLOR_F accent{};
   D2D1_COLOR_F accent_soft{};
   D2D1_COLOR_F danger{};
+  D2D1_COLOR_F accent_fg{1.0f, 1.0f, 1.0f, 1.0f};
   D2D1_COLOR_F lyric_active{};
 };
 
@@ -67,11 +68,13 @@ inline bool system_prefers_dark_mode() {
   return false;
 }
 
-/// 主题 id 与 Web/Android/Apple 一致：auto | porcelain | obsidian | mint-auto | mint | forest | paper。
+/// 主题 id 与 Web/Android/Apple/Linux 一致：auto | porcelain | obsidian | gold-auto | paper | gold | mint-auto | mint | forest。
 inline ThemePalette resolve_theme(const std::string& name) {
   std::string effective = name;
   if (effective.empty() || effective == "auto") {
     effective = system_prefers_dark_mode() ? "obsidian" : "porcelain";
+  } else if (effective == "gold-auto") {
+    effective = system_prefers_dark_mode() ? "gold" : "paper";
   } else if (effective == "mint-auto") {
     effective = system_prefers_dark_mode() ? "forest" : "mint";
   }
@@ -82,13 +85,13 @@ inline ThemePalette resolve_theme(const std::string& name) {
                                   (p.text_primary.b + p.accent.b) * 0.5f, 1.0f);
     return p;
   };
-  if (effective == "mint") {
+  if (effective == "obsidian") {
     return finish(ThemePalette{
-        "mint", false,
-        rgba(0xF0F7F3), rgba(0xFFFFFF, 0.94f), rgba(0xE6F3EC),
-        rgba(0xFFFFFF), rgba(0x102018, 0.08f),
-        rgba(0x102018), rgba(0x476053),
-        rgba(0x18B86A), rgba(0x18B86A, 0.10f), rgba(0xDC2626)});
+        "obsidian", true,
+        rgba(0x0A0A0C), rgba(0x141418), rgba(0x1D1D23),
+        rgba(0x141418), rgba(0xFFFFFF, 0.085f),
+        rgba(0xF5F5F7), rgba(0x9B9BA6),
+        rgba(0xE54858), rgba(0xE54858, 0.16f), rgba(0xF87171)});
   }
   if (effective == "paper") {
     return finish(ThemePalette{
@@ -96,31 +99,39 @@ inline ThemePalette resolve_theme(const std::string& name) {
         rgba(0xF1EBE0), rgba(0xFAF6EE), rgba(0xEEE6D8),
         rgba(0xFAF6EE), rgba(0x2C2218, 0.085f),
         rgba(0x262018), rgba(0x6A5D4F),
-        rgba(0x9A4A1A), rgba(0x9A4A1A, 0.11f), rgba(0xDC2626)});
+        rgba(0x9A4A1A), rgba(0x9A4A1A, 0.11f), rgba(0xC93B3B)});
   }
-  if (effective == "obsidian") {
+  if (effective == "gold") {
     return finish(ThemePalette{
-        "obsidian", true,
-        rgba(0x0A0A0C), rgba(0x151519), rgba(0x1E1E24),
-        rgba(0x151519), rgba(0xFFFFFF, 0.085f),
-        rgba(0xF5F5F7), rgba(0x9B9BA6),
-        rgba(0xFA2D48), rgba(0xFA2D48, 0.16f), rgba(0xF87171)});
+        "gold", true,
+        rgba(0x0C0B09), rgba(0x161411), rgba(0x201D18),
+        rgba(0x161411), rgba(0xDFB976, 0.12f),
+        rgba(0xF5F0E6), rgba(0xA89F91),
+        rgba(0xDFB976), rgba(0xDFB976, 0.16f), rgba(0xE55353), rgba(0x141008)});
+  }
+  if (effective == "mint") {
+    return finish(ThemePalette{
+        "mint", false,
+        rgba(0xF2F6F3), rgba(0xFFFFFF), rgba(0xE6F1EB),
+        rgba(0xFFFFFF), rgba(0x122019, 0.08f),
+        rgba(0x122019), rgba(0x486054),
+        rgba(0x1B8A5A), rgba(0x1B8A5A, 0.10f), rgba(0xD93044)});
   }
   if (effective == "forest") {
     return finish(ThemePalette{
         "forest", true,
-        rgba(0x0A100D), rgba(0x121B16), rgba(0x1A2820),
-        rgba(0x121B16), rgba(0xE2F8EC, 0.085f),
-        rgba(0xEEF7F2), rgba(0x8FA99A),
-        rgba(0x1DB954), rgba(0x1DB954, 0.16f), rgba(0xF87171)});
+        rgba(0x090F0C), rgba(0x111A15), rgba(0x19261F),
+        rgba(0x111A15), rgba(0xE2F8EC, 0.085f),
+        rgba(0xEEF6F1), rgba(0x8EA89A),
+        rgba(0x2BB673), rgba(0x2BB673, 0.16f), rgba(0xF87171), rgba(0x06180E)});
   }
-  // default: porcelain (瓷白，与 Web / macOS 主色调对齐)
+  // default: porcelain (瓷白，绯红浅色)
   return finish(ThemePalette{
       "porcelain", false,
-      rgba(0xF5F5F7), rgba(0xFFFFFF), rgba(0xF2F3F7),
-      rgba(0xFFFFFF), rgba(0x1D1D1F, 0.08f),
-      rgba(0x1D1D1F), rgba(0x5C5F6A),
-      rgba(0xFA233B), rgba(0xFA233B, 0.10f), rgba(0xDC2626)});
+      rgba(0xF6F5F7), rgba(0xFFFFFF), rgba(0xF1F0F4),
+      rgba(0xFFFFFF), rgba(0x1A1A1D, 0.08f),
+      rgba(0x1A1A1D), rgba(0x5C5E68),
+      rgba(0xD93044), rgba(0xD93044, 0.10f), rgba(0xD93044)});
 }
 
 /// 无封面时按内容类型绘制统一 24×24 语义图标（播客麦克风 / 电台电波 / 音乐双音符）。

@@ -698,7 +698,7 @@ void MainWindow::on_paint() {
         sub_bg.b = (std::min)(1.0f, sub_bg.b * 1.08f + 0.06f);
       }
       fill_rr(dc, brush, sub_rc, 9.0f, sub_bg);
-      brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+      brush->SetColor(theme_.accent_fg);
       dock_.icons().draw(dc, brush, sub_rc, IconKind::Return, 14.0f, 2.0f);
     }
   }

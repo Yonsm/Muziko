@@ -23,7 +23,7 @@ class UserStore {
   static constexpr size_t kMaxSearchHistory = 8;
 
   // 偏好
-  std::string theme = "auto";    // auto | porcelain | obsidian | mint-auto | mint | forest | paper
+  std::string theme = "auto";  // auto | porcelain | obsidian | gold-auto | paper | gold | mint-auto | mint | forest
   std::string tab = "online";    // online | library | podcast | radio | mine
   double volume = 0.85;          // 0..1，0 即静音
   PlayMode play_mode = PlayMode::List;
