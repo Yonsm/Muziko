@@ -440,17 +440,18 @@ namespace Muziko {
         }
 
         private void schedule_save_window () {
-            if (window_save_timer_id > 0) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
+            if (window_save_timer_id > 0) Source.remove (window_save_timer_id);
             window_save_timer_id = Timeout.add (400, () => {
                 window_save_timer_id = 0;
-                save_window_state ();
+                save_window_state (true);
                 return Source.REMOVE;
             });
         }
 
-        public void save_window_state () {
-            if (window_save_timer_id > 0) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
-            if (!alive) return;
+        public void save_window_state (bool force = false) {
+            bool pending = window_save_timer_id > 0;
+            if (pending) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
+            if (!alive || (!force && !pending)) return;
             int alloc_w = get_width ();
             int alloc_h = get_height ();
             if (get_mapped () && !maximized && !fullscreened && alloc_w >= 360 && alloc_h >= 480) {
@@ -465,7 +466,7 @@ namespace Muziko {
             notify["default-width"].connect (queue_sync_responsive);
             notify["default-height"].connect (queue_sync_responsive);
             notify["maximized"].connect (() => {
-                if (alive && get_mapped ()) {
+                if (alive && get_mapped () && controller.config.window_max != maximized) {
                     controller.config.window_max = maximized;
                     schedule_save_window ();
                 }
