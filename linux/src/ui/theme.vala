@@ -1,7 +1,7 @@
 namespace Muziko {
 
     public class ThemeManager : Object {
-        public const string[] THEME_IDS = { "auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper" };
+        public const string[] THEME_IDS = { "auto", "porcelain", "obsidian", "gold-auto", "paper", "gold", "mint-auto", "mint", "forest" };
 
         private static ThemeManager? instance;
         private Gtk.CssProvider? provider = null;
@@ -57,7 +57,7 @@ namespace Muziko {
                             bool next_dark = (scheme == 1);
                             if (next_dark != system_prefer_dark) {
                                 system_prefer_dark = next_dark;
-                                if (raw_theme_id == "" || raw_theme_id == "auto" || raw_theme_id == "mint-auto") {
+                                if (raw_theme_id == "" || raw_theme_id == "gold-auto" || raw_theme_id == "auto" || raw_theme_id == "mint-auto") {
                                     Idle.add (() => {
                                         apply (raw_theme_id);
                                         return Source.REMOVE;
@@ -99,35 +99,41 @@ namespace Muziko {
         public static string label_for (string id) {
             switch (id) {
                 case "auto": return tr ("绯红 · 自动", "Crimson · Auto");
+                case "porcelain": return tr ("瓷白", "Porcelain");
+                case "obsidian": return tr ("暗夜", "Midnight");
+                case "gold-auto": return tr ("曜金 · 自动", "Gold · Auto");
+                case "paper": return tr ("素笺", "Paper");
+                case "gold": return tr ("曜石", "Obsidian");
                 case "mint-auto": return tr ("翠微 · 自动", "Mint · Auto");
                 case "mint": return tr ("翠微", "Mint");
-                case "paper": return tr ("素笺", "Paper");
-                case "obsidian": return tr ("暗夜", "Obsidian");
                 case "forest": return tr ("森夜", "Forest");
-                default: return tr ("瓷白", "Porcelain");
+                default: return tr ("绯红 · 自动", "Crimson · Auto");
             }
         }
 
         public static bool is_dark (string id) {
-            return id == "obsidian" || id == "forest";
+            return id == "gold" || id == "obsidian" || id == "forest";
         }
 
         public void accent_rgb (out double r, out double g, out double b) {
             switch (current_id) {
-                case "mint":
-                    r = 24.0 / 255.0; g = 184.0 / 255.0; b = 106.0 / 255.0;
+                case "obsidian":
+                    r = 229.0 / 255.0; g = 72.0 / 255.0; b = 88.0 / 255.0;
                     break;
                 case "paper":
                     r = 154.0 / 255.0; g = 74.0 / 255.0; b = 26.0 / 255.0;
                     break;
-                case "obsidian":
-                    r = 250.0 / 255.0; g = 45.0 / 255.0; b = 72.0 / 255.0;
+                case "gold":
+                    r = 223.0 / 255.0; g = 185.0 / 255.0; b = 118.0 / 255.0;
+                    break;
+                case "mint":
+                    r = 27.0 / 255.0; g = 138.0 / 255.0; b = 90.0 / 255.0;
                     break;
                 case "forest":
-                    r = 29.0 / 255.0; g = 185.0 / 255.0; b = 84.0 / 255.0;
+                    r = 43.0 / 255.0; g = 182.0 / 255.0; b = 115.0 / 255.0;
                     break;
                 default:
-                    r = 250.0 / 255.0; g = 35.0 / 255.0; b = 59.0 / 255.0;
+                    r = 217.0 / 255.0; g = 48.0 / 255.0; b = 68.0 / 255.0;
                     break;
             }
         }
@@ -137,6 +143,8 @@ namespace Muziko {
             string id = "";
             if (raw_id == "" || raw_id == "auto") {
                 id = system_prefer_dark ? "obsidian" : "porcelain";
+            } else if (raw_id == "gold-auto") {
+                id = system_prefer_dark ? "gold" : "paper";
             } else if (raw_id == "mint-auto") {
                 id = system_prefer_dark ? "forest" : "mint";
             } else {

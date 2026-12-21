@@ -1,4 +1,4 @@
-/* 素笺 paper */
+/* 素笺 paper（曜金浅色） */
 @define-color mz_bg #f1ebe0;
 @define-color mz_card #faf6ee;
 @define-color mz_card_hover #eee6d8;
@@ -10,15 +10,15 @@
 @define-color mz_divider rgba(44, 34, 24, 0.06);
 @define-color mz_text #262018;
 @define-color mz_text_2 #6a5d4f;
-@define-color mz_text_3 #9a8c7b;
+@define-color mz_text_3 #786a5b;
 @define-color mz_accent #9a4a1a;
 @define-color mz_accent_fg #ffffff;
 @define-color mz_accent_soft rgba(154, 74, 26, 0.11);
-@define-color mz_danger #dc2626;
+@define-color mz_danger #c93b3b;
 @define-color mz_tab_lens rgba(154, 74, 26, 0.12);
 @define-color mz_track rgba(44, 34, 24, 0.14);
 @define-color mz_art_a #ebe2d3;
 @define-color mz_art_b #dfd3be;
 @define-color mz_chip_active_bg #262018;
 @define-color mz_chip_active_fg #faf6ee;
-@define-color mz_shadow rgba(44, 34, 24, 0.15);
+@define-color mz_shadow rgba(44, 34, 24, 0.12);

@@ -185,10 +185,9 @@ namespace Muziko {
                 c = next;
             }
             var cur = UserStore.normalize_theme (controller.user_store.theme);
-            string cur_fam = (cur == "mint" || cur == "forest" || cur == "mint-auto") ? "green" : (cur == "paper" ? "paper" : "red");
-            string cur_mode = (cur == "porcelain" || cur == "mint") ? "light" : ((cur == "obsidian" || cur == "forest") ? "dark" : "auto");
-            bool neutral = cur_fam == "paper";
-            string[,] fam_dots = { { "red", tr ("绯红", "Crimson") }, { "green", tr ("翠微", "Mint") }, { "paper", tr ("素笺", "Paper") } };
+            string cur_fam = (cur == "mint" || cur == "forest" || cur == "mint-auto") ? "green" : ((cur == "paper" || cur == "gold" || cur == "gold-auto") ? "gold" : "red");
+            string cur_mode = (cur == "paper" || cur == "porcelain" || cur == "mint") ? "light" : ((cur == "gold" || cur == "obsidian" || cur == "forest") ? "dark" : "auto");
+            string[,] fam_dots = { { "red", tr ("绯红", "Crimson") }, { "green", tr ("翠微", "Mint") }, { "gold", tr ("曜金", "Gold") } };
             for (int i = 0; i < 3; i++) {
                 string f = fam_dots[i, 0];
                 var dot = new Gtk.Button ();
@@ -199,7 +198,7 @@ namespace Muziko {
                 dot.add_css_class (@"mz-t-dot-$f");
                 if (cur_fam == f) dot.add_css_class ("active");
                 dot.tooltip_text = fam_dots[i, 1];
-                dot.clicked.connect (() => apply_theme_choice (f, neutral ? "auto" : cur_mode));
+                dot.clicked.connect (() => apply_theme_choice (f, cur_mode));
                 dots_box.append (dot);
             }
             var sep = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
@@ -215,8 +214,7 @@ namespace Muziko {
                 dot.set_size_request (18, 18);
                 dot.add_css_class ("mz-t-dot");
                 dot.add_css_class (@"mz-t-dot-$m");
-                if (!neutral && cur_mode == m) dot.add_css_class ("active");
-                dot.sensitive = !neutral;
+                if (cur_mode == m) dot.add_css_class ("active");
                 dot.tooltip_text = mode_dots[i, 1];
                 dot.clicked.connect (() => apply_theme_choice (cur_fam, m));
                 dots_box.append (dot);
@@ -253,7 +251,7 @@ namespace Muziko {
         }
 
         private void apply_theme_choice (string f, string m) {
-            string target = f == "paper" ? "paper" : (f == "green" ? (m == "light" ? "mint" : (m == "dark" ? "forest" : "mint-auto")) : (m == "light" ? "porcelain" : (m == "dark" ? "obsidian" : "auto")));
+            string target = f == "red" ? (m == "light" ? "porcelain" : (m == "dark" ? "obsidian" : "auto")) : (f == "green" ? (m == "light" ? "mint" : (m == "dark" ? "forest" : "mint-auto")) : (m == "light" ? "paper" : (m == "dark" ? "gold" : "gold-auto")));
             ThemeManager.shared ().apply (target);
             controller.user_store.theme = target;
             controller.user_store.save ();

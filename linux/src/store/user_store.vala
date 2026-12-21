@@ -297,7 +297,7 @@ namespace Muziko {
 
         public static string normalize_theme (string raw) {
             var v = raw.down ();
-            if (v == "porcelain" || v == "mint" || v == "mint-auto" || v == "paper" || v == "obsidian" || v == "forest") return v;
+            if (v == "porcelain" || v == "obsidian" || v == "gold-auto" || v == "paper" || v == "gold" || v == "mint-auto" || v == "mint" || v == "forest") return v;
             return "auto";
         }
 
