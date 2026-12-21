@@ -592,6 +592,7 @@ class PlaybackEngine(context: Context) {
     }
 
     fun cycleSpeed(): Float {
+        if (currentTrack?.isLive == true) return 1.0f
         val idx = SPEED_STEPS.indexOfFirst { kotlin.math.abs(it - playbackSpeed) < 0.05f }
         playbackSpeed = if (idx >= 0) SPEED_STEPS[(idx + 1) % SPEED_STEPS.size] else SPEED_STEPS.first()
         return playbackSpeed
