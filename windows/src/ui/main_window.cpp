@@ -165,9 +165,8 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp != SIZE_MINIMIZED) {
         on_resize(LOWORD(lp), HIWORD(lp));
         dialogs::sync_toast_pos(hwnd_);
-        if (IsWindowVisible(hwnd_)) {
-          bool was_max = config_.window_max;
-          save_window_placement(wp == SIZE_MAXIMIZED || (wp == SIZE_RESTORED && was_max));
+        if (IsWindowVisible(hwnd_) && ((wp == SIZE_MAXIMIZED && !config_.window_max) || (wp == SIZE_RESTORED && config_.window_max))) {
+          save_window_placement();
         }
       }
       return 0;
@@ -175,7 +174,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (!IsIconic(hwnd_)) dialogs::sync_toast_pos(hwnd_);
       return 0;
     case WM_EXITSIZEMOVE:
-      if (IsWindowVisible(hwnd_)) save_window_placement(true);
+      if (IsWindowVisible(hwnd_)) save_window_placement();
       return 0;
     case WM_DPICHANGED:
       on_dpi_changed(HIWORD(wp), reinterpret_cast<const RECT*>(lp));
@@ -598,7 +597,6 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           hide_to_tray = (player_.is_playing() || player_.is_buffering());
         }
         if (hide_to_tray) {
-          save_window_placement(true);
           ShowWindow(hwnd_, SW_HIDE);
           return 0;
         }
@@ -966,8 +964,6 @@ void MainWindow::on_destroy() {
   KillTimer(hwnd_, kTimerSearchDebounce);
   KillTimer(hwnd_, kTimerUpdateCheck);
 
-  save_window_placement(true);
-
   // 2. 依次收束托盘、播放引擎、封面缓存、存储落盘与后台任务
   remove_tray();
   if (win_icon_big_) { DestroyIcon(win_icon_big_); win_icon_big_ = nullptr; }
@@ -1012,23 +1008,19 @@ void MainWindow::on_destroy() {
   hwnd_ = nullptr;
 }
 
-void MainWindow::save_window_placement(bool persist) {
-  if (!hwnd_) return;
-  if (IsWindowVisible(hwnd_)) {
-    WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
-    if (GetWindowPlacement(hwnd_, &wp)) {
-      const RECT& r = wp.rcNormalPosition;
-      if (r.right - r.left >= 360 && r.bottom - r.top >= 480) {
-        config_.window_x = r.left;
-        config_.window_y = r.top;
-        config_.window_w = r.right - r.left;
-        config_.window_h = r.bottom - r.top;
-      }
-      config_.window_max = IsZoomed(hwnd_) != FALSE ||
-                           (wp.showCmd == SW_SHOWMINIMIZED && (wp.flags & WPF_RESTORETOMAXIMIZED) != 0);
-    }
+void MainWindow::save_window_placement() {
+  if (!hwnd_ || !IsWindowVisible(hwnd_)) return;
+  WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
+  if (!GetWindowPlacement(hwnd_, &wp)) return;
+  const RECT& r = wp.rcNormalPosition;
+  int nx = config_.window_x, ny = config_.window_y, nw = config_.window_w, nh = config_.window_h;
+  if (r.right - r.left >= 360 && r.bottom - r.top >= 480) {
+    nx = r.left; ny = r.top; nw = r.right - r.left; nh = r.bottom - r.top;
   }
-  if (persist) ConfigStore::save(config_);
+  bool nmax = IsZoomed(hwnd_) != FALSE;
+  if (nx == config_.window_x && ny == config_.window_y && nw == config_.window_w && nh == config_.window_h && nmax == config_.window_max) return;
+  config_.window_x = nx; config_.window_y = ny; config_.window_w = nw; config_.window_h = nh; config_.window_max = nmax;
+  ConfigStore::save(config_);
 }
 
 void MainWindow::on_resize(UINT w_px, UINT h_px) {

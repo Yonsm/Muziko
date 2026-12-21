@@ -107,7 +107,7 @@ class MainWindow {
   void on_destroy();
   void on_paint();
   void on_resize(UINT w_px, UINT h_px);
-  void save_window_placement(bool persist = true);
+  void save_window_placement();
   void restore_and_activate() {
     if (!IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_SHOW);
     if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);

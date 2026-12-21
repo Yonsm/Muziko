@@ -117,9 +117,12 @@ bool ConfigStore::save(const AppConfig& cfg) {
   obj["musicDir"] = cfg.music_dir;
   obj["minimizeToTray"] = cfg.minimize_to_tray;
   obj["closeBehavior"] = close_behavior_to_raw(cfg.close_behavior);
-  obj["windowW"] = cfg.window_w;
-  obj["windowH"] = cfg.window_h;
-  if (cfg.window_x != INT_MIN) { obj["windowX"] = cfg.window_x; obj["windowY"] = cfg.window_y; }
+  if (cfg.window_x != INT_MIN) {
+    obj["windowX"] = cfg.window_x;
+    obj["windowY"] = cfg.window_y;
+    obj["windowW"] = cfg.window_w;
+    obj["windowH"] = cfg.window_h;
+  }
   if (cfg.window_max) obj["windowMax"] = true;
   if (cfg.last_update_check_at > 0) obj["lastUpdateCheckAt"] = cfg.last_update_check_at;
   std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"muziko.cfg";
