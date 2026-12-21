@@ -1210,7 +1210,8 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
 
     private func centerDialog(_ win: NSWindow, on parent: NSWindow?) {
         if let p = parent {
-            win.setFrameOrigin(clampWindowOrigin(centerOf: p.frame, size: win.frame.size, in: p.screen, margin: 12))
+            let rect = p.convertToScreen(p.contentLayoutRect)
+            win.setFrameOrigin(clampWindowOrigin(centerOf: rect, size: win.frame.size, in: p.screen, margin: 12))
         } else {
             win.center()
         }
@@ -1225,11 +1226,13 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         }
         let appMain = NSApp.windows.first { !($0 is MacDialogWindow) && $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil } ?? NSApp.mainWindow
         let parent = stack.last ?? appMain
-        let vis = (appMain?.screen ?? NSScreen.main)?.visibleFrame
-        let boundW = min(appMain?.frame.width ?? width, vis?.width ?? .greatestFiniteMagnitude)
-        let boundH = min(appMain?.frame.height ?? 720, vis?.height ?? .greatestFiniteMagnitude)
+        let pRect = parent.map { $0.convertToScreen($0.contentLayoutRect) }
+        let vis = (parent?.screen ?? NSScreen.main)?.visibleFrame
+        let useParent = (pRect?.height ?? 0) >= 360
+        let boundW = min(useParent ? pRect!.width : (vis?.width ?? width), vis?.width ?? .greatestFiniteMagnitude)
+        let boundH = min(useParent ? pRect!.height : (vis?.height ?? 720), vis?.height ?? .greatestFiniteMagnitude)
         let targetW = min(width, max(320, floor(boundW - 24)))
-        let maxFrameH = max(240, floor(boundH - 24))
+        let maxFrameH = max(240, floor(boundH - 16))
         let win = MacDialogWindow(contentRect: NSRect(x: 0, y: 0, width: targetW, height: min(360, maxFrameH)), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         win.title = title; win.isReleasedWhenClosed = false; win.delegate = self
         win.standardWindowButton(.miniaturizeButton)?.isHidden = true
@@ -1264,14 +1267,6 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         windows[id] = win; stack.append(win); syncBlockMonitor()
         win.makeKeyAndOrderFront(nil)
         MacToastHost.shared.reposition()
-    }
-
-    func windowDidResize(_ notification: Notification) {
-        guard let win = notification.object as? MacDialogWindow, win.isVisible else { return }
-        DispatchQueue.main.async { [weak self, weak win] in
-            guard let self, let win, win.isVisible else { return }
-            self.centerDialog(win, on: win.parent)
-        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
