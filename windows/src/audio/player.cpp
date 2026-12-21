@@ -595,7 +595,7 @@ double PlaybackController::cycle_speed() {
   user_store_.speed_idx = (user_store_.speed_idx + 1) % 4;
   double spd = current_speed();
   user_store_.save();
-  if (engine_ && playing_track_kind_ != "radio") { engine_->SetDefaultPlaybackRate(spd); engine_->SetPlaybackRate(spd); }
+  if (engine_ && playing_track_kind_ != "radio") { engine_->SetDefaultPlaybackRate(spd); if (is_playing_) engine_->SetPlaybackRate(spd); }
   if (on_toast_) on_toast_(std::string(tr_u8("倍速 ", "Speed ")) + format_speed_label(spd), false);
   if (on_change_) on_change_();
   return spd;
