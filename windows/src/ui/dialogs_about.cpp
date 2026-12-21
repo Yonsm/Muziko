@@ -285,10 +285,13 @@ LRESULT about_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_p
 
       st->content_h = y + S(4);
 
-      RECT work = monitor_work_rect(hwnd);
+      HWND owner = GetWindow(hwnd, GW_OWNER);
+      RECT work = monitor_work_rect(owner ? owner : hwnd);
       int max_view = std::max<int>(S(360), static_cast<int>((work.bottom - work.top) * 0.80));
-      st->view_h = std::min<int>(st->content_h, max_view);
-      fit_dialog_height(hwnd, st->view_h, true, false);
+      fit_dialog_height(hwnd, std::min<int>(st->content_h, max_view));
+      RECT fitted_cli{};
+      GetClientRect(hwnd, &fitted_cli);
+      st->view_h = fitted_cli.bottom - fitted_cli.top;
       st->sb_on_scroll = [s = st.get()](HWND h, int ny) { about_scroll_to(h, s, ny); };
       st->update_overlay_sb(hwnd, st->content_h, st->view_h, 0, 0, false);
       BOOL en = (st->cur_theme == "paper") ? FALSE : TRUE;

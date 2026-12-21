@@ -169,6 +169,7 @@ inline void layout_header_seg(int cw, int seg_y, UINT dpi, RECT& track, RECT& a,
 void copy_utf8_to_clipboard(HWND owner, const std::string& utf8);
 RECT monitor_work_rect(HWND hwnd);
 POINT center_dialog_pos(HWND owner, int w, int h);
+SIZE modal_max_client_px(HWND owner, HWND fallback, UINT dpi);
 std::wstring read_edit_text(HWND edit);
 std::string normalize_lf(std::string s);
 std::string to_crlf(const std::string& s);
@@ -311,7 +312,7 @@ HWND mk_centered_single_edit(HWND parent, const wchar_t* text, const RECT& box, 
 void paint_input_box(HDC hdc, const RECT& box, const DialogThemeGdi& tg, UINT dpi, bool focused);
 HWND mk_static(HWND parent, DialogBase& base, const wchar_t* text, int x, int y, int w, int h, HFONT font, bool in_card = false, bool muted = false, DWORD extra = 0);
 int measure_wrapped_text_h(HWND hwnd, HFONT font, const std::wstring& text, int width, int min_h, int max_h, int extra = 0);
-void fit_dialog_height(HWND hwnd, int target_cli_h, bool recenter = true, bool only_grow = false);
+void fit_dialog_height(HWND hwnd, int target_cli_h, bool recenter = true);
 int compute_vscroll_pos(HWND hwnd, UINT msg, WPARAM wp, int cur_y, int content_h, int view_h, UINT dpi, int wheel_step = 48);
 bool handle_common_theme_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const DialogBase& base, LRESULT& out, bool is_danger_static = false);
 void show_notice(HWND owner, const std::wstring& title, const std::wstring& message);
@@ -482,27 +483,16 @@ bool run_modal_dialog(HWND owner, const wchar_t* cls_name, WNDPROC proc, const s
   }
   st->dpi = owner ? GetDpiForWindow(owner) : 96;
   if (st->dpi == 0) st->dpi = 96;
-  int lim_w = 0, lim_h = 0;
-  if (owner && IsWindow(owner)) {
-    RECT orc{};
-    if (GetClientRect(owner, &orc)) {
-      lim_w = MulDiv(orc.right - orc.left, 96, static_cast<int>(st->dpi)) - 24;
-      lim_h = MulDiv(orc.bottom - orc.top, 96, static_cast<int>(st->dpi)) - 48;
-    }
-  }
-  RECT work = monitor_work_rect(owner);
-  int wa_w = MulDiv(work.right - work.left, 96, static_cast<int>(st->dpi)) - 24;
-  int wa_h = MulDiv(work.bottom - work.top, 96, static_cast<int>(st->dpi)) - 80;
-  if (wa_w > 0) lim_w = (lim_w > 0) ? (std::min)(lim_w, wa_w) : wa_w;
-  if (wa_h > 0) lim_h = (lim_h > 0) ? (std::min)(lim_h, wa_h) : wa_h;
-  if (lim_w > 0) dip_w = (std::min)(dip_w, (std::max)(320, lim_w));
-  if (lim_h > 0) {
-    int max_h = (std::max)(240, lim_h);
-    dip_h = fill_owner_h ? max_h : (std::min)(dip_h, max_h);
+  SIZE max_cli = modal_max_client_px(owner, owner, st->dpi);
+  int cli_w = scale_px(dip_w, st->dpi), cli_h = scale_px(dip_h, st->dpi);
+  if (max_cli.cx > 0) cli_w = (std::min)(cli_w, (std::max)(scale_px(320, st->dpi), static_cast<int>(max_cli.cx)));
+  if (max_cli.cy > 0) {
+    int max_h = (std::max)(scale_px(240, st->dpi), static_cast<int>(max_cli.cy));
+    cli_h = fill_owner_h ? max_h : (std::min)(cli_h, max_h);
   }
   DWORD clean_style = (style & ~(WS_POPUP | WS_VSCROLL | WS_VISIBLE)) | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
   DWORD clean_ex = ex_style;
-  RECT wr{0, 0, scale_px(dip_w, st->dpi), scale_px(dip_h, st->dpi)};
+  RECT wr{0, 0, cli_w, cli_h};
   AdjustWindowRectExForDpi(&wr, clean_style, FALSE, clean_ex, st->dpi);
   int w = wr.right - wr.left, h = wr.bottom - wr.top;
   POINT p = center_dialog_pos(owner, w, h);

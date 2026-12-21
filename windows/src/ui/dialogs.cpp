@@ -415,9 +415,19 @@ RECT monitor_work_rect(HWND hwnd) {
   return {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
 }
 
+static bool owner_client_screen_rect(HWND owner, RECT& out) {
+  if (!owner || !IsWindow(owner) || !IsWindowVisible(owner) || IsIconic(owner)) return false;
+  RECT cli{};
+  if (!GetClientRect(owner, &cli) || cli.right <= cli.left || cli.bottom <= cli.top) return false;
+  POINT pt{cli.left, cli.top};
+  if (!ClientToScreen(owner, &pt)) return false;
+  out = {pt.x, pt.y, pt.x + (cli.right - cli.left), pt.y + (cli.bottom - cli.top)};
+  return true;
+}
+
 POINT center_dialog_pos(HWND owner, int w, int h) {
   RECT rc{}, work = monitor_work_rect(owner);
-  if (!owner || !GetWindowRect(owner, &rc)) rc = work;
+  if (!owner_client_screen_rect(owner, rc)) rc = work;
   return {std::clamp<int>((rc.left + rc.right - w) / 2, work.left, std::max<int>(work.left, work.right - w)),
           std::clamp<int>((rc.top + rc.bottom - h) / 2, work.top, std::max<int>(work.top, work.bottom - h))};
 }
@@ -496,13 +506,36 @@ int measure_wrapped_text_h(HWND hwnd, HFONT font, const std::wstring& text, int 
   return h;
 }
 
-void fit_dialog_height(HWND hwnd, int target_cli_h, bool recenter, bool only_grow) {
+SIZE modal_max_client_px(HWND owner, HWND fallback, UINT dpi) {
+  RECT nc{0, 0, 0, 0};
+  AdjustWindowRectExForDpi(&nc, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0, dpi);
+  int nc_w = nc.right - nc.left, nc_h = nc.bottom - nc.top;
+  int max_w = 0, max_h = 0;
+  RECT orc{};
+  if (owner_client_screen_rect(owner, orc) && (orc.bottom - orc.top) >= scale_px(360, dpi)) {
+    max_w = (orc.right - orc.left) - nc_w - scale_px(24, dpi);
+    max_h = (orc.bottom - orc.top) - nc_h - scale_px(16, dpi);
+  }
+  RECT work = monitor_work_rect(owner ? owner : fallback);
+  int wa_w = (work.right - work.left) - nc_w - scale_px(24, dpi);
+  int wa_h = (work.bottom - work.top) - nc_h - scale_px(48, dpi);
+  if (wa_w > 0) max_w = (max_w > 0) ? (std::min)(max_w, wa_w) : wa_w;
+  if (wa_h > 0) max_h = (max_h > 0) ? (std::min)(max_h, wa_h) : wa_h;
+  return {max_w, max_h};
+}
+
+void fit_dialog_height(HWND hwnd, int target_cli_h, bool recenter) {
   RECT win_rc{}, cli_rc{}; GetWindowRect(hwnd, &win_rc); GetClientRect(hwnd, &cli_rc);
   int cur_cli_h = cli_rc.bottom - cli_rc.top;
-  if ((only_grow && target_cli_h <= cur_cli_h) || (!only_grow && target_cli_h == cur_cli_h)) return;
+  HWND owner = GetWindow(hwnd, GW_OWNER);
+  UINT dpi = GetDpiForWindow(hwnd);
+  if (!dpi) dpi = 96;
+  int max_cli_h = static_cast<int>(modal_max_client_px(owner, hwnd, dpi).cy);
+  if (max_cli_h > 0) target_cli_h = (std::min)(target_cli_h, (std::max)(scale_px(160, dpi), max_cli_h));
+  if (target_cli_h == cur_cli_h) return;
   int new_w = win_rc.right - win_rc.left, new_h = target_cli_h + ((win_rc.bottom - win_rc.top) - cur_cli_h);
   if (recenter) {
-    POINT cp = center_dialog_pos(GetWindow(hwnd, GW_OWNER), new_w, new_h);
+    POINT cp = center_dialog_pos(owner, new_w, new_h);
     SetWindowPos(hwnd, nullptr, cp.x, cp.y, new_w, new_h, SWP_NOZORDER | SWP_NOACTIVATE);
   } else {
     SetWindowPos(hwnd, nullptr, win_rc.left, win_rc.top - (new_h - (win_rc.bottom - win_rc.top)) / 2, new_w, new_h, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -740,7 +773,7 @@ LRESULT prompt_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_
       st->hwnd_ok = mk_btn(hwnd, st->resolve_ok(st->value).c_str(), ok_x, btn_y, bw, bh, IDOK, font);
       st->hwnd_cancel = mk_btn(hwnd, tr(L"取消", L"Cancel"), cancel_x, btn_y, cancel_w, bh, IDCANCEL, font);
       if (!st->allow_empty) EnableWindow(st->hwnd_ok, has_non_space(st->value) ? TRUE : FALSE);
-      fit_dialog_height(hwnd, btn_y + bh + st->S(20), true, false);
+      fit_dialog_height(hwnd, btn_y + bh + st->S(20));
       if (st->value.empty()) SetFocus(st->hwnd_edit);
       return 0;
     }
@@ -844,13 +877,13 @@ LRESULT confirm_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared
       int bw = st->S(88), bh = st->S(34), gap = st->S(10), by = top + th + st->S(20);
       if (st->ok_only) {
         st->btn_yes = mk_btn(hwnd, st->ok_label.empty() ? tr(L"确定", L"OK") : st->ok_label.c_str(), cw - pad - bw, by, bw, bh, IDYES, font);
-        fit_dialog_height(hwnd, by + bh + pad, true, false);
+        fit_dialog_height(hwnd, by + bh + pad);
         SetFocus(st->btn_yes);
       } else {
         if (!st->alt_label.empty()) st->btn_alt = mk_btn(hwnd, st->alt_label.c_str(), pad, by, bw, bh, IDRETRY, font);
         st->btn_yes = mk_btn(hwnd, st->ok_label.empty() ? tr(L"确定", L"Confirm") : st->ok_label.c_str(), cw - pad - bw * 2 - gap, by, bw, bh, IDYES, font);
         st->btn_no = mk_btn(hwnd, tr(L"取消", L"Cancel"), cw - pad - bw, by, bw, bh, IDNO, font);
-        fit_dialog_height(hwnd, by + bh + pad, true, false);
+        fit_dialog_height(hwnd, by + bh + pad);
         SetFocus(st->btn_no);
       }
       return 0;

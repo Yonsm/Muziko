@@ -198,7 +198,7 @@ LRESULT track_info_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::sha
         st->list_rc.bottom = st->list_rc.top + st->content_h + S(4);
         by = st->list_rc.bottom + S(12);
         MoveWindow(btn_copy, cw - pad - bw_copy, by, bw_copy, bh, FALSE);
-        fit_dialog_height(hwnd, by + bh + S(16), true, false);
+        fit_dialog_height(hwnd, by + bh + S(16));
         st->update_overlay_sb(hwnd, st->content_h, st->list_rc.bottom - st->list_rc.top, 0, st->list_rc.top, false);
       }
       if (st->opts.is_proxied && st->track.kind == "online" && !st->track.source.empty() && !st->track.rid.empty()) {
