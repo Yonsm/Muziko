@@ -22,6 +22,7 @@ import (
 
 	"muziko"
 	"muziko/config"
+	"muziko/internal/update"
 	"muziko/netx"
 	"muziko/service"
 )
@@ -102,6 +103,7 @@ func (h *serviceHandle) cancelDownloads() {
 		cancel()
 	}
 }
+
 
 func (h *serviceHandle) getRemote() (service.RemoteConfig, *http.Client) {
 	h.remoteMu.RLock()
@@ -491,8 +493,22 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 		return json.Marshal(map[string]any{"ok": true, "url": cfg.BaseURL})
 	}
 
-	if op == "cancel_downloads" {
+	switch op {
+	case "cancel_downloads":
 		h.cancelDownloads()
+		return []byte(`{"ok":true}`), nil
+	case "update_download":
+		var a update.DownloadRequest
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+		}
+		ctx, cancel := context.WithTimeout(h.closeCtx, 10*time.Minute)
+		defer cancel()
+		if err := update.Download(ctx, a); err != nil {
+			return nil, err
+		}
 		return []byte(`{"ok":true}`), nil
 	}
 
