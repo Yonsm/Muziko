@@ -370,7 +370,6 @@ namespace Muziko {
 
         private void open_switch_core_dialog () {
             var dlg = new ModalWindow (this, tr ("切换核心服务", "Switch Core Service"), 460);
-            clamp_dialog_size (dlg, this.transient_for ?? this, 460);
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             bool connecting = false;
             dlg.set_close_guard (() => !connecting);
