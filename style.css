@@ -175,7 +175,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 80px;
+  scroll-padding-top: 64px;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
@@ -224,7 +224,7 @@ html {
   background-clip: content-box;
 }
 
-section[id] { scroll-margin-top: 80px; }
+section[id] { scroll-margin-top: 64px; }
 
 body {
   margin: 0;
