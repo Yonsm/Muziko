@@ -76,7 +76,7 @@ extension AppState {
             syncStoreFavorites()
             showToast(added ? tr("已收藏：\(track.title)", "Favorited: \(track.title)") : tr("已取消收藏：\(track.title)", "Removed favorite: \(track.title)"))
         } catch {
-            showToast(error.localizedDescription.isEmpty ? tr("收藏操作失败", "Favorite failed") : error.localizedDescription, isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("收藏失败", "Favorite failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -131,7 +131,7 @@ extension AppState {
         do {
             try await client.renamePlaylist(id: id, name: trimmed)
             playlists = (try? await client.fetchPlaylists()) ?? playlists
-            showToast(tr("已重命名歌单为：\(trimmed)", "Renamed to: \(trimmed)"))
+            showToast(tr("已重命名为：\(trimmed)", "Renamed to: \(trimmed)"))
         } catch {
             showToast(error.localizedDescription.isEmpty ? tr("重命名失败", "Rename failed") : error.localizedDescription, isError: true)
         }
@@ -151,7 +151,7 @@ extension AppState {
             t.isDownloadable && seen.insert(t.key).inserted
         }
         guard !candidates.isEmpty else {
-            showToast(tr("当前列表中没有可下载的在线曲目", "No downloadable online tracks"))
+            showToast(tr("没有可下载的在线曲目", "No downloadable online tracks"))
             return
         }
         var queuedKeys = Set(downloadQueue.map(\.key))
@@ -260,12 +260,12 @@ extension AppState {
                 self.downloadStatusText = ""
                 if ok + skipped + fail > 0 {
                     var parts: [String] = []
-                    if ok > 0 { parts.append(tr("成功 \(ok) 首", "\(ok) saved")) }
+                    if ok > 0 { parts.append(tr("成功 \(ok) 首", "\(ok) downloaded")) }
                     if skipped > 0 { parts.append(tr("已存在 \(skipped) 首", "\(skipped) skipped")) }
                     if fail > 0 { parts.append(tr("失败 \(fail) 首", "\(fail) failed")) }
                     let base = parts.count == 1 && skipped == 1
                         ? tr("该曲目已存在", "Track already exists")
-                        : tr("下载完成：", "Download done: ") + parts.joined(separator: tr("，", ", "))
+                        : tr("下载完成：", "Done: ") + parts.joined(separator: tr("，", ", "))
                     let msg = (fail > 0 && ok == 0 && !lastErr.isEmpty) ? "\(base) (\(lastErr))" : base
                     self.showToast(msg, isError: fail > 0 && ok == 0)
                 }

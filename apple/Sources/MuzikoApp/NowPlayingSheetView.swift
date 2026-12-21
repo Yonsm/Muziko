@@ -622,7 +622,7 @@ public struct NowPlayingSheetView: View {
     private func sleepTimerTile(label: String, active: Bool, height: CGFloat) -> some View {
         toolTileButton(symbol: "moon.zzz", label: label, active: active, height: height, helpText: tr("设置睡眠定时", "Sleep timer")) {
             let mins = player.cycleSleepTimer()
-            state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+            state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Pause in \(mins) min"))
         }
     }
 
@@ -1075,9 +1075,9 @@ private struct NowPlayingLyricsPanel: View {
                 return ("mic", tr("播客收听中", "Listening to Podcast"), tr("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resume"))
             }
             if !cur.album.isEmpty {
-                return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("专辑：\(cur.album)", "Album: \(cur.album)"))
+                return ("muziko.music", tr("暂无同步歌词", "No Synced Lyrics"), tr("专辑：\(cur.album)", "Album: \(cur.album)"))
             }
-            return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable"))
+            return ("muziko.music", tr("暂无同步歌词", "No Synced Lyrics"), tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable"))
         }()
 
         return VStack(spacing: 10) {

@@ -462,7 +462,7 @@ public final class UserStore: @unchecked Sendable {
     public func renamePlaylist(id: String, name: String) throws {
         guard !Self.isBuiltinPlaylist(id) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw MuzikoAPIError.core(tr("歌单名称不能为空", "Playlist name cannot be empty")) }
+        guard !trimmed.isEmpty else { throw MuzikoAPIError.core(tr("歌单名称不能为空", "Playlist name is required")) }
         if EmbeddedCoreManager.shared.isRunning {
             let res = try EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "rename_playlist", "id": id, "name": trimmed])
             lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }

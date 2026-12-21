@@ -140,7 +140,7 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
         let current = handle
         lock.unlock()
         guard !current.isEmpty else {
-            throw MuzikoAPIError.core(tr("内置核心尚未启动", "Built-in core not started"))
+            throw MuzikoAPIError.core(tr("内置核心未启动", "Built-in core not started"))
         }
         var body = args
         if op != "userdata_put", !op.hasPrefix("store_"), body["lang"] == nil {

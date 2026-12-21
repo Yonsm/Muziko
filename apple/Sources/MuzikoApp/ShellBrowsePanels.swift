@@ -154,9 +154,9 @@ extension MainShellView {
                     tabErrorSurface(err) { refreshCurrentTab() }
                 } else if activeOnlineTracks.isEmpty {
                     let emptyMsg = state.onlineSearchMode ? tr("未找到匹配结果", "No matching results")
-                        : state.isPlaylistBoardActive ? (state.boardQuery.isEmpty ? tr("暂无推荐歌单", "No playlists available") : tr("未找到匹配的歌单", "No matching playlists"))
+                        : state.isPlaylistBoardActive ? (state.boardQuery.isEmpty ? tr("暂无推荐歌单", "No playlists available") : tr("没有匹配的歌单", "No matching playlists"))
                         : state.filteredBoards.isEmpty ? tr("输入歌名或歌手搜索", "Search by song or artist")
-                        : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs")
+                        : tr("选择榜单或输入歌名搜索", "Pick a chart or search")
                     emptySurfaceText(emptyMsg)
                 } else {
                     responsiveTrackGrid(
@@ -292,7 +292,7 @@ extension MainShellView {
                 } else if state.localTracks.isEmpty {
                     if !state.features.isRemote && state.localQuery.isEmpty && state.selectedLocalDir.isEmpty {
                         VStack(spacing: 12) {
-                            Text(tr("暂无本地音频", "No local tracks"))
+                            Text(tr("暂无本地音频", "No local audio"))
                                 .font(.system(size: 15))
                                 .foregroundStyle(pal.text3)
                             #if os(macOS)
@@ -611,7 +611,7 @@ extension MainShellView {
                 if let err = resolvedTabError(state.radioError), filteredRadios.isEmpty {
                     tabErrorSurface(err) { refreshCurrentTab() }
                 } else if filteredRadios.isEmpty {
-                    emptySurfaceText(state.radioSearchMode ? tr("未找到匹配电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
+                    emptySurfaceText(state.radioSearchMode ? tr("没有匹配的电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
                 } else {
                     responsiveTrackGrid(
                         tracks: filteredRadios,

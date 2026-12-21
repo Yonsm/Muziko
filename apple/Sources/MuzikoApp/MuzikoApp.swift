@@ -405,7 +405,7 @@ private struct MuzikoPlaybackCommands: Commands {
             .keyboardShortcut("d", modifiers: .command)
             .disabled(player.currentTrack == nil)
 
-            Button(tr("曲目信息", "Track Info")) {
+            Button(tr("曲目详情", "Track Info")) {
                 NotificationCenter.default.post(name: .muzikoShowTrackInfo, object: nil)
             }
             .keyboardShortcut("i", modifiers: .command)

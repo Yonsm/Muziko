@@ -640,13 +640,13 @@ struct DockPlayerConsole: View {
                                     let rem = max(1, Int(ceil(end.timeIntervalSince(ctx.date) / 60)))
                                     dockIconButton("moon.zzz", active: true, help: tr("睡眠定时：剩余 \(rem) 分钟", "Sleep: \(rem) min")) {
                                         let mins = player.cycleSleepTimer()
-                                        state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                                        state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Pause in \(mins) min"))
                                     }
                                 }
                             } else {
                                 dockIconButton("moon.zzz", active: false, help: tr("睡眠定时", "Sleep timer")) {
                                     let mins = player.cycleSleepTimer()
-                                    state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                                    state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Pause in \(mins) min"))
                                 }
                             }
                         }

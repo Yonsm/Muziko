@@ -110,7 +110,7 @@ extension AppState {
             playlists = (try? await client.fetchPlaylists()) ?? playlists
             showToast(tr("已存为歌单「\(trimmed)」（\(tracks.count) 首）", "Saved \"\(trimmed)\" (\(tracks.count) tracks)"))
         } catch {
-            showToast(error.localizedDescription.isEmpty ? tr("保存歌单失败", "Save playlist failed") : error.localizedDescription, isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("存为歌单失败", "Save playlist failed") : error.localizedDescription, isError: true)
         }
     }
 
@@ -210,7 +210,7 @@ extension AppState {
             activeQueueTitle = detail.playlist.title
             return detail.tracks
         } catch {
-            showToast(error.localizedDescription.isEmpty ? tr("解析歌单失败", "Resolve failed") : error.localizedDescription, isError: true)
+            showToast(error.localizedDescription.isEmpty ? tr("解析歌单失败", "Failed to resolve playlist") : error.localizedDescription, isError: true)
             return nil
         }
     }
@@ -529,7 +529,7 @@ extension AppState {
                     self.recordRadioHistory(q)
                     self.radioSearchMode = true
                     self.radioSearchResults = res.list
-                    self.showToast(res.list.isEmpty ? tr("未发现新电台", "No stations found") : tr("已发现 \(res.list.count) 个在线电台", "Found \(res.list.count) radio stations"))
+                    self.showToast(res.list.isEmpty ? tr("未发现新电台", "No new stations found") : tr("已发现 \(res.list.count) 个在线电台", "Found \(res.list.count) radio stations"))
                 }
             } catch {
                 guard seq == self.radioQuerySeq, !Task.isCancelled else { return }

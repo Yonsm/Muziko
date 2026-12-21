@@ -600,9 +600,9 @@ struct UpdateSheet: View {
                 #endif
             }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).muzikoInsetCard(pal: pal)
             VStack(alignment: .leading, spacing: 6) {
-                Text(tr("更新内容", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
+                Text(tr("更新说明", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
                 MuzikoAutoScroll {
-                    Group { if notes.isEmpty { Text(tr("暂无更新说明", "No release notes provided.")).font(.system(size: 13)).foregroundStyle(pal.text3) } else { releaseNotesView(notes) } }
+                    Group { if notes.isEmpty { Text(tr("暂无更新说明", "No release notes")).font(.system(size: 13)).foregroundStyle(pal.text3) } else { releaseNotesView(notes) } }
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
                 }.frame(maxHeight: maxNotesHeight).muzikoInsetCard(pal: pal).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
@@ -1127,7 +1127,7 @@ struct DataTransferSheet: View {
     private var textHint: String {
         switch kind {
         case "vip":
-            return tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste Tianshu / JSON below (contains login credentials)")
+            return tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste Tianshu / JSON below (contains credentials)")
         case "sources":
             return tr("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入", "Copy sources Tianshu to another device, or paste Tianshu / JSON / URL below")
         default:
