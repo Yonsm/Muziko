@@ -671,7 +671,7 @@
     if (!updateState.info && !pendingSwWorker) return;
     const set = (id, fn) => { const el = $(id); if (el) fn(el); };
     const pub = fmtPublishDate(info.publishedAt), meta = [pub && tr('发布于 ', 'Published ') + pub, info.assetName, fmtByteSize(info.assetSize)].filter(Boolean);
-    const rel = safeExtUrl(info.releaseUrl), dl = safeExtUrl(info.downloadUrl);
+    const rel = safeExtUrl(info.releaseUrl), dl = 'https://muziko.me/#download';
     [['updateCurVer', tr('当前 ', 'Current ') + (info.currentVersion || info.serverCurrentVersion || '—')], ['updateNewVer', tr('最新 ', 'Latest ') + (info.latestVersion || '—')]].forEach(([id, t]) => set(id, (e) => { e.textContent = t; }));
     set('updateMeta', (e) => { e.textContent = meta.join(' · '); e.style.display = meta.length ? '' : 'none'; });
     syncUpdateSwBar();
@@ -684,7 +684,7 @@
     if (updateState.checking) return null;
     updateState.checking = true; syncUpdateIndicators();
     try {
-      const res = await apiReq('/api/update?platform=web&force=' + (force ? '1' : '0') + '&lang=' + (IS_ZH ? 'zh' : 'en'), 'GET', undefined, undefined, getApiTimeoutMs());
+      const res = await apiReq('/api/update?platform=web&force=' + (force ? '1' : '0') + '&lang=' + (IS_ZH ? 'zh' : 'en'), 'GET', undefined, undefined, Math.max(getApiTimeoutMs(), 22000));
       updateState.info = res && typeof res === 'object' ? res : null;
       try { localStorage.setItem(KEY_UPDATE_CHECK_AT, String(Date.now())); } catch (_) {}
       if (!silent && updateState.info?.hasUpdate && updateState.info.latestVersion && state.ignoredUpdateVersion === updateState.info.latestVersion) applyUpdatePrefs({ ignoredUpdateVersion: '' });
