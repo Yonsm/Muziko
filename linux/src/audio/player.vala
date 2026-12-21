@@ -861,6 +861,8 @@ namespace Muziko {
         }
 
         public void set_speed (double spd) {
+            var cur = current_track ();
+            if (cur != null && cur.kind == "radio") return;
             speed_idx = AppConfig.speed_index (spd);
             double resolved = current_speed ();
             config.playback_rate = resolved;
