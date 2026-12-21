@@ -1075,6 +1075,7 @@ struct DataTransferSheet: View {
 
     let kind: String
     let tabHeight: CGFloat
+    var onBusyChange: ((Bool) -> Void)? = nil
     let onImported: (() -> Void)?
     let onClose: () -> Void
 
@@ -1097,9 +1098,10 @@ struct DataTransferSheet: View {
     @State private var safariItem: IdentifiableURL? = nil
     #endif
 
-    init(kind: String, initialTab: Tab = .qr, tabHeight: CGFloat = 388, onImported: (() -> Void)? = nil, onClose: @escaping () -> Void) {
+    init(kind: String, initialTab: Tab = .qr, tabHeight: CGFloat = 388, onBusyChange: ((Bool) -> Void)? = nil, onImported: (() -> Void)? = nil, onClose: @escaping () -> Void) {
         self.kind = kind
         self.tabHeight = tabHeight
+        self.onBusyChange = onBusyChange
         self.onImported = onImported
         self.onClose = onClose
         _tab = State(initialValue: initialTab)
@@ -1215,7 +1217,9 @@ struct DataTransferSheet: View {
             pal: pal,
             state: state,
             tabHeight: tabHeight,
-            onClose: onClose
+            tabsDisabled: isImporting,
+            closeDisabled: isImporting,
+            onClose: { if !isImporting { onClose() } }
         ) {
             if tab == .text {
                 textBody
@@ -1223,12 +1227,14 @@ struct DataTransferSheet: View {
                 qrBody
             }
         }
+        .interactiveDismissDisabled(isImporting)
+        .onValueChange(of: isImporting) { onBusyChange?($0) }
         .onAppear {
             if tab == .qr { startQR() }
         }
         .onDisappear { stopQR() }
         #if os(iOS)
-        .fullScreenCover(item: $safariItem) { item in
+        .sheet(item: $safariItem) { item in
             SafariSheetView(url: item.url)
                 .ignoresSafeArea()
         }
@@ -1242,7 +1248,7 @@ struct DataTransferSheet: View {
                 .foregroundStyle(pal.text2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            MuzikoTextEditorCard(text: $inputText, placeholder: tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"), pal: pal, minHeight: 64)
+            MuzikoTextEditorCard(text: $inputText, placeholder: tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"), pal: pal, minHeight: 64, disabled: isImporting)
                 .onValueChange(of: inputText) { _ in textError = nil }
 
             if let textError, !textError.isEmpty {
@@ -1253,7 +1259,7 @@ struct DataTransferSheet: View {
 
             HStack(spacing: 8) {
                 MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .md, icon: "doc.on.doc", loading: isCopying) {
-                    guard !isCopying else { return }
+                    guard !isCopying, !isImporting else { return }
                     isCopying = true
                     textError = nil
                     Task {
@@ -1271,6 +1277,7 @@ struct DataTransferSheet: View {
                         }
                     }
                 }
+                .disabled(isImporting)
                 Spacer(minLength: 4)
                 MuzikoBtn(tr("导入", "Import"), pal: pal, variant: .primary, size: .md, loading: isImporting) {
                     let raw = inputText.trimmingCharacters(in: .whitespacesAndNewlines)

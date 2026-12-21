@@ -1318,6 +1318,7 @@ struct AddToPlaylistModal: View {
 
     let pal: WebPalette
     let track: TrackItem?
+    var onBusyChange: ((Bool) -> Void)? = nil
     var onCreated: ((PlaylistInfo) -> Void)? = nil
     let onClose: () -> Void
 
@@ -1340,7 +1341,7 @@ struct AddToPlaylistModal: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
-            MuzikoModalHeader(title: track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), pal: pal, onClose: onClose)
+            MuzikoModalHeader(title: track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), pal: pal, closeDisabled: isSubmitting, onClose: { if !isSubmitting { onClose() } })
             #endif
 
             Text(promptText)
@@ -1412,13 +1413,17 @@ struct AddToPlaylistModal: View {
                 .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .simultaneousGesture(TapGesture().onEnded { isNameFocused = true })
+                .allowsHitTesting(!isSubmitting)
+                .simultaneousGesture(TapGesture().onEnded { if !isSubmitting { isNameFocused = true } })
                 .focused($isNameFocused)
                 .onSubmit { createAndAdd() }
 
             HStack(spacing: 8) {
                 Spacer()
-                MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .md, action: onClose)
+                MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .md) {
+                    if !isSubmitting { onClose() }
+                }
+                .disabled(isSubmitting)
                 MuzikoBtn(track == nil ? tr("创建", "Create") : tr("新建并加入", "Create & Add"), pal: pal, variant: .primary, size: .md) { createAndAdd() }
                     .disabled(!canCreate)
             }
@@ -1427,6 +1432,8 @@ struct AddToPlaylistModal: View {
         .padding(.top, 18)
         .padding(.bottom, 22)
         .muzikoModalCard(pal: pal, state: state)
+        .interactiveDismissDisabled(isSubmitting)
+        .onValueChange(of: isSubmitting) { onBusyChange?($0) }
         .onAppear {
             #if os(macOS)
             DispatchQueue.main.async { isNameFocused = true }

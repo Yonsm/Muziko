@@ -1311,7 +1311,7 @@ enum MacDialogRouter {
         show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(isCompact: h.width < 420, tabHeight: tabbedH(h), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentAddToPlaylist(track: TrackItem?, pal: WebPalette, state: AppState, onCreated: ((PlaylistInfo) -> Void)? = nil) {
-        show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: h.close) }
+        show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onBusyChange: h.setBusy, onCreated: onCreated, onClose: h.close) }
     }
     static func presentTrackInfo(track: TrackItem, pal: WebPalette, state: AppState, player: PlaybackManager) {
         show("track_info", tr("曲目详情", "Track Info"), w: 500, state: state) { h in
@@ -1332,7 +1332,7 @@ enum MacDialogRouter {
         }
     }
     static func presentTransfer(kind: String, state: AppState) {
-        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: tabbedH(h), onClose: h.close) }
+        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: tabbedH(h), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentUpdate(result: UpdateCheckResult, state: AppState) {
         show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 236), onBusyChange: h.setBusy, onClose: h.close) }
