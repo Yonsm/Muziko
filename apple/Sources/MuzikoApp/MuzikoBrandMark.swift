@@ -231,6 +231,205 @@ private struct MuzikoBrandShape: Shape {
     }
 }
 
+#if os(macOS)
+/// macOS Dock 图标按六态主题实时切换（基于 1.0.0 「众」字三音符与 HIG 超椭圆底板纯矢量实时渲染）
+@MainActor
+public enum MuzikoDockIcon {
+    private static var cache: [MuzikoWebTheme: NSImage] = [:]
+    private static var applied: MuzikoWebTheme?
+
+    private struct ThemeSpec {
+        let bg: [[CGFloat]]
+        let glowAlpha: CGFloat
+        let noteTop: [CGFloat]
+        let noteMid: [CGFloat]
+        let noteBot: [CGFloat]
+        let noteShadow: [CGFloat]
+        let isDark: Bool
+    }
+
+    private static func spec(for theme: MuzikoWebTheme) -> ThemeSpec {
+        switch theme {
+        case .obsidian:
+            return ThemeSpec(
+                bg: [[0.145, 0.145, 0.176, 1.0], [0.082, 0.082, 0.098, 1.0], [0.039, 0.039, 0.047, 1.0]],
+                glowAlpha: 0.09,
+                noteTop: [1.0, 0.325, 0.425, 1.0],
+                noteMid: [0.980, 0.176, 0.282, 1.0],
+                noteBot: [0.875, 0.102, 0.212, 1.0],
+                noteShadow: [0.980, 0.176, 0.282, 0.32],
+                isDark: true
+            )
+        case .paper:
+            return ThemeSpec(
+                bg: [[0.980, 0.965, 0.933, 1.0], [0.945, 0.922, 0.878, 1.0], [0.910, 0.875, 0.808, 1.0]],
+                glowAlpha: 0.80,
+                noteTop: [0.729, 0.392, 0.180, 1.0],
+                noteMid: [0.604, 0.290, 0.102, 1.0],
+                noteBot: [0.471, 0.208, 0.055, 1.0],
+                noteShadow: [0.604, 0.290, 0.102, 0.22],
+                isDark: false
+            )
+        case .gold:
+            return ThemeSpec(
+                bg: [[0.118, 0.106, 0.086, 1.0], [0.086, 0.078, 0.067, 1.0], [0.047, 0.043, 0.035, 1.0]],
+                glowAlpha: 0.09,
+                noteTop: [0.941, 0.820, 0.588, 1.0],
+                noteMid: [0.875, 0.725, 0.463, 1.0],
+                noteBot: [0.729, 0.561, 0.278, 1.0],
+                noteShadow: [0.875, 0.725, 0.463, 0.28],
+                isDark: true
+            )
+        case .mint:
+            return ThemeSpec(
+                bg: [[0.973, 0.988, 0.976, 1.0], [0.937, 0.969, 0.949, 1.0], [0.886, 0.937, 0.906, 1.0]],
+                glowAlpha: 0.85,
+                noteTop: [0.153, 0.659, 0.439, 1.0],
+                noteMid: [0.106, 0.541, 0.353, 1.0],
+                noteBot: [0.071, 0.420, 0.267, 1.0],
+                noteShadow: [0.106, 0.541, 0.353, 0.20],
+                isDark: false
+            )
+        case .forest:
+            return ThemeSpec(
+                bg: [[0.094, 0.161, 0.125, 1.0], [0.063, 0.106, 0.082, 1.0], [0.035, 0.059, 0.047, 1.0]],
+                glowAlpha: 0.09,
+                noteTop: [0.267, 0.831, 0.561, 1.0],
+                noteMid: [0.169, 0.714, 0.451, 1.0],
+                noteBot: [0.110, 0.569, 0.345, 1.0],
+                noteShadow: [0.169, 0.714, 0.451, 0.28],
+                isDark: true
+            )
+        default: // .porcelain 及兜底（1.0.0 原版浅色）
+            return ThemeSpec(
+                bg: [[1.0, 1.0, 1.0, 1.0], [0.978, 0.974, 0.982, 1.0], [0.945, 0.937, 0.957, 1.0]],
+                glowAlpha: 0.85,
+                noteTop: [1.0, 0.275, 0.375, 1.0],
+                noteMid: [0.980, 0.137, 0.231, 1.0],
+                noteBot: [0.845, 0.062, 0.180, 1.0],
+                noteShadow: [0.980, 0.137, 0.231, 0.22],
+                isDark: false
+            )
+        }
+    }
+
+    public static func apply(for resolved: MuzikoWebTheme) {
+        guard let app = NSApp, applied != resolved else { return }
+        applied = resolved
+        if let cached = cache[resolved] {
+            app.applicationIconImage = cached
+            return
+        }
+        guard let img = render(for: resolved) else { return }
+        cache[resolved] = img
+        app.applicationIconImage = img
+    }
+
+    private static func continuousSquircle(in rect: CGRect, cornerRadius r: CGFloat) -> CGPath {
+        let p = CGMutablePath()
+        let x0 = rect.minX, y0 = rect.minY, x1 = rect.maxX, y1 = rect.maxY
+        let k = min(r * 1.18, min(rect.width, rect.height) * 0.5)
+        let c = k * 0.45
+        p.move(to: CGPoint(x: x0 + k, y: y1))
+        p.addLine(to: CGPoint(x: x1 - k, y: y1))
+        p.addCurve(to: CGPoint(x: x1, y: y1 - k), control1: CGPoint(x: x1 - c, y: y1), control2: CGPoint(x: x1, y: y1 - c))
+        p.addLine(to: CGPoint(x: x1, y: y0 + k))
+        p.addCurve(to: CGPoint(x: x1 - k, y: y0), control1: CGPoint(x: x1, y: y0 + c), control2: CGPoint(x: x1 - c, y: y0))
+        p.addLine(to: CGPoint(x: x0 + k, y: y0))
+        p.addCurve(to: CGPoint(x: x0, y: y0 + k), control1: CGPoint(x: x0 + c, y: y0), control2: CGPoint(x: x0, y: y0 + c))
+        p.addLine(to: CGPoint(x: x0, y: y1 - k))
+        p.addCurve(to: CGPoint(x: x0 + k, y: y1), control1: CGPoint(x: x0, y: y1 - c), control2: CGPoint(x: x0 + c, y: y1))
+        p.closeSubpath()
+        return p
+    }
+
+    private static func render(for theme: MuzikoWebTheme) -> NSImage? {
+        let px = 512
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+
+        let s = spec(for: theme)
+        let bounds = CGRect(x: 0, y: 0, width: px, height: px)
+        let scale = CGFloat(px) / 1024.0
+        let rect = bounds.insetBy(dx: 100.0 * scale, dy: 100.0 * scale)
+        let squircle = continuousSquircle(in: rect, cornerRadius: rect.width * 0.225)
+        let shadowFill: [CGFloat] = s.isDark ? [0.05, 0.05, 0.06, 1.0] : [1, 1, 1, 1]
+
+        for (dy, blur, alpha) in [(-16.0, 30.0, s.isDark ? 0.38 : 0.20), (-4.0, 8.0, s.isDark ? 0.22 : 0.10)] {
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: CGFloat(dy) * scale),
+                blur: CGFloat(blur) * scale,
+                color: CGColor(colorSpace: cs, components: [0, 0, 0, CGFloat(alpha)])!
+            )
+            ctx.addPath(squircle)
+            ctx.setFillColor(CGColor(colorSpace: cs, components: shadowFill)!)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        ctx.saveGState()
+        ctx.addPath(squircle)
+        ctx.clip()
+
+        let bgGrad = CGGradient(colorsSpace: cs, colors: s.bg.map { CGColor(colorSpace: cs, components: $0)! } as CFArray, locations: [0.0, 0.56, 1.0])!
+        ctx.drawLinearGradient(bgGrad, start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
+
+        let glowGrad = CGGradient(colorsSpace: cs, colors: [
+            CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, s.glowAlpha])!,
+            CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.0])!
+        ] as CFArray, locations: [0.0, 1.0])!
+        let glowCenter = CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.14)
+        ctx.drawRadialGradient(glowGrad, startCenter: glowCenter, startRadius: 0, endCenter: glowCenter, endRadius: rect.width * 0.58, options: [])
+
+        let noteRect = rect.insetBy(dx: rect.width * 0.06, dy: rect.height * 0.06)
+        let notes = MuzikoBrandGlyph.glyphCGPath(in: noteRect, yUp: true)
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -noteRect.height * 0.025),
+            blur: rect.width * 0.026,
+            color: CGColor(colorSpace: cs, components: s.noteShadow)!
+        )
+        ctx.addPath(notes)
+        ctx.setFillColor(CGColor(colorSpace: cs, components: s.noteMid)!)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.addPath(notes)
+        ctx.clip()
+        let ng = CGGradient(colorsSpace: cs, colors: [
+            CGColor(colorSpace: cs, components: s.noteTop)!,
+            CGColor(colorSpace: cs, components: s.noteMid)!,
+            CGColor(colorSpace: cs, components: s.noteBot)!
+        ] as CFArray, locations: [0, 0.52, 1])!
+        ctx.drawLinearGradient(ng, start: CGPoint(x: noteRect.midX - noteRect.width * 0.12, y: noteRect.maxY), end: CGPoint(x: noteRect.midX + noteRect.width * 0.12, y: noteRect.minY), options: [])
+        ctx.restoreGState()
+
+        let innerInset = 1.5 * scale
+        ctx.addPath(continuousSquircle(in: rect.insetBy(dx: innerInset, dy: innerInset), cornerRadius: (rect.width - innerInset * 2) * 0.225))
+        ctx.setStrokeColor(CGColor(colorSpace: cs, components: [1, 1, 1, s.isDark ? 0.14 : 0.92])!)
+        ctx.setLineWidth(max(1.0, 3.0 * scale))
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        ctx.addPath(squircle)
+        ctx.setStrokeColor(CGColor(colorSpace: cs, components: s.isDark ? [1, 1, 1, 0.08] : [0, 0, 0, 0.065])!)
+        ctx.setLineWidth(max(1.0, 2.0 * scale))
+        ctx.strokePath()
+
+        guard let cgImg = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: cgImg, size: NSSize(width: 256, height: 256))
+    }
+}
+#endif
+
 /// 主题切换胶囊（绯红 / 曜金 / 翠微三系 × 浅色 / 暗色 / 自动三态，与 Web .theme-dots 对齐）
 public struct MuzikoThemeDotsView: View {
     @Binding public var themeRaw: String

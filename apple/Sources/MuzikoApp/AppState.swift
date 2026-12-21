@@ -232,7 +232,13 @@ public final class AppState: ObservableObject {
         self.syncStoreFavorites()
         bindPlayerCallbacks()
         installSystemAppearanceObservers()
-        (MuzikoWebTheme(rawValue: themeRaw) ?? .auto).applySystemAppearance()
+        activeTheme.applySystemAppearance()
+        #if os(macOS)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            MuzikoDockIcon.apply(for: self.activeTheme.resolved(for: self.systemColorScheme))
+        }
+        #endif
     }
 
     public var activeTheme: MuzikoWebTheme {
@@ -263,6 +269,7 @@ public final class AppState: ObservableObject {
                 if self.activeTheme.isAuto {
                     self.activeTheme.applySystemAppearance()
                 }
+                MuzikoDockIcon.apply(for: self.activeTheme.resolved(for: self.systemColorScheme))
             }
         }
         let distObs = DistributedNotificationCenter.default().addObserver(
@@ -293,6 +300,7 @@ public final class AppState: ObservableObject {
         userStore.theme = themeRaw
         #if os(macOS)
         systemColorScheme = MuzikoWebTheme.currentSystemColorScheme
+        MuzikoDockIcon.apply(for: activeTheme.resolved(for: systemColorScheme))
         #endif
         activeTheme.applySystemAppearance()
     }
