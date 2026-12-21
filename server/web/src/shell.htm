@@ -5,7 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" id="metaThemeColor" content="#f5f5f7">
+<meta name="theme-color" id="metaThemeColor" content="#f6f5f7">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="众乐乐">
@@ -21,7 +21,7 @@
   var saved = '';
   try { saved = localStorage.getItem('theme') || ''; } catch (e) {}
   var dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  var resolved = (!saved || saved === 'auto') ? (dark ? 'obsidian' : 'porcelain') : (saved === 'mint-auto' ? (dark ? 'forest' : 'mint') : saved);
+  var resolved = (!saved || saved === 'auto') ? (dark ? 'obsidian' : 'porcelain') : (saved === 'gold-auto' ? (dark ? 'gold' : 'paper') : (saved === 'mint-auto' ? (dark ? 'forest' : 'mint') : (/^(porcelain|obsidian|paper|gold|mint|forest)$/.test(saved) ? saved : (dark ? 'obsidian' : 'porcelain'))));
   d.setAttribute('data-theme', resolved);
   var langRaw = (q.get('lang') || '').trim();
   var isZh = /^en\b/i.test(langRaw) ? false : (/^zh\b/i.test(langRaw) ? true : /^zh\b/i.test(navigator.language || 'zh'));
@@ -348,7 +348,7 @@
               <div class="theme-dots" id="themeDots" title="切换主题" data-en-title="Switch Theme">
                 <button class="t-dot" data-fam="red" title="绯红" data-en-title="Crimson"></button>
                 <button class="t-dot" data-fam="green" title="翠微" data-en-title="Mint"></button>
-                <button class="t-dot" data-fam="paper" title="素笺" data-en-title="Paper"></button>
+                <button class="t-dot" data-fam="gold" title="曜金" data-en-title="Gold"></button>
                 <span class="t-sep" aria-hidden="true"></span>
                 <button class="t-dot" data-mode="light" title="浅色" data-en-title="Light"></button>
                 <button class="t-dot" data-mode="dark" title="暗色" data-en-title="Dark"></button>

@@ -422,9 +422,9 @@
   .st-untested { --st: #1d4ed8; --st-bg: rgba(37, 99, 235, 0.13); }
   .st-valid    { --st: #15803d; --st-bg: rgba(22, 163, 74, 0.15); }
   .st-invalid  { --st: #dc2626; --st-bg: rgba(220, 38, 38, 0.14); }
-  [data-theme="obsidian"] .st-untested, [data-theme="forest"] .st-untested { --st: #60a5fa; --st-bg: rgba(96, 165, 250, 0.18); }
-  [data-theme="obsidian"] .st-valid,    [data-theme="forest"] .st-valid    { --st: #4ade80; --st-bg: rgba(74, 222, 128, 0.18); }
-  [data-theme="obsidian"] .st-invalid,  [data-theme="forest"] .st-invalid  { --st: #f87171; --st-bg: rgba(248, 113, 113, 0.18); }
+  [data-theme="obsidian"] .st-untested, [data-theme="gold"] .st-untested, [data-theme="forest"] .st-untested { --st: #60a5fa; --st-bg: rgba(96, 165, 250, 0.18); }
+  [data-theme="obsidian"] .st-valid,    [data-theme="gold"] .st-valid,    [data-theme="forest"] .st-valid    { --st: #4ade80; --st-bg: rgba(74, 222, 128, 0.18); }
+  [data-theme="obsidian"] .st-invalid,  [data-theme="gold"] .st-invalid,  [data-theme="forest"] .st-invalid  { --st: #f87171; --st-bg: rgba(248, 113, 113, 0.18); }
   .acc-flat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
   .acc-status-bar { height: 46px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); }
   .acc-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--st, var(--text-3)); opacity: 0.9; flex-shrink: 0; }
@@ -598,7 +598,7 @@
   }
   .toast.error { background: #dc2626; color: #fff; }
 
-  /* 检查更新红点与统一更新弹窗（复用 7 套主题变量与 .btn 体系） */
+  /* 检查更新红点与统一更新弹窗（复用 6 套主题变量与 .btn 体系） */
   .brand-mark { position: relative; }
   .brand-main.has-update-dot .brand-mark::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--card); pointer-events: none; }
   .update-ver-pill.is-latest { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }

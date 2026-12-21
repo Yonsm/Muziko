@@ -30,19 +30,20 @@
   document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', BRAND_NAME);
 
   const themeNames = IS_ZH
-    ? { auto: '绯红 · 自动', porcelain: '瓷白', 'mint-auto': '翠微 · 自动', mint: '翠微', paper: '素笺', obsidian: '暗夜', forest: '森夜' }
-    : { auto: 'Crimson · Auto', porcelain: 'Porcelain', 'mint-auto': 'Mint · Auto', mint: 'Mint', paper: 'Paper', obsidian: 'Obsidian', forest: 'Forest' };
-  const themeMetaColors = { porcelain: '#f5f5f7', mint: '#f0f7f3', paper: '#f1ebe0', obsidian: '#0a0a0c', forest: '#0a100d' };
+    ? { auto: '绯红 · 自动', porcelain: '瓷白', obsidian: '暗夜', 'gold-auto': '曜金 · 自动', paper: '素笺', gold: '曜石', 'mint-auto': '翠微 · 自动', mint: '翠微', forest: '森夜' }
+    : { auto: 'Crimson · Auto', porcelain: 'Porcelain', obsidian: 'Midnight', 'gold-auto': 'Gold · Auto', paper: 'Paper', gold: 'Obsidian', 'mint-auto': 'Mint · Auto', mint: 'Mint', forest: 'Forest' };
+  const themeMetaColors = { porcelain: '#f6f5f7', obsidian: '#0a0a0c', paper: '#f1ebe0', gold: '#0c0b09', mint: '#f2f6f3', forest: '#090f0c' };
   const themeFavPalettes = {
     porcelain: { bg: '#ffffff', bd: '#e5e5ea', fg: '#fa233b' },
-    mint:      { bg: '#ffffff', bd: '#cce6d8', fg: '#18b86a' },
-    paper:     { bg: '#faf6ee', bd: '#e2d7c5', fg: '#9a4a1a' },
     obsidian:  { bg: '#151519', bd: '#2a2a32', fg: '#fa2d48' },
+    paper:     { bg: '#faf6ee', bd: '#e2d7c5', fg: '#9a4a1a' },
+    gold:      { bg: '#161411', bd: '#2c261e', fg: '#dfb976' },
+    mint:      { bg: '#ffffff', bd: '#cce6d8', fg: '#18b86a' },
     forest:    { bg: '#121b16', bd: '#21362a', fg: '#1db954' },
   };
-  const themeFamily = (t) => (t === 'mint' || t === 'forest' || t === 'mint-auto') ? 'green' : (t === 'paper' ? 'paper' : 'red');
-  const themeMode = (t) => (t === 'porcelain' || t === 'mint') ? 'light' : ((t === 'obsidian' || t === 'forest') ? 'dark' : 'auto');
-  const composeTheme = (f, m) => f === 'paper' ? 'paper' : (f === 'green' ? (m === 'light' ? 'mint' : (m === 'dark' ? 'forest' : 'mint-auto')) : (m === 'light' ? 'porcelain' : (m === 'dark' ? 'obsidian' : 'auto')));
+  const themeFamily = (t) => (t === 'mint' || t === 'forest' || t === 'mint-auto') ? 'green' : ((t === 'paper' || t === 'gold' || t === 'gold-auto') ? 'gold' : 'red');
+  const themeMode = (t) => (t === 'paper' || t === 'porcelain' || t === 'mint') ? 'light' : ((t === 'gold' || t === 'obsidian' || t === 'forest') ? 'dark' : 'auto');
+  const composeTheme = (f, m) => f === 'green' ? (m === 'light' ? 'mint' : (m === 'dark' ? 'forest' : 'mint-auto')) : (f === 'gold' ? (m === 'light' ? 'paper' : (m === 'dark' ? 'gold' : 'gold-auto')) : (m === 'light' ? 'porcelain' : (m === 'dark' ? 'obsidian' : 'auto')));
   const systemDarkMql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   let activeThemePref = 'auto';
   function isSystemDark() {
@@ -50,8 +51,9 @@
   }
   function resolveTheme(t) {
     if (t === 'auto') return isSystemDark() ? 'obsidian' : 'porcelain';
+    if (t === 'gold-auto') return isSystemDark() ? 'gold' : 'paper';
     if (t === 'mint-auto') return isSystemDark() ? 'forest' : 'mint';
-    return themeMetaColors[t] ? t : 'porcelain';
+    return themeMetaColors[t] ? t : (isSystemDark() ? 'obsidian' : 'porcelain');
   }
   function updateFavicon(t) {
     const p = themeFavPalettes[t] || themeFavPalettes.porcelain;
@@ -68,14 +70,14 @@
     const meta = document.getElementById('metaThemeColor');
     if (meta) meta.setAttribute('content', themeMetaColors[resolved]);
     updateFavicon(resolved);
-    const fam = themeFamily(t), mode = themeMode(t), neutral = fam === 'paper';
+    const fam = themeFamily(t), mode = themeMode(t);
     document.querySelectorAll('.t-dot').forEach((d) => {
       if (d.dataset.fam) d.classList.toggle('active', d.dataset.fam === fam);
-      else if (d.dataset.mode) { d.classList.toggle('active', !neutral && d.dataset.mode === mode); d.disabled = neutral; }
+      else if (d.dataset.mode) d.classList.toggle('active', d.dataset.mode === mode);
     });
-    if (notify) showToast(tr('主题：', 'Theme: ') + ((t === 'auto' || t === 'mint-auto') ? (tr('自动 · ', 'Auto · ') + themeNames[resolved]) : themeNames[t]));
+    if (notify) showToast(tr('主题：', 'Theme: ') + ((t === 'auto' || t === 'gold-auto' || t === 'mint-auto') ? (tr('自动 · ', 'Auto · ') + themeNames[resolved]) : themeNames[t]));
   }
-  const onSystemThemeChange = () => { if (activeThemePref === 'auto' || activeThemePref === 'mint-auto') applyTheme(activeThemePref, false); };
+  const onSystemThemeChange = () => { if (activeThemePref === 'auto' || activeThemePref === 'gold-auto' || activeThemePref === 'mint-auto') applyTheme(activeThemePref, false); };
   if (systemDarkMql) {
     if (typeof systemDarkMql.addEventListener === 'function') systemDarkMql.addEventListener('change', onSystemThemeChange);
     else if (typeof systemDarkMql.addListener === 'function') systemDarkMql.addListener(onSystemThemeChange);
@@ -605,8 +607,8 @@
   document.querySelectorAll('.t-dot').forEach((d) => {
     d.onclick = () => {
       const curFam = themeFamily(activeThemePref), curMode = themeMode(activeThemePref);
-      if (d.dataset.fam) applyTheme(composeTheme(d.dataset.fam, curFam === 'paper' ? 'auto' : curMode), true);
-      else if (d.dataset.mode && curFam !== 'paper') applyTheme(composeTheme(curFam, d.dataset.mode), true);
+      if (d.dataset.fam) applyTheme(composeTheme(d.dataset.fam, curMode), true);
+      else if (d.dataset.mode) applyTheme(composeTheme(curFam, d.dataset.mode), true);
     };
   });
 

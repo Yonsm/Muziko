@@ -24,13 +24,12 @@
     border-color: transparent;
     box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent);
   }
-  .t-dot[data-fam="red"]    { background: #fa233b; }
-  .t-dot[data-fam="green"]  { background: #18b86a; }
-  .t-dot[data-fam="paper"]  { background: linear-gradient(135deg, #f1ebe0 55%, #9a4a1a 55%); }
+  .t-dot[data-fam="red"]    { background: #d93044; }
+  .t-dot[data-fam="green"]  { background: #1b8a5a; }
+  .t-dot[data-fam="gold"]   { background: #dfb976; }
   .t-dot[data-mode="light"] { background: #ffffff; }
-  .t-dot[data-mode="dark"]  { background: #18181d; }
-  .t-dot[data-mode="auto"]  { background: linear-gradient(135deg, #f5f5f7 50%, #18181d 50%); }
-  .t-dot:disabled { opacity: 0.3; pointer-events: none; }
+  .t-dot[data-mode="dark"]  { background: #141418; }
+  .t-dot[data-mode="auto"]  { background: linear-gradient(135deg, #f4f2ed 50%, #141418 50%); }
   .t-sep { width: 1px; height: 14px; background: var(--line-strong); margin: 0 2px; flex-shrink: 0; }
 
 
@@ -61,7 +60,7 @@
   html[data-boot-tab="radio"] .tab-btn[data-tab="radio"],
   html[data-boot-tab="mine"] .tab-btn[data-tab="mine"] { color: var(--accent); background: var(--tab-lens); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
   /* 原生控件、滚动条与暗色主题保持一致。 */
-  html[data-theme="obsidian"], html[data-theme="forest"] { color-scheme: dark; }
+  html[data-theme="obsidian"], html[data-theme="gold"], html[data-theme="forest"] { color-scheme: dark; }
   html[data-theme="porcelain"], html[data-theme="mint"], html[data-theme="paper"] { color-scheme: light; }
   html.overlay-open { overflow: hidden; }
   body.overlay-open { position: fixed; left: 0; right: 0; overflow: hidden; }
@@ -436,6 +435,7 @@
     border-color: rgba(245, 158, 11, 0.38);
   }
   [data-theme="obsidian"] .vip-pill.on,
+  [data-theme="gold"] .vip-pill.on,
   [data-theme="forest"] .vip-pill.on {
     color: #fbbf24;
     background: rgba(251, 191, 36, 0.16);
