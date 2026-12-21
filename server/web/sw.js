@@ -1,10 +1,10 @@
-const CACHE_NAME = 'muziko-shell-v21';
+const CACHE_NAME = 'muziko-shell-v27';
 const OLD_MUZIKO_SHELL = /^muziko-shell-v\d+$/;
 const STATIC_ICONS = [
-  '/icon.svg?v=13',
-  '/icon-180.png?v=13',
-  '/icon-512.png?v=13',
-  '/apple-touch-icon.png?v=13',
+  '/icon.svg?v=19',
+  '/icon-180.png?v=19',
+  '/icon-512.png?v=19',
+  '/apple-touch-icon.png?v=19',
 ];
 const IS_ZH = /^zh\b/i.test((self.navigator && navigator.language) || 'zh');
 const OFFLINE_HTML = IS_ZH

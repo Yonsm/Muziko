@@ -256,7 +256,7 @@ func TestShellHeadFirstFrameSync(t *testing.T) {
 		`document.title`,
 		`apple-mobile-web-app-title`,
 		`manifestLink`,
-		`'/manifest.webmanifest?v=14&lang='`,
+		`'/manifest.webmanifest?v=19&lang='`,
 		`isZh ? 'zh' : 'en'`,
 	} {
 		if !strings.Contains(head, needle) {
