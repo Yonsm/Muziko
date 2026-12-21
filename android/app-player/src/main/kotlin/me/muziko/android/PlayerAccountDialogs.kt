@@ -181,7 +181,31 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true, preloadedAb
             if (d != null) { compoundDrawablePadding = btnIconGap; setCompoundDrawables(d, null, null, null) }
             visibility = if (loading) View.INVISIBLE else View.VISIBLE
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        if (loading) addView(ProgressBar(this@showAboutDialog, null, android.R.attr.progressBarStyleSmall).apply { isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(th.accent) }, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+        if (loading) addView(object : View(this@showAboutDialog) {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                color = th.accent
+            }
+            private val arcRect = android.graphics.RectF()
+            private var angle = 0f
+            private val tick = object : Runnable {
+                override fun run() {
+                    if (!isAttachedToWindow || visibility != VISIBLE) return
+                    angle = (angle + 24f) % 360f
+                    invalidate()
+                    postDelayed(this, 33L)
+                }
+            }
+            override fun onAttachedToWindow() { super.onAttachedToWindow(); removeCallbacks(tick); post(tick) }
+            override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val pad = paint.strokeWidth
+                arcRect.set(pad, pad, width - pad, height - pad)
+                canvas.drawArc(arcRect, angle, 270f, false, paint)
+            }
+        }, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
         if (enabled && !loading) setOnClickListener { onClick() }
     }
     fun settingBtnRow(vararg views: View) = LinearLayout(this).apply {
