@@ -768,7 +768,7 @@ struct DockGlassSurfaceModifier: ViewModifier {
         let shadowR: CGFloat = wide ? 22 : 18, shadowY: CGFloat = wide ? 10 : 8, lineW: CGFloat = 1
         #endif
         if #available(iOS 26.0, macOS 26.0, *) {
-            let tintAlpha: Double = pal.theme == .paper ? 0.38 : 0.30
+            let tintAlpha: Double = 0.30
             content.glassEffect(.regular.tint(pal.card.opacity(tintAlpha)), in: shape)
         } else {
             let cardAlpha: Double = pal.theme.isDark ? 0.52 : 0.48
