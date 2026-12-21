@@ -47,15 +47,15 @@ var (
 		"armv7": "armv7", "arm": "armv7", "armeabi": "armv7", "armeabi-v7a": "armv7", "armhf": "armv7",
 		"mipsle": "mipsle", "mipsel": "mipsle", "universal": "universal", "fat": "universal", "all": "universal",
 	}
-	pkgSuffixes     = []string{".tar.gz", ".tgz", ".appimage", ".deb", ".apk", ".dmg", ".exe", ".zip", ".ipa", ".msi", ".pkg"}
+	pkgSuffixes     = []string{".appimage", ".deb", ".apk", ".dmg", ".exe", ".zip", ".ipa"}
 	ignoredSuffixes = []string{".txt", ".sha256", ".sha256sum", ".sig", ".asc", ".json", ".md", ".yml", ".yaml"}
-	pkgOSHint       = map[string]string{"exe": "windows", "msi": "windows", "dmg": "macos", "pkg": "macos", "ipa": "ios", "apk": "android", "deb": "linux", "appimage": "linux"}
+	pkgOSHint       = map[string]string{"exe": "windows", "dmg": "macos", "ipa": "ios", "apk": "android", "deb": "linux", "appimage": "linux"}
 	noArchScore     = map[string]int{"universal": 40, "arm64": 20, "amd64": 15}
 	iosBonus        = []struct{ k string; s int }{{"distribution", 15}, {"device", 10}, {"unsigned", 1}}
 	pkgPrefs        = map[string]map[string]int{
-		"windows": {"exe": 30, "msi": 25, "zip": 10}, "macos": {"dmg": 30, "zip": 20, "pkg": 10},
-		"linux": {"appimage": 30, "deb": 25, "tar.gz": 10}, "android": {"apk": 30}, "ios": {"ipa": 30},
-		"server": {"": 30, "tar.gz": 20, "zip": 15, "exe": 10, "apk": 5},
+		"windows": {"exe": 30}, "macos": {"zip": 30, "dmg": 20},
+		"linux": {"appimage": 30, "deb": 25}, "android": {"apk": 30}, "ios": {"ipa": 30},
+		"server": {"": 30, "exe": 10, "apk": 5},
 	}
 )
 
@@ -334,8 +334,9 @@ func matchAsset(assets []Asset, platform, arch, packageType, hostPlat, normHostA
 		if low == "" || a.DownloadURL == "" || slices.ContainsFunc(ignoredSuffixes, func(s string) bool { return strings.HasSuffix(low, s) }) { continue }
 		toks := strings.FieldsFunc(low, func(r rune) bool { return strings.ContainsRune("-_./", r) })
 		aPlat, aOS, aArch, aPkg := classifyAsset(a, low, toks)
-		if aPlat != targetPlat || (targetPkg != "" && aPkg != targetPkg) || (targetPlat == "server" && targetServerOS != "" && aOS != "" && aOS != targetServerOS) { continue }
+		if aPlat != targetPlat || (targetPlat == "server" && targetServerOS != "" && aOS != "" && aOS != targetServerOS) { continue }
 		score := 100 + pkgPrefs[targetPlat][aPkg]
+		if targetPkg != "" && aPkg == targetPkg { score += 80 }
 		if targetArch != "" {
 			if aArch == targetArch { score += 100 } else if aArch == "universal" { score += 60 } else if targetArch == "universal" && aArch != "" { score += 20 } else if aArch == "" && (targetPlat == "ios" || targetPlat == "web") { score += 50 } else { continue }
 		} else if aArch == "universal" { score += 40 } else if targetPlat == hostPlat && normHostArch != "" && aArch == normHostArch { score += 35 } else if s := noArchScore[aArch]; s > 0 { score += s } else if aArch != "" { score += 10 }
@@ -353,9 +354,7 @@ func normalizePlatform(raw string) (string, string) {
 	for _, pfx := range []string{"server-", "server_"} { if rest, ok := strings.CutPrefix(low, pfx); ok { return "server", platformAliases[rest] } }
 	return "", ""
 }
-func normalizePkg(raw string) string {
-	if low := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), "."); low == "tgz" { return "tar.gz" } else { return low }
-}
+func normalizePkg(raw string) string { return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), ".") }
 func classifyAsset(a Asset, low string, toks []string) (plat, osHint, arch, pkg string) {
 	if pkg = normalizePkg(a.PackageType); pkg == "" { for _, s := range pkgSuffixes { if strings.HasSuffix(low, s) { pkg = normalizePkg(s); break } } }
 	arch = archAliases[strings.ToLower(strings.TrimSpace(a.Arch))]

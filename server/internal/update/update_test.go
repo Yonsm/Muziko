@@ -157,19 +157,19 @@ func TestMatchAssetAllPlatformsAndArches(t *testing.T) {
 		"muziko-server-windows-amd64.exe", "muziko-server-android-arm64-v8a.apk", "muziko-android-arm64-v8a.apk",
 		"muziko-android-armeabi-v7a.apk", "muziko-macos-arm64.zip", "muziko-macos-universal.dmg",
 		"muziko-ios-unsigned.ipa", "muziko-ios-distribution.ipa", "muziko-linux-amd64.deb",
-		"muziko-linux-amd64.AppImage", "muziko-windows-amd64.exe", "muziko-windows-amd64.zip",
+		"muziko-linux-amd64.AppImage", "muziko-windows-amd64.exe",
 	}
 	assets := make([]Asset, len(names))
 	for i, n := range names { assets[i] = Asset{Name: n, DownloadURL: "https://dl/" + n, Size: int64(1000 + i)} }
 	for _, tc := range []struct{ plat, arch, pkg, hostOS, hostArch, want string; ok bool }{
 		{"windows", "x86_64", "", "linux", "amd64", "muziko-windows-amd64.exe", true},
-		{"windows", "amd64", "zip", "linux", "amd64", "muziko-windows-amd64.zip", true},
+		{"windows", "amd64", "exe", "linux", "amd64", "muziko-windows-amd64.exe", true},
 		{"windows", "arm64", "", "linux", "amd64", "", false},
 		{"macos", "arm64", "", "darwin", "arm64", "muziko-macos-arm64.zip", true},
 		{"macos", "arm64", "dmg", "darwin", "arm64", "muziko-macos-universal.dmg", true},
 		{"macos", "x86_64", "", "darwin", "amd64", "muziko-macos-universal.dmg", true},
 		{"macos", "universal", "", "darwin", "arm64", "muziko-macos-universal.dmg", true},
-		{"macos", "", "", "darwin", "arm64", "muziko-macos-universal.dmg", true},
+		{"macos", "", "", "darwin", "arm64", "muziko-macos-arm64.zip", true},
 		{"ios", "arm64", "", "darwin", "arm64", "muziko-ios-distribution.ipa", true},
 		{"linux", "x86_64", "deb", "linux", "amd64", "muziko-linux-amd64.deb", true},
 		{"linux", "amd64", "appimage", "linux", "amd64", "muziko-linux-amd64.AppImage", true},
@@ -185,5 +185,10 @@ func TestMatchAssetAllPlatformsAndArches(t *testing.T) {
 	} {
 		got, ok := MatchAssetWithHost(assets, tc.plat, tc.arch, tc.pkg, tc.hostOS, tc.hostArch)
 		if ok != tc.ok || got.Name != tc.want { t.Fatalf("MatchAsset(%q,%q,%q)=(%q,%v) want (%q,%v)", tc.plat, tc.arch, tc.pkg, got.Name, ok, tc.want, tc.ok) }
+	}
+	// 当 macOS 仅发布 zip 产物时，即便旧客户端传 packageType=dmg 也应优雅回退到 zip
+	zipOnly := []Asset{{Name: "muziko-macos-arm64.zip", DownloadURL: "https://dl/muziko-macos-arm64.zip", Size: 2048}}
+	if got, ok := MatchAssetWithHost(zipOnly, "macos", "arm64", "dmg", "darwin", "arm64"); !ok || got.Name != "muziko-macos-arm64.zip" {
+		t.Fatalf("MatchAsset fallback dmg->zip = (%q,%v), want (muziko-macos-arm64.zip,true)", got.Name, ok)
 	}
 }
