@@ -120,9 +120,10 @@ private final class MainWindowFrameController {
         installObservers(on: win)
     }
 
-    func saveNow() {
+    func saveNow(force: Bool = false) {
+        let pending = saveWork != nil
         saveWork?.cancel(); saveWork = nil
-        guard let win = window, isRestored, !didClose else { return }
+        guard (force || pending), let win = window, isRestored, !didClose else { return }
         persistFrame(of: win)
     }
 
@@ -132,9 +133,9 @@ private final class MainWindowFrameController {
         if !win.frameAutosaveName.isEmpty { win.setFrameAutosaveName("") }
     }
 
-    private static func applyResolvedFrame(to win: NSWindow, display: Bool) {
-        guard !win.styleMask.contains(.fullScreen) else { return }
-        let target = resolvedFrame(for: win)
+    private static func applyResolvedFrame(to win: NSWindow, saved: DeviceConfig.WindowFrame, display: Bool) {
+        guard !win.styleMask.contains(.fullScreen),
+              let target = resolveFrame(saved, fallbackScreen: win.screen)?.rect else { return }
         if abs(win.frame.origin.x - target.origin.x) > 1 || abs(win.frame.origin.y - target.origin.y) > 1 ||
            abs(win.frame.width - target.width) > 1 || abs(win.frame.height - target.height) > 1 {
             win.setFrame(target, display: display)
@@ -143,19 +144,20 @@ private final class MainWindowFrameController {
 
     private func restore(_ win: NSWindow) {
         isRestored = false
-        if !win.isVisible { Self.applyResolvedFrame(to: win, display: false) }
+        let saved = DeviceConfig.shared.windowFrame
+        if let saved, !win.isVisible { Self.applyResolvedFrame(to: win, saved: saved, display: false) }
         DispatchQueue.main.async { [weak self, weak win] in
             guard let self, let win, self.window === win, !self.didClose else { return }
             self.configure(win)
-            Self.applyResolvedFrame(to: win, display: true)
+            if let saved { Self.applyResolvedFrame(to: win, saved: saved, display: true) }
             self.isRestored = true
         }
     }
 
     static func initialScenePlacement() -> (size: CGSize, position: UnitPoint) {
-        guard let (f, vis, hasOrigin) = resolveFrame(fallbackScreen: nil) else {
-            let s = DeviceConfig.shared.windowFrame.map { CGSize(width: $0.width, height: $0.height) } ?? CGSize(width: Self.defaultSize.width, height: Self.defaultSize.height)
-            return (s, .center)
+        guard let saved = DeviceConfig.shared.windowFrame else { return (Self.defaultSize, .center) }
+        guard let (f, vis, hasOrigin) = resolveFrame(saved, fallbackScreen: nil) else {
+            return (CGSize(width: saved.width, height: saved.height), .center)
         }
         guard hasOrigin else { return (f.size, .center) }
         let ux = vis.width > f.width ? (f.origin.x - vis.minX) / (vis.width - f.width) : 0.5
@@ -168,15 +170,15 @@ private final class MainWindowFrameController {
         let schedule: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleSave() }
         }
-        let flush: @Sendable (Notification) -> Void = { [weak self] _ in
-            MainActor.assumeIsolated { self?.saveNow() }
-        }
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
             observers.append(nc.addObserver(forName: name, object: win, queue: .main, using: schedule))
         }
-        for name in [NSWindow.didEndLiveResizeNotification, NSWindow.willEnterFullScreenNotification] {
-            observers.append(nc.addObserver(forName: name, object: win, queue: .main, using: flush))
-        }
+        observers.append(nc.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: win, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow(force: true) }
+        })
+        observers.append(nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: win, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow() }
+        })
         observers.append(nc.addObserver(forName: NSWindow.willCloseNotification, object: win, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.saveNow()
@@ -190,7 +192,7 @@ private final class MainWindowFrameController {
               !win.styleMask.contains(.fullScreen), !win.isMiniaturized, win.isVisible, !win.inLiveResize else { return }
         saveWork?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.saveNow() }
+            MainActor.assumeIsolated { self?.saveNow(force: true) }
         }
         saveWork = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
@@ -203,10 +205,8 @@ private final class MainWindowFrameController {
         DeviceConfig.shared.windowFrame = .init(x: f.origin.x, y: f.origin.y, width: f.width, height: f.height)
     }
 
-    private static func resolveFrame(fallbackScreen: NSScreen?) -> (rect: NSRect, visible: NSRect, hasOrigin: Bool)? {
-        let saved = DeviceConfig.shared.windowFrame
-        let rawSize = saved.map { NSSize(width: $0.width, height: $0.height) } ?? Self.defaultSize
-        let rawRect = saved.flatMap { s in s.x.flatMap { x in s.y.map { y in NSRect(x: x, y: y, width: s.width, height: s.height) } } }
+    private static func resolveFrame(_ saved: DeviceConfig.WindowFrame, fallbackScreen: NSScreen?) -> (rect: NSRect, visible: NSRect, hasOrigin: Bool)? {
+        let rawRect = saved.x.flatMap { x in saved.y.map { y in NSRect(x: x, y: y, width: saved.width, height: saved.height) } }
         var matchedScreen: NSScreen?
         if let rect = rawRect {
             var bestArea: CGFloat = 0
@@ -219,19 +219,11 @@ private final class MainWindowFrameController {
         guard let vis = (matchedScreen ?? fallbackScreen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else {
             return nil
         }
-        let w = min(max(Self.minSize.width, rawSize.width), vis.width)
-        let h = min(max(Self.minSize.height, rawSize.height), vis.height)
+        let w = min(max(Self.minSize.width, saved.width), vis.width)
+        let h = min(max(Self.minSize.height, saved.height), vis.height)
         let ox = rawRect.map { min(max(vis.minX, $0.origin.x), max(vis.minX, vis.maxX - w)) } ?? (vis.minX + max(0, (vis.width - w) / 2))
         let oy = rawRect.map { min(max(vis.minY, $0.origin.y), max(vis.minY, vis.maxY - h)) } ?? (vis.minY + max(0, (vis.height - h) / 2))
         return (NSRect(x: ox.rounded(), y: oy.rounded(), width: w.rounded(), height: h.rounded()), vis, rawRect != nil)
-    }
-
-    private static func resolvedFrame(for win: NSWindow) -> NSRect {
-        if let placed = resolveFrame(fallbackScreen: win.screen) { return placed.rect }
-        let saved = DeviceConfig.shared.windowFrame
-        let rawSize = saved.map { NSSize(width: $0.width, height: $0.height) } ?? Self.defaultSize
-        return saved.flatMap { s in s.x.flatMap { x in s.y.map { y in NSRect(x: x, y: y, width: s.width, height: s.height) } } }
-            ?? NSRect(origin: win.frame.origin, size: rawSize)
     }
 }
 
