@@ -68,7 +68,7 @@ namespace Muziko {
             settings_card.append (theme_row);
 
             var qual_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            var qual_lbl = new Gtk.Label (tr ("播放音质", "Audio Quality")); qual_lbl.xalign = 0.0f; qual_lbl.hexpand = true; qual_lbl.add_css_class ("mz-row-sub");
+            var qual_lbl = new Gtk.Label (tr ("播放音质", "Quality")); qual_lbl.xalign = 0.0f; qual_lbl.hexpand = true; qual_lbl.add_css_class ("mz-row-sub");
             qual_bar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2); qual_bar.add_css_class ("mz-seg-box");
             render_quality_bar (); qual_row.append (qual_lbl); qual_row.append (qual_bar);
             settings_card.append (qual_row);
@@ -323,7 +323,7 @@ namespace Muziko {
                     row.append (addr_lbl);
                 }
                 if (cur_summary.remote_error.length > 0) {
-                    var err_lbl = new Gtk.Label (tr ("未连接", "Disconnected"));
+                    var err_lbl = new Gtk.Label (tr ("未连接", "Offline"));
                     err_lbl.add_css_class ("mz-btn-danger");
                     row.append (err_lbl);
                 } else if (cur_summary.read_only) {
@@ -345,7 +345,7 @@ namespace Muziko {
                 var drow = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
                 var dk = new Gtk.Label (tr ("曲库目录", "Music Folder")); dk.xalign = 0.0f; dk.add_css_class ("mz-row-sub");
                 var dv = new Gtk.Label (dir_path); dv.xalign = 1.0f; dv.hexpand = true; dv.ellipsize = Pango.EllipsizeMode.MIDDLE; dv.add_css_class ("mz-stat-val");
-                var btn_dir = make_setting_btn (tr ("切换", "Change"), "mz-folder-symbolic");
+                var btn_dir = make_setting_btn (tr ("切换", "Switch"), "mz-folder-symbolic");
                 btn_dir.clicked.connect (() => { choose_directory_requested (); });
                 drow.append (dk); drow.append (dv); drow.append (btn_dir);
                 remote_slot.append (drow);
@@ -358,7 +358,7 @@ namespace Muziko {
                     bool next = !controller.user_store.force_proxy;
                     controller.user_store.force_proxy = next;
                     controller.user_store.save ();
-                    controller.toast_requested (next ? tr ("已开启服务端代理", "Service proxy enabled") : tr ("已关闭服务端代理，恢复直连", "Service proxy disabled"), false);
+                    controller.toast_requested (next ? tr ("已开启服务端代理", "Server proxy enabled") : tr ("已关闭服务端代理", "Server proxy disabled"), false);
                     render_remote_rows ();
                 });
                 prow.append (pk); prow.append (btn_proxy);
@@ -372,7 +372,7 @@ namespace Muziko {
             bool connecting = false;
             dlg.set_close_guard (() => !connecting);
             var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { margin_top = 6, margin_bottom = 20, margin_start = 22, margin_end = 22 };
-            var hint = new Gtk.Label (tr ("输入远程服务地址；留空切回内置核心", "Enter remote service URL, or leave blank for built-in core")) { xalign = 0.0f, wrap = true };
+            var hint = new Gtk.Label (tr ("输入远程服务地址；留空切回内置核心", "Enter remote server URL; leave blank for built-in core")) { xalign = 0.0f, wrap = true };
             hint.add_css_class ("mz-row-sub");
             var entry_wrap = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
             entry_wrap.add_css_class ("mz-search-entry");
@@ -398,7 +398,7 @@ namespace Muziko {
             status_lbl.add_css_class ("mz-row-sub");
             var btns = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             var btn_c = new Gtk.Button.with_label (tr ("取消", "Cancel")); btn_c.add_css_class ("mz-btn-soft"); btn_c.valign = Gtk.Align.CENTER;
-            var btn_ok = new Gtk.Button.with_label (entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect"));
+            var btn_ok = new Gtk.Button.with_label (entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect Remote"));
             btn_ok.add_css_class ("mz-btn-primary"); btn_ok.valign = Gtk.Align.CENTER;
             uint delay_src = 0;
             dlg.close_request.connect (() => {
@@ -412,7 +412,7 @@ namespace Muziko {
                     status_lbl.remove_css_class ("mz-btn-danger");
                     status_lbl.label = "";
                     status_lbl.tooltip_text = "";
-                    btn_ok.label = entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect");
+                    btn_ok.label = entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect Remote");
                 }
             });
             TrackRow.MenuCallback do_submit = () => {
@@ -435,7 +435,7 @@ namespace Muziko {
                     delay_src = 0;
                     if (!connecting) return Source.REMOVE;
                     status_lbl.remove_css_class ("mz-btn-danger");
-                    status_lbl.label = is_built_in ? tr ("正在切回内置核心…", "Switching to built-in core…") : tr ("正在检查连接…", "Checking connection…");
+                    status_lbl.label = is_built_in ? tr ("正在切回内置核心…", "Switching to built-in…") : tr ("正在检查连接…", "Checking connection…");
                     return Source.REMOVE;
                 });
                 new Thread<void> ("muziko-remote", () => {
@@ -461,7 +461,7 @@ namespace Muziko {
                         btn_clear.visible = entry.text.length > 0;
                         btn_c.sensitive = true;
                         btn_ok.sensitive = true;
-                        btn_ok.label = entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect");
+                        btn_ok.label = entry.text.strip ().length == 0 ? tr ("使用内置", "Use Built-in") : tr ("连接远程", "Connect Remote");
                         if (sum == null) {
                             status_lbl.add_css_class ("mz-btn-danger");
                             status_lbl.label = err_msg;
@@ -534,7 +534,7 @@ namespace Muziko {
                     }
                     if (is_closed) return Source.REMOVE;
                     sync_update_button ();
-                    if (res == null) controller.toast_requested (err.length > 0 ? err : tr ("检查更新失败", "Failed to check for updates"), true);
+                    if (res == null) controller.toast_requested (err.length > 0 ? err : tr ("检查更新失败", "Update check failed"), true);
                     else if (res.has_update && res.latest_ver ().length > 0) open_update_dialog (res);
                     else controller.toast_requested (tr ("当前已是最新版本", "You're up to date"), false);
                     return Source.REMOVE;

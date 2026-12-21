@@ -203,7 +203,7 @@ namespace Muziko {
             now_btn.add_css_class ("mz-brand-btn");
             now_btn.add_css_class ("mz-now-btn");
             now_btn.hexpand = true;
-            now_btn.tooltip_text = tr ("展开正在播放与歌词", "Show Now Playing & Lyrics");
+            now_btn.tooltip_text = tr ("展开正在播放与歌词", "Open Now Playing & Lyrics");
 
             now_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             mini_cover = new CoverImage ("", 38, false);
@@ -290,14 +290,14 @@ namespace Muziko {
             btn_speed.add_css_class ("mz-icon-btn");
             btn_speed.add_css_class ("mz-speed-btn");
             btn_speed.valign = Gtk.Align.CENTER;
-            btn_speed.tooltip_text = tr ("播放倍速", "Playback Speed");
+            btn_speed.tooltip_text = tr ("播放倍速", "Playback speed");
             btn_speed.clicked.connect (() => { controller.cycle_speed (); });
             controls_box.append (btn_speed);
 
             btn_sleep = new Gtk.Button.from_icon_name ("mz-sleep-symbolic");
             btn_sleep.add_css_class ("mz-icon-btn");
             btn_sleep.valign = Gtk.Align.CENTER;
-            btn_sleep.tooltip_text = tr ("睡眠定时", "Sleep Timer");
+            btn_sleep.tooltip_text = tr ("睡眠定时", "Sleep timer");
             btn_sleep.clicked.connect (() => controller.cycle_sleep_timer ());
             controls_box.append (btn_sleep);
 
@@ -496,7 +496,7 @@ namespace Muziko {
             btn_fav.icon_name = is_fav ? "mz-heart-fill-symbolic" : "mz-heart-symbolic";
             if (is_fav) btn_fav.add_css_class ("fav-on");
             else btn_fav.remove_css_class ("fav-on");
-            btn_fav.tooltip_text = is_fav ? tr ("取消收藏", "Unfavorite") : tr ("收藏", "Favorite");
+            btn_fav.tooltip_text = is_fav ? tr ("取消收藏", "Unlike") : tr ("收藏", "Favorite");
         }
 
         private void sync_queue_badge () {
@@ -562,7 +562,7 @@ namespace Muziko {
             double spd = is_radio ? 1.0 : controller.current_speed ();
             btn_speed.label = PlaybackController.format_speed (spd);
             btn_speed.sensitive = !is_radio;
-            btn_speed.tooltip_text = is_radio ? tr ("直播流不支持倍速", "Speed unavailable for live streams") : tr ("播放倍速", "Playback Speed");
+            btn_speed.tooltip_text = is_radio ? tr ("直播流不支持倍速", "Speed unavailable for live stream") : tr ("播放倍速", "Playback speed");
             if (!is_radio && Math.fabs (spd - 1.0) > 0.01) btn_speed.add_css_class ("active");
             else btn_speed.remove_css_class ("active");
 
@@ -593,10 +593,10 @@ namespace Muziko {
             int left = controller.sleep_remaining_secs ();
             if (left > 0) {
                 btn_sleep.add_css_class ("active");
-                btn_sleep.tooltip_text = tr (@"睡眠定时：剩余 $(format_time (left))", @"Sleep Timer: $(format_time (left)) left");
+                btn_sleep.tooltip_text = tr (@"睡眠定时：剩余 $(format_time (left))", @"Sleep timer: $(format_time (left)) left");
             } else {
                 btn_sleep.remove_css_class ("active");
-                btn_sleep.tooltip_text = tr ("睡眠定时", "Sleep Timer");
+                btn_sleep.tooltip_text = tr ("睡眠定时", "Sleep timer");
             }
         }
     }

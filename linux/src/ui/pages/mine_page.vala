@@ -387,7 +387,7 @@ namespace Muziko {
                 for (int i = 0; i < list.length; i++) {
                     var pl = list[i];
                     var row = TrackRow.make_collection_row (
-                        pl.pic, "online", pl.title, pl.artist.length > 0 ? pl.artist : tr ("在线歌单", "Online Playlist"),
+                        pl.pic, "online", pl.title, pl.artist.length > 0 ? pl.artist : tr ("在线歌单", "Playlist"),
                         () => controller.open_playlist_async (pl.source, pl.rid, false),
                         () => controller.open_playlist_async (pl.source, pl.rid, true),
                         (anchor, x, y) => online_playlist_context_requested (pl, anchor, x, y),
@@ -437,7 +437,7 @@ namespace Muziko {
                 bool only_eps = subs.length == 0 && pod_eps.length > 0;
                 list_actions_changed (only_eps, only_eps && has_downloadable ());
                 if (subs.length == 0 && pod_eps.length == 0) {
-                    list_box.append (TrackRow.make_empty_label (filter_query.length > 0 ? tr ("没有匹配的曲目", "No matching items") : tr ("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcast favorites yet. Follow shows or favorite episodes to see them here.")));
+                    list_box.append (TrackRow.make_empty_label (filter_query.length > 0 ? tr ("没有匹配的曲目", "No matching tracks") : tr ("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode")));
                     return;
                 }
                 {
@@ -450,7 +450,7 @@ namespace Muziko {
                     for (int i = 0; i < subs.length; i++) {
                         var feed = subs[i];
                         var row = TrackRow.make_collection_row (
-                            feed.pic, "podcast", feed.name, feed.category.length > 0 ? feed.category : tr ("播客频道", "Podcast"),
+                            feed.pic, "podcast", feed.name, feed.category.length > 0 ? feed.category : tr ("播客频道", "Podcast channel"),
                             () => open_podcast_requested (feed),
                             () => open_podcast_requested (feed),
                             (anchor, x, y) => {
@@ -499,10 +499,10 @@ namespace Muziko {
             list_actions_changed (list.length > 0, has_downloadable ());
             if (list.length == 0) {
                 string empty = filter_query.length > 0 ? tr ("没有匹配的曲目", "No matching tracks") : (mode == "fav"
-                    ? tr ("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorites yet. Click the heart icon to save tracks.")
+                    ? tr ("暂无音乐收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
                     : (mode == "radio"
-                        ? tr ("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet.")
-                        : (mode == "hist" ? tr ("暂无最近播放记录", "No recent playback history") : tr ("歌单为空，可在正在播放浮层或右键菜单加入曲目", "Playlist is empty. Add tracks from Now Playing or the context menu."))));
+                        ? tr ("暂无电台收藏，在播放条或播放页点击爱心即可收藏", "No favorite radio stations yet")
+                        : (mode == "hist" ? tr ("暂无最近播放记录", "No recent plays") : tr ("歌单为空，可在正在播放浮层或右键菜单加入曲目", "Playlist is empty. Add tracks from Now Playing or the context menu."))));
                 list_box.append (TrackRow.make_empty_label (empty));
                 return;
             }

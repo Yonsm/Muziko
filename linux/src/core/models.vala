@@ -131,13 +131,13 @@ namespace Muziko {
                 if (category.length > 0 && codec_str.length > 0) return @"$category · $codec_str";
                 if (category.length > 0) return category;
                 if (codec_str.length > 0) return codec_str;
-                return tr ("网络电台", "Internet Radio");
+                return tr ("网络电台", "Radio");
             }
             if (kind == "podcast") {
                 if (artist.length > 0 && pub_date.length > 0) return @"$artist · $pub_date";
                 if (artist.length > 0) return artist;
                 if (pub_date.length > 0) return pub_date;
-                return tr ("精选播客", "Podcast");
+                return tr ("精选播客", "Featured Podcast");
             }
             if (artist.length > 0 && album.length > 0) return @"$artist · $album";
             if (artist.length > 0) return artist;
@@ -152,7 +152,7 @@ namespace Muziko {
         public string source_badge () {
             if (kind == "radio") return source.length > 0 ? lookup_source_name (source, "radio") : tr ("电台", "Radio");
             if (kind == "podcast") return source.length > 0 ? lookup_source_name (source, "podcast") : tr ("播客", "Podcast");
-            return kind == "library" ? tr ("曲库", "Lib") : provider_short_name (source);
+            return kind == "library" ? tr ("曲库", "Library") : provider_short_name (source);
         }
 
         public string subtitle () {
@@ -166,13 +166,13 @@ namespace Muziko {
                 }
                 if (country.length > 0) parts.add (country);
                 if (tags.length > 0) parts.add (tags);
-                return join_parts (parts, tr ("网络电台", "Internet Radio"));
+                return join_parts (parts, tr ("网络电台", "Radio"));
             }
             if (kind == "podcast") {
                 if (artist.length > 0) parts.add (artist);
                 if (pub_date.length > 0) parts.add (pub_date);
                 if (duration.length > 0) parts.add (duration);
-                return join_parts (parts, tr ("播客节目", "Podcast Episode"));
+                return join_parts (parts, tr ("播客节目", "Podcast"));
             }
             if (kind == "library") {
                 if (artist.length > 0) parts.add (artist);

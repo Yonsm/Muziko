@@ -60,7 +60,7 @@ namespace Muziko {
 
             tv = new Gtk.TextView () { monospace = true, wrap_mode = Gtk.WrapMode.NONE };
             var tv_sc = new Gtk.ScrolledWindow () { vexpand = true, child = tv };
-            var tv_ph = new Gtk.Label (tr ("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / config URL")) {
+            var tv_ph = new Gtk.Label (tr ("编辑 muziko.src JSON，或直接粘贴天书 / 配置链接", "Edit muziko.src JSON, or paste Tianshu / URL")) {
                 xalign = 0.0f,
                 halign = Gtk.Align.START,
                 valign = Gtk.Align.START,
@@ -300,7 +300,7 @@ namespace Muziko {
                         saving = false;
                         if (!dlg_alive) return Source.REMOVE;
                         sync_actions ();
-                        controller.toast_requested (err.length > 0 ? err : tr ("保存失败", "Failed to save"), true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("保存失败", "Save failed"), true);
                         return Source.REMOVE;
                     });
                 }

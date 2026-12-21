@@ -112,7 +112,7 @@ namespace Muziko {
             slow_bar.add_css_class ("mz-dl-bar");
             var slow_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             slow_row.add_css_class ("mz-dl-row");
-            var slow_lbl = new Gtk.Label (tr ("网络较慢", "Slow Network")); slow_lbl.add_css_class ("mz-dl-lbl");
+            var slow_lbl = new Gtk.Label (tr ("网络较慢", "Slow")); slow_lbl.add_css_class ("mz-dl-lbl");
             var btn_slow_cancel = new Gtk.Button.with_label (tr ("取消", "Cancel"));
             btn_slow_cancel.add_css_class ("mz-btn-soft");
             btn_slow_cancel.add_css_class ("mz-btn-sm");
@@ -912,8 +912,8 @@ namespace Muziko {
                     var bc = TrackRow.make_menu_btn (tr ("清空历史", "Clear"), true, "mz-trash-symbolic");
                     bc.clicked.connect (() => {
                         pop.popdown ();
-                        PlaylistDialog.show_confirm (this, tr ("清空最近播放", "Clear Recent History"), tr ("确定清空最近播放记录？此操作不可撤销。", "Clear all recent playback history? This cannot be undone."), tr ("清空", "Clear"), () => {
-                            controller.user_store.clear_history (); mine_page.refresh (); show_toast (tr ("已清空最近播放", "Recent history cleared"), false);
+                        PlaylistDialog.show_confirm (this, tr ("清空最近播放", "Clear History"), tr ("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."), tr ("清空", "Clear"), () => {
+                            controller.user_store.clear_history (); mine_page.refresh (); show_toast (tr ("已清空最近播放", "Play history cleared"), false);
                         });
                     });
                     box.append (bc); has_top = true;
@@ -1246,7 +1246,7 @@ namespace Muziko {
                     sources_opening = false;
                     if (!alive) return Source.REMOVE;
                     if (res == null) {
-                        controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Load failed"), true);
                         return Source.REMOVE;
                     }
                     if (host != null && !host.visible) return Source.REMOVE;
@@ -1277,14 +1277,14 @@ namespace Muziko {
                 refresh_vip_count ();
                 mine_page.invalidate_cloud_cache ();
                 if (active_tab == "online") discover_page.refresh ();
-                show_toast (tr ("已导入平台账号", "Accounts imported"), false);
+                show_toast (tr ("已导入平台账号", "Platform accounts imported"), false);
             } else if (imp_kind == "sources") {
                 if (h != null) {
                     boot_gen++;
                     end_boot_connect ();
                     apply_loaded_summary (h, false);
                 } else bootstrap_service ();
-                if (h == null || h.message.length == 0) controller.toast_requested (tr ("已更新动态音源", "Sources updated"), false);
+                if (h == null || h.message.length == 0) controller.toast_requested (tr ("音源配置已更新", "Sources updated"), false);
             }
         }
 
@@ -1318,7 +1318,7 @@ namespace Muziko {
                 if (raw_list[i].is_downloadable ()) targets.add (raw_list[i].copy ());
             }
             if (targets.length == 0) {
-                controller.toast_requested (tr ("没有可下载的在线曲目", "No downloadable tracks"), false);
+                controller.toast_requested (tr ("没有可下载的在线曲目", "No downloadable online tracks"), false);
                 return;
             }
             if (dl_running) {
@@ -1394,7 +1394,7 @@ namespace Muziko {
                         if (ok_cnt + skip_cnt + fail_cnt > 0) {
                             var sb = new StringBuilder ();
                             int count_parts = 0;
-                            if (ok_cnt > 0) { sb.append (tr (@"成功 $ok_cnt 首", @"$ok_cnt succeeded")); count_parts++; }
+                            if (ok_cnt > 0) { sb.append (tr (@"成功 $ok_cnt 首", @"$ok_cnt downloaded")); count_parts++; }
                             if (skip_cnt > 0) { if (sb.len > 0) sb.append (tr ("，", ", ")); sb.append (tr (@"已存在 $skip_cnt 首", @"$skip_cnt skipped")); count_parts++; }
                             if (fail_cnt > 0) { if (sb.len > 0) sb.append (tr ("，", ", ")); sb.append (tr (@"失败 $fail_cnt 首", @"$fail_cnt failed")); count_parts++; }
                             string msg = (count_parts == 1 && skip_cnt == 1) ? tr ("该曲目已存在", "Track already exists") : tr (@"下载完成：$(sb.str)", @"Download finished: $(sb.str)");
@@ -1429,7 +1429,7 @@ namespace Muziko {
                         });
                     } catch (ServiceError e) {
                         var err = e.message;
-                        Idle.add (() => { if (alive) show_toast (err.length > 0 ? err : tr ("删除失败", "Failed to delete"), true); return Source.REMOVE; });
+                        Idle.add (() => { if (alive) show_toast (err.length > 0 ? err : tr ("删除失败", "Delete failed"), true); return Source.REMOVE; });
                     }
                 });
             }, true);

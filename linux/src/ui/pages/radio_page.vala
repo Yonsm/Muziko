@@ -626,7 +626,7 @@ namespace Muziko {
 
             list_actions_changed (visible_radios.length > 0);
             if (visible_radios.length == 0) {
-                show_empty (search_mode ? tr ("未找到匹配的电台", "No matching stations") : tr ("没有匹配的电台", "No stations available"));
+                show_empty (search_mode ? tr ("没有匹配的电台", "No matching stations") : tr ("没有匹配的电台", "No matching stations"));
                 return;
             }
 

@@ -409,7 +409,7 @@ namespace Muziko {
             }
             var obj = invoke ("url", args);
             var u = json_str (obj, "url");
-            if (u.length == 0) throw new ServiceError.FAILED (tr ("未获取到播放地址", "Playback URL not available"));
+            if (u.length == 0) throw new ServiceError.FAILED (tr ("未获取到播放地址", "Failed to resolve playback URL"));
             if (obj.has_member ("headers") && obj.get_member ("headers").get_node_type () == Json.NodeType.OBJECT) {
                 var h_obj = obj.get_object_member ("headers");
                 var tbl = new HashTable<string, string> (str_hash, str_equal);
@@ -787,7 +787,7 @@ namespace Muziko {
 
         public bool download_track (TrackItem track, AudioQuality quality, string dir = "") throws ServiceError {
             if (!track.is_downloadable ()) {
-                throw new ServiceError.FAILED (tr ("该曲目不支持下载入库", "This track does not support downloading"));
+                throw new ServiceError.FAILED (tr ("该曲目不支持下载入库", "This track cannot be downloaded"));
             }
             var args = new Json.Object ();
             args.set_string_member ("kind", track.kind);

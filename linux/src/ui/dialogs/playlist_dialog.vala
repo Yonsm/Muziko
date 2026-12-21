@@ -48,9 +48,9 @@ namespace Muziko {
         }
 
         public static void show_create (Gtk.Window parent, PlaybackController ctrl, owned PlaylistCreatedCallback? on_created = null, GenericArray<TrackItem>? initial_tracks = null, string default_name = "") {
-            show_prompt (parent, initial_tracks != null ? tr ("存为歌单", "Save as Playlist") : tr ("新建歌单", "New Playlist"), tr ("歌单名称", "Playlist Name"), default_name, initial_tracks != null ? tr ("保存", "Save") : tr ("创建", "Create"), (text) => {
+            show_prompt (parent, initial_tracks != null ? tr ("存为歌单", "Save as Playlist") : tr ("新建歌单", "New Playlist"), tr ("歌单名称", "Playlist name"), default_name, initial_tracks != null ? tr ("保存", "Save") : tr ("创建", "Create"), (text) => {
                 var pl = ctrl.user_store.create_playlist (text);
-                if (pl == null) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return false; }
+                if (pl == null) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with that name already exists"), true); return false; }
                 string msg;
                 if (initial_tracks != null) {
                     ctrl.user_store.add_tracks_to_playlist (pl.id, initial_tracks);
@@ -136,7 +136,7 @@ namespace Muziko {
             entry.changed.connect (() => { btn_ok.sensitive = entry.text.strip ().length > 0; });
             btn_ok.clicked.connect (() => {
                 var pl = ctrl.user_store.create_playlist (entry.text.strip (), track);
-                if (pl == null) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return; }
+                if (pl == null) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with that name already exists"), true); return; }
                 dlg.close ();
                 ctrl.personal_updated ();
                 ctrl.toast_requested (tr (@"已加入歌单：$(pl.name)", @"Added to playlist: $(pl.name)"), false);
@@ -164,7 +164,7 @@ namespace Muziko {
         public static void show_rename (Gtk.Window parent, PlaybackController ctrl, PlaylistInfo pl) {
             string target_id = pl.id;
             show_prompt (parent, tr ("重命名歌单", "Rename Playlist"), tr ("新歌单名称", "New playlist name"), pl.name, tr ("保存", "Save"), (text) => {
-                if (!ctrl.user_store.rename_playlist (target_id, text)) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with this name already exists"), true); return false; }
+                if (!ctrl.user_store.rename_playlist (target_id, text)) { ctrl.toast_requested (tr ("已存在同名歌单", "A playlist with that name already exists"), true); return false; }
                 ctrl.personal_updated ();
                 Idle.add (() => { ctrl.toast_requested (tr ("歌单已重命名", "Playlist renamed"), false); return Source.REMOVE; });
                 return true;
