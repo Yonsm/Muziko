@@ -219,31 +219,31 @@ internal fun PlayerActivity.showAboutDialog(animate: Boolean = true, preloadedAb
     card.addView(sectionTitle(tr("应用设置", "Settings")))
     val settingsCard = groupCard()
     settingsCard.addView(aboutCustomRow(tr("界面主题", "Theme"), th, first = true) {
-        val curFam = currentThemePref.family; val curMode = currentThemePref.mode; val isNeutral = curFam == "paper"
+        val curFam = currentThemePref.family; val curMode = currentThemePref.mode
         fun pick(next: MuzikoThemePref) {
             currentThemePref = next; MuzikoTheme.savePref(this@showAboutDialog, next); currentTheme = MuzikoTheme.resolve(this@showAboutDialog, next)
             applyTheme(); toast(tr("已切换主题：${next.label}", "Theme: ${next.label}")); showAboutDialog(animate = false)
         }
-        fun makeDot(top: Int, bot: Int, selected: Boolean, desc: String, enabled: Boolean = true, onClick: () -> Unit) = FrameLayout(this@showAboutDialog).apply {
-            contentDescription = desc; isFocusable = enabled; isEnabled = enabled; alpha = if (enabled) 1f else 0.3f
+        fun makeDot(top: Int, bot: Int, selected: Boolean, desc: String, onClick: () -> Unit) = FrameLayout(this@showAboutDialog).apply {
+            contentDescription = desc; isFocusable = true; isEnabled = true
             background = focusableBg(Color.TRANSPARENT, dp(14), th.accent)
             addView(View(this@showAboutDialog).apply { background = MuzikoTheme.dotDrawable(top, bot, selected, th.accent, th.lineStrong, dp(1).toFloat()) }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            if (enabled) setOnClickListener { onClick() }
+            setOnClickListener { onClick() }
         }
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(34)
             background = cardBorderBg(th.card, th.line, dp(999)); setPadding(dp(10), 0, dp(10), 0)
             for ((fam, cols, name) in listOf(
-                Triple("red", Color.parseColor("#FA233B") to Color.parseColor("#FA233B"), tr("绯红", "Crimson")),
-                Triple("green", Color.parseColor("#18B86A") to Color.parseColor("#18B86A"), tr("翠微", "Mint")),
-                Triple("paper", Color.parseColor("#F1EBE0") to Color.parseColor("#9A4A1A"), tr("素笺", "Paper"))
-            )) addView(makeDot(cols.first, cols.second, curFam == fam, tr("配色：$name", "Palette: $name")) { pick(MuzikoThemePref.compose(fam, if (isNeutral) "auto" else curMode)) }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                Triple("red", Color.parseColor("#D93044") to Color.parseColor("#D93044"), tr("绯红", "Crimson")),
+                Triple("green", Color.parseColor("#1B8A5A") to Color.parseColor("#1B8A5A"), tr("翠微", "Mint")),
+                Triple("gold", Color.parseColor("#DFB976") to Color.parseColor("#DFB976"), tr("曜金", "Gold"))
+            )) addView(makeDot(cols.first, cols.second, curFam == fam, tr("配色：$name", "Palette: $name")) { pick(MuzikoThemePref.compose(fam, curMode)) }, LinearLayout.LayoutParams(dp(28), dp(28)))
             addView(View(this@showAboutDialog).apply { setBackgroundColor(th.lineStrong) }, LinearLayout.LayoutParams(dp(1), dp(14)).apply { leftMargin = dp(5); rightMargin = dp(5) })
             for ((m, cols, name) in listOf(
                 Triple("light", Color.WHITE to Color.WHITE, tr("浅色", "Light")),
-                Triple("dark", Color.parseColor("#18181D") to Color.parseColor("#18181D"), tr("暗色", "Dark")),
-                Triple("auto", Color.parseColor("#F5F5F7") to Color.parseColor("#18181D"), tr("自动", "Auto"))
-            )) addView(makeDot(cols.first, cols.second, !isNeutral && curMode == m, tr("外观：$name", "Mode: $name"), enabled = !isNeutral) { pick(MuzikoThemePref.compose(curFam, m)) }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                Triple("dark", Color.parseColor("#141418") to Color.parseColor("#141418"), tr("暗色", "Dark")),
+                Triple("auto", Color.parseColor("#F4F2ED") to Color.parseColor("#141418"), tr("自动", "Auto"))
+            )) addView(makeDot(cols.first, cols.second, curMode == m, tr("外观：$name", "Mode: $name")) { pick(MuzikoThemePref.compose(curFam, m)) }, LinearLayout.LayoutParams(dp(28), dp(28)))
         }
     })
     settingsCard.addView(aboutCustomRow(tr("播放音质", "Quality"), th) {
