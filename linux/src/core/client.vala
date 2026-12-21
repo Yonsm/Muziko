@@ -75,7 +75,16 @@ namespace Muziko {
             info.current_version = json_str (obj, "currentVersion", ver); info.has_update = json_bool (obj, "hasUpdate"); info.latest_version = json_str (obj, "latestVersion");
             info.published_at = json_str (obj, "publishedAt"); info.release_notes = json_str (obj, "releaseNotes"); info.release_url = json_str (obj, "releaseUrl");
             info.download_url = json_str (obj, "downloadUrl"); info.asset_name = json_str (obj, "assetName"); info.asset_size = json_int (obj, "assetSize");
+            info.sha256 = json_str (obj, "sha256");
             return info;
+        }
+
+        public void download_update (string url, string dest_path, string sha256 = "") throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("url", url);
+            args.set_string_member ("destPath", dest_path);
+            if (sha256.length > 0) args.set_string_member ("sha256", sha256);
+            invoke ("update_download", args);
         }
 
         private ServiceSummary parse_summary (Json.Object obj) {
