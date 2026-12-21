@@ -606,7 +606,7 @@ struct DockPlayerConsole: View {
                         Button {
                             guard !isLive else { return }
                             let r = player.cyclePlaybackRate()
-                            state.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
+                            state.showToast(tr("倍速 \(Self.speedText(rate: r, isLive: false))", "Speed \(Self.speedText(rate: r, isLive: false))"))
                         } label: {
                             #if os(macOS)
                             let spHov = (!isLive && speedHovered)

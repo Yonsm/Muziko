@@ -516,7 +516,7 @@ public struct NowPlayingSheetView: View {
             toolTileButton(symbol: "gauge.with.needle", label: speedLabel, active: speedActive, disabled: isLive, height: tileHeight, helpText: isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("切换播放倍速", "Switch playback speed")) {
                 guard !isLive else { return }
                 let r = player.cyclePlaybackRate()
-                state.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
+                state.showToast(tr("倍速 \(DockPlayerConsole.speedText(rate: r, isLive: false))", "Speed \(DockPlayerConsole.speedText(rate: r, isLive: false))"))
             }
         }
         if missSleep {
