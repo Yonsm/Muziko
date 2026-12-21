@@ -279,7 +279,7 @@ struct MainShellView: View {
         }
         #endif
         #if os(iOS)
-        .fullScreenCover(isPresented: $showAboutSheet, onDismiss: {
+        .sheet(isPresented: $showAboutSheet, onDismiss: {
             guard pendingImportAudio else { return }
             pendingImportAudio = false
             guard !isImportingAudio else { return }
@@ -298,13 +298,13 @@ struct MainShellView: View {
         }
         #endif
         #if os(iOS)
-        .fullScreenCover(item: $sourcesSheetPayload) { payload in
+        .sheet(item: $sourcesSheetPayload) { payload in
             SourcesManageSheet(initial: payload.result) { sourcesSheetPayload = nil }.environmentObject(state)
         }
-        .fullScreenCover(isPresented: $showVIPSheet) {
+        .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false }).environmentObject(state)
         }
-        .fullScreenCover(isPresented: $showNewPlaylistAlert) {
+        .sheet(isPresented: $showNewPlaylistAlert) {
             AddToPlaylistModal(pal: pal, track: nil, onCreated: { _ in
                 mineMode = .localPlaylists
                 state.setMineTab("localpls")

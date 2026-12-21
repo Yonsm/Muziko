@@ -169,7 +169,7 @@ public struct SettingsView: View {
             }
         }
         #if os(iOS)
-        .fullScreenCover(isPresented: $showSwitchCoreSheet) {
+        .sheet(isPresented: $showSwitchCoreSheet) {
             SwitchRemoteCoreSheet(
                 initialURL: state.features.remoteURL,
                 onSuccess: {
@@ -179,20 +179,20 @@ public struct SettingsView: View {
             )
             .environmentObject(state)
         }
-        .fullScreenCover(item: $sourcesSheetPayload) { payload in
+        .sheet(item: $sourcesSheetPayload) { payload in
             SourcesManageSheet(initial: payload.result) { sourcesSheetPayload = nil }
                 .environmentObject(state)
         }
-        .fullScreenCover(isPresented: $showVIPSheet) {
+        .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
                 .environmentObject(state)
                 .environmentObject(player)
         }
-        .fullScreenCover(item: $transferTarget) { target in
+        .sheet(item: $transferTarget) { target in
             DataTransferSheet(kind: target.kind, initialTab: .qr) { transferTarget = nil }
                 .environmentObject(state)
         }
-        .fullScreenCover(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
+        .sheet(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
         #endif
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
             Button(tr("清空数据", "Clear Data"), role: .destructive) {

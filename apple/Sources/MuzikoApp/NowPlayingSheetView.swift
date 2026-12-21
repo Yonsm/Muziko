@@ -1289,11 +1289,11 @@ private struct MuzikoTrackModalsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(item: $addToPlaylistTrack) { track in
+            .sheet(item: $addToPlaylistTrack) { track in
                 AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
                     .environmentObject(state)
             }
-            .fullScreenCover(item: $trackInfoTarget) { track in
+            .sheet(item: $trackInfoTarget) { track in
                 TrackInfoSheet(
                     pal: pal,
                     track: track,
