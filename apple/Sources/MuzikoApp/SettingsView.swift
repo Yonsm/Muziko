@@ -495,16 +495,93 @@ public struct SettingsView: View {
 
 struct UpdateSheet: View {
     @EnvironmentObject private var state: AppState; @Environment(\.colorScheme) private var colorScheme; @Environment(\.openURL) private var openURL
-    let result: UpdateCheckResult; var maxNotesHeight: CGFloat? = nil; let onClose: () -> Void; private var pal: WebPalette { state.palette(for: colorScheme) }
+    let result: UpdateCheckResult; var maxNotesHeight: CGFloat? = nil; var onBusyChange: ((Bool) -> Void)? = nil; let onClose: () -> Void; private var pal: WebPalette { state.palette(for: colorScheme) }
+    #if os(macOS)
+    @State private var isUpdating = false
+    @State private var isError = false
+    @State private var statusText = ""
+
+    private static func writableAppBundleURL() -> URL? {
+        let appURL = Bundle.main.bundleURL.resolvingSymlinksInPath(), path = appURL.path, fm = FileManager.default
+        let readOnlyVol = (try? appURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
+        let isBundle = fm.fileExists(atPath: appURL.appendingPathComponent("Contents/Info.plist").path)
+        let parentDir = appURL.deletingLastPathComponent().path
+        guard isBundle, !readOnlyVol, !path.contains("/AppTranslocation/"),
+              fm.isWritableFile(atPath: parentDir), fm.isWritableFile(atPath: path) else { return nil }
+        return appURL
+    }
+
+    nonisolated private static func findExtractedAppBundle(in root: URL, preferName: String) -> URL? {
+        let fm = FileManager.default
+        var found: [URL] = []
+        guard let it = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return nil }
+        for case let url as URL in it {
+            guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+            if fm.fileExists(atPath: url.appendingPathComponent("Contents/Info.plist").path) {
+                found.append(url)
+                it.skipDescendants()
+            }
+        }
+        return found.first(where: { $0.lastPathComponent.lowercased() == preferName.lowercased() }) ?? found.first
+    }
+
+    private func canInPlaceUpdate(dlURL: URL?) -> Bool {
+        guard let dlURL, Self.writableAppBundleURL() != nil else { return false }
+        return result.assetName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(".zip") || dlURL.path.lowercased().hasSuffix(".zip")
+    }
+
+    private func startInPlaceUpdate(dlURL: URL) {
+        guard !isUpdating, let appURL = Self.writableAppBundleURL() else { return }
+        isUpdating = true; isError = false; statusText = tr("正在下载并校验更新…", "Downloading and verifying update…"); onBusyChange?(true)
+        let sha = result.sha256
+        Task { @MainActor in
+            let pid = ProcessInfo.processInfo.processIdentifier
+            let parentURL = appURL.deletingLastPathComponent()
+            let workDir = parentURL.appendingPathComponent(".muziko_upd_\(pid)", isDirectory: true)
+            let zipURL = workDir.appendingPathComponent("update.zip"), extractDir = workDir.appendingPathComponent("extract", isDirectory: true)
+            let fm = FileManager.default
+            try? fm.removeItem(at: workDir); try? fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+            do {
+                try await MuzikoClient().downloadUpdate(url: dlURL.absoluteString, destPath: zipURL.path, sha256: sha)
+                statusText = tr("正在解压并重启应用…", "Extracting and restarting…")
+                let extractedApp: URL = try await Task.detached(priority: .userInitiated) {
+                    let dfm = FileManager.default
+                    try dfm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+                    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto"); p.arguments = ["-xk", zipURL.path, extractDir.path]
+                    try p.run(); p.waitUntilExit()
+                    guard p.terminationStatus == 0 else { throw MuzikoAPIError.core(tr("解压更新包失败", "Failed to extract update archive")) }
+                    guard let found = Self.findExtractedAppBundle(in: extractDir, preferName: appURL.lastPathComponent) else {
+                        throw MuzikoAPIError.core(tr("更新包中未找到应用程序", "Application bundle not found in update archive"))
+                    }
+                    return found
+                }.value
+                let script = #"pid="$1"; old="$2"; new="$3"; tmp="$4"; dir="$(dirname "$old")"; base="$(basename "$old")"; bak="$dir/.${base}.bak.$$"; i=0; while kill -0 "$pid" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; xattr -dr com.apple.quarantine "$new" 2>/dev/null || true; rm -rf "$bak"; if mv "$old" "$bak" && mv "$new" "$old"; then rm -rf "$bak" "$tmp"; open -n "$old"; else [ -d "$bak" ] && [ ! -e "$old" ] && mv "$bak" "$old"; rm -rf "$tmp"; fi"#
+                let sh = Process(); sh.executableURL = URL(fileURLWithPath: "/bin/sh"); sh.arguments = ["-c", script, "muziko-updater", "\(pid)", appURL.path, extractedApp.path, workDir.path]
+                sh.standardInput = FileHandle.nullDevice; sh.standardOutput = FileHandle.nullDevice; sh.standardError = FileHandle.nullDevice
+                try sh.run()
+                isUpdating = false; onBusyChange?(false); EmbeddedCoreManager.shared.close(timeout: 1.0); NSApp.terminate(nil)
+            } catch {
+                try? fm.removeItem(at: workDir)
+                isUpdating = false; isError = true; statusText = error.localizedDescription; onBusyChange?(false)
+            }
+        }
+    }
+    #endif
+
+    private static let downloadPageURL = URL(string: "https://muziko.me/#download")!
 
     var body: some View {
         let t: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let cur = result.currentVersion, latest = result.latestVersion
         let date = String(t(result.publishedAt).prefix(10)), notes = t(result.releaseNotes), pageURL = URL(string: t(result.releaseUrl)), dlURL = URL(string: t(result.downloadUrl))
         #if os(macOS)
-        let primaryURL = dlURL ?? pageURL, primaryTitle = tr("下载更新", "Download Update"), primaryIcon = "arrow.down.circle", assetMeta = [result.assetName, result.assetSize > 0 ? ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let inPlace = canInPlaceUpdate(dlURL: dlURL)
+        let primaryTitle = isUpdating ? tr("正在更新…", "Updating…") : (inPlace ? tr("立即更新", "Update Now") : tr("前往下载", "Download"))
+        let primaryIcon = inPlace ? "arrow.down.circle" : "arrow.up.right.square"
+        let primaryDisabled = isUpdating
+        let assetMeta = [result.assetName, result.assetSize > 0 ? ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
         #else
-        let primaryURL = pageURL ?? dlURL, primaryTitle = tr("前往下载", "Go to Download"), primaryIcon = "arrow.up.right.square"
+        let primaryTitle = tr("前往下载", "Download"), primaryIcon = "arrow.up.right.square", primaryDisabled = false
         #endif
         VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
@@ -529,11 +606,29 @@ struct UpdateSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
                 }.frame(maxHeight: maxNotesHeight).muzikoInsetCard(pal: pal).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            #if os(macOS)
+            if isUpdating || !statusText.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    if isUpdating { ProgressView().progressViewStyle(.linear).tint(pal.accent) }
+                    Text(statusText).font(.system(size: 12)).foregroundStyle(isError ? pal.danger : pal.text2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            #endif
             HStack(spacing: 8) {
+                #if os(macOS)
+                MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }.disabled(isUpdating)
+                #else
                 MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }
+                #endif
                 Spacer(minLength: 4)
-                if let pageURL, pageURL != primaryURL { MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(pageURL) } }
-                MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) { if let primaryURL { openURL(primaryURL) } }.disabled(primaryURL == nil)
+                if let pageURL { MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(pageURL) } }
+                MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) {
+                    #if os(macOS)
+                    if inPlace, let dlURL { startInPlaceUpdate(dlURL: dlURL) } else { openURL(Self.downloadPageURL) }
+                    #else
+                    openURL(Self.downloadPageURL)
+                    #endif
+                }.disabled(primaryDisabled)
             }.padding(.top, 2)
         }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 22)
         .muzikoModalCard(pal: pal, state: state, fillHeight: false)

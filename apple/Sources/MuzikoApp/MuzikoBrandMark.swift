@@ -1340,7 +1340,7 @@ enum MacDialogRouter {
         show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: tabbedH(h), onClose: h.close) }
     }
     static func presentUpdate(result: UpdateCheckResult, state: AppState) {
-        show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 204), onClose: h.close) }
+        show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 236), onBusyChange: h.setBusy, onClose: h.close) }
     }
 }
 

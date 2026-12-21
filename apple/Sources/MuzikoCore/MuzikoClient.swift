@@ -46,6 +46,12 @@ public actor MuzikoClient {
         return UpdateCheckResult(from: try await invoke("check_update", args))
     }
 
+    public func downloadUpdate(url: String, destPath: String, sha256: String = "") async throws {
+        var args: [String: Any] = ["url": url, "destPath": destPath]
+        if !sha256.isEmpty { args["sha256"] = sha256 }
+        _ = try await invoke("update_download", args)
+    }
+
     // MARK: - 状态与曲库
 
     public func fetchFeatures() async throws -> ServerFeatures {
