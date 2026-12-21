@@ -231,7 +231,7 @@ func ValidatePublicURL(_ context.Context, u *url.URL) error {
 // SafeHTTPClient 构造带超时与 http/https 重定向协议校验的 HTTP 客户端。
 func SafeHTTPClient(headerTimeout time.Duration, maxIdle int, clientTimeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	dt := min(headerTimeout, 5*time.Second)
+	dt := min(headerTimeout, 8*time.Second)
 	tr.DialContext = (&net.Dialer{Timeout: dt, KeepAlive: 30 * time.Second}).DialContext
 	tr.TLSHandshakeTimeout = dt
 	tr.ResponseHeaderTimeout = headerTimeout

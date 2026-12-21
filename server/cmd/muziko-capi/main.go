@@ -507,7 +507,7 @@ func invokeService(h *serviceHandle, op string, raw []byte) ([]byte, error) {
 	case "about":
 		timeout = 2 * time.Second
 	case "check_update":
-		timeout = 16 * time.Second
+		timeout = 22 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()

@@ -25,14 +25,15 @@ import (
 const (
 	EnvUpdateURL      = "MUZIKO_UPDATE_URL"
 	DefaultCacheTTL   = 6 * time.Hour
-	LatestJSONTimeout = 6 * time.Second
-	GitHubAPITimeout  = 8 * time.Second
+	LatestJSONTimeout = 7 * time.Second
+	GitHubAPITimeout  = 7 * time.Second
 	maxResponseBytes  = 2 << 20
 )
 
 var (
 	DefaultLatestJSONURL   = config.RepoURL + "/releases/latest/download/latest.json"
 	DefaultGitHubLatestAPI = "https://api.github.com/repos/" + config.RepoSlug + "/releases/latest"
+	DefaultGitHubProxy     = "https://gh-proxy.com/"
 	ErrRateLimited         = errors.New("版本检查请求过于频繁，请稍后重试")
 
 	platformAliases = map[string]string{
@@ -171,6 +172,11 @@ func (c *Checker) getRelease(ctx context.Context, force bool) (ReleaseInfo, erro
 			latestURL := cmp.Or(strings.TrimSpace(c.cfg.LatestJSONURL), strings.TrimSpace(os.Getenv(EnvUpdateURL)), DefaultLatestJSONURL)
 			rel, err := c.fetchAndParse(fetchCtx, c.latestClient, c.cfg.LatestTimeout, latestURL, "application/json", false)
 			if err != nil {
+				if proxyURL := githubProxyURL(latestURL); proxyURL != "" {
+					rel, err = c.fetchAndParse(fetchCtx, c.latestClient, c.cfg.LatestTimeout, proxyURL, "application/json", false)
+				}
+			}
+			if err != nil {
 				ghURL := cmp.Or(strings.TrimSpace(c.cfg.GitHubAPIURL), DefaultGitHubLatestAPI)
 				rel, err = c.fetchAndParse(fetchCtx, c.githubClient, c.cfg.GitHubTimeout, ghURL, "application/vnd.github+json", true)
 			}
@@ -214,6 +220,13 @@ func (c *Checker) fetchAndParse(ctx context.Context, cli *http.Client, timeout t
 	if err != nil { return ReleaseInfo{}, err }
 	if isGH { rawURL = "" }
 	return parseRelease(body, rawURL, isGH)
+}
+func githubProxyURL(rawURL string) string {
+	raw := strings.TrimSpace(rawURL)
+	if len(raw) > 19 && strings.EqualFold(raw[:19], "https://github.com/") {
+		return DefaultGitHubProxy + raw
+	}
+	return ""
 }
 func strOf(m map[string]any, keys ...string) string {
 	for _, k := range keys { if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" { return strings.TrimSpace(s) } }
