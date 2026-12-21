@@ -132,20 +132,35 @@ private final class MainWindowFrameController {
         if !win.frameAutosaveName.isEmpty { win.setFrameAutosaveName("") }
     }
 
+    private static func applyResolvedFrame(to win: NSWindow, display: Bool) {
+        guard !win.styleMask.contains(.fullScreen) else { return }
+        let target = resolvedFrame(for: win)
+        if abs(win.frame.origin.x - target.origin.x) > 1 || abs(win.frame.origin.y - target.origin.y) > 1 ||
+           abs(win.frame.width - target.width) > 1 || abs(win.frame.height - target.height) > 1 {
+            win.setFrame(target, display: display)
+        }
+    }
+
     private func restore(_ win: NSWindow) {
         isRestored = false
+        if !win.isVisible { Self.applyResolvedFrame(to: win, display: false) }
         DispatchQueue.main.async { [weak self, weak win] in
             guard let self, let win, self.window === win, !self.didClose else { return }
             self.configure(win)
-            if !win.styleMask.contains(.fullScreen) {
-                let target = Self.resolvedFrame(for: win)
-                if abs(win.frame.origin.x - target.origin.x) > 1 || abs(win.frame.origin.y - target.origin.y) > 1 ||
-                   abs(win.frame.width - target.width) > 1 || abs(win.frame.height - target.height) > 1 {
-                    win.setFrame(target, display: true)
-                }
-            }
+            Self.applyResolvedFrame(to: win, display: true)
             self.isRestored = true
         }
+    }
+
+    static func initialScenePlacement() -> (size: CGSize, position: UnitPoint) {
+        guard let (f, vis, hasOrigin) = resolveFrame(fallbackScreen: nil) else {
+            let s = DeviceConfig.shared.windowFrame.map { CGSize(width: $0.width, height: $0.height) } ?? CGSize(width: Self.defaultSize.width, height: Self.defaultSize.height)
+            return (s, .center)
+        }
+        guard hasOrigin else { return (f.size, .center) }
+        let ux = vis.width > f.width ? (f.origin.x - vis.minX) / (vis.width - f.width) : 0.5
+        let uy = vis.height > f.height ? 1.0 - (f.origin.y - vis.minY) / (vis.height - f.height) : 0.5
+        return (f.size, UnitPoint(x: min(max(0, ux), 1), y: min(max(0, uy), 1)))
     }
 
     private func installObservers(on win: NSWindow) {
@@ -188,7 +203,7 @@ private final class MainWindowFrameController {
         DeviceConfig.shared.windowFrame = .init(x: f.origin.x, y: f.origin.y, width: f.width, height: f.height)
     }
 
-    private static func resolvedFrame(for win: NSWindow) -> NSRect {
+    private static func resolveFrame(fallbackScreen: NSScreen?) -> (rect: NSRect, visible: NSRect, hasOrigin: Bool)? {
         let saved = DeviceConfig.shared.windowFrame
         let rawSize = saved.map { NSSize(width: $0.width, height: $0.height) } ?? Self.defaultSize
         let rawRect = saved.flatMap { s in s.x.flatMap { x in s.y.map { y in NSRect(x: x, y: y, width: s.width, height: s.height) } } }
@@ -201,15 +216,22 @@ private final class MainWindowFrameController {
                 if area > bestArea { bestArea = area; matchedScreen = s }
             }
         }
-        let screen = matchedScreen ?? win.screen ?? NSScreen.main ?? NSScreen.screens.first
-        guard let vis = screen?.visibleFrame else {
-            return rawRect ?? NSRect(origin: win.frame.origin, size: rawSize)
+        guard let vis = (matchedScreen ?? fallbackScreen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else {
+            return nil
         }
         let w = min(max(Self.minSize.width, rawSize.width), vis.width)
         let h = min(max(Self.minSize.height, rawSize.height), vis.height)
         let ox = rawRect.map { min(max(vis.minX, $0.origin.x), max(vis.minX, vis.maxX - w)) } ?? (vis.minX + max(0, (vis.width - w) / 2))
         let oy = rawRect.map { min(max(vis.minY, $0.origin.y), max(vis.minY, vis.maxY - h)) } ?? (vis.minY + max(0, (vis.height - h) / 2))
-        return NSRect(x: ox.rounded(), y: oy.rounded(), width: w.rounded(), height: h.rounded())
+        return (NSRect(x: ox.rounded(), y: oy.rounded(), width: w.rounded(), height: h.rounded()), vis, rawRect != nil)
+    }
+
+    private static func resolvedFrame(for win: NSWindow) -> NSRect {
+        if let placed = resolveFrame(fallbackScreen: win.screen) { return placed.rect }
+        let saved = DeviceConfig.shared.windowFrame
+        let rawSize = saved.map { NSSize(width: $0.width, height: $0.height) } ?? Self.defaultSize
+        return saved.flatMap { s in s.x.flatMap { x in s.y.map { y in NSRect(x: x, y: y, width: s.width, height: s.height) } } }
+            ?? NSRect(origin: win.frame.origin, size: rawSize)
     }
 }
 
@@ -513,12 +535,13 @@ struct MuzikoApp: App {
 
     var body: some Scene {
         #if os(macOS)
-        let initialSize = DeviceConfig.shared.windowFrame.map { CGSize(width: $0.width, height: $0.height) } ?? MainWindowFrameController.defaultSize
+        let initial = MainWindowFrameController.initialScenePlacement()
         Window(tr("众乐乐", "Muziko"), id: "main") {
             MuzikoMainWindowHost(state: state, appDelegate: appDelegate)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: initialSize.width, height: initialSize.height)
+        .defaultSize(width: initial.size.width, height: initial.size.height)
+        .defaultPosition(initial.position)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button(tr("关于众乐乐", "About Muziko")) {
