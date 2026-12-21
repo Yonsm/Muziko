@@ -718,4 +718,13 @@
     }
   }
 
+
+  /* ---------- 9. Initial Hash Anchor Alignment ---------- */
+  if (location.hash.length > 1) {
+    const hashTarget = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (hashTarget) {
+      requestAnimationFrame(() => hashTarget.scrollIntoView({ behavior: 'auto', block: 'start' }));
+    }
+  }
+
 })();
