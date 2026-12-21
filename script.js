@@ -57,13 +57,10 @@
       navToggle.setAttribute('aria-expanded', 'false');
       const href = a.getAttribute('href') || '';
       if (href.startsWith('#') && href.length > 1) {
-        const sec = $(href);
+        const sec = document.getElementById(href.slice(1));
         if (sec) {
           e.preventDefault();
-          const anchor = sec.querySelector('.section-head, .velvet-copy, .hw-module') || sec;
-          const topbarH = $('.topbar')?.offsetHeight || 60;
-          const y = Math.max(0, anchor.getBoundingClientRect().top + window.scrollY - topbarH - 28);
-          window.scrollTo({ top: y, behavior: 'smooth' });
+          scrollToSection(sec, true);
           history.replaceState(null, '', href);
         }
       }
@@ -719,12 +716,16 @@
   }
 
 
-  /* ---------- 9. Initial Hash Anchor Alignment ---------- */
+  /* ---------- 9. Unified Section Scroll & Initial Hash Alignment ---------- */
+  function scrollToSection(sec, smooth) {
+    const anchor = sec.querySelector('.section-head, .velvet-copy, .hw-module') || sec;
+    const topbarH = $('.topbar')?.offsetHeight || 60;
+    const y = Math.max(0, anchor.getBoundingClientRect().top + window.scrollY - topbarH - 28);
+    window.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'auto' });
+  }
   if (location.hash.length > 1) {
     const hashTarget = document.getElementById(decodeURIComponent(location.hash.slice(1)));
-    if (hashTarget) {
-      requestAnimationFrame(() => hashTarget.scrollIntoView({ behavior: 'auto', block: 'start' }));
-    }
+    if (hashTarget) requestAnimationFrame(() => scrollToSection(hashTarget, false));
   }
 
 })();
