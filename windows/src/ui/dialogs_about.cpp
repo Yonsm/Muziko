@@ -63,8 +63,8 @@ std::string compose_theme_name(const std::string& fam, int mode) {
 }
 
 std::wstring format_core_url_label(const ServiceSummary& s) {
-  std::wstring lbl = s.remote_url.empty() ? tr(L"远程服务", L"Remote Service") : utf8_to_wide(s.remote_url);
-  if (!s.remote_error.empty()) lbl += tr(L"（未连接）", L" (Disconnected)");
+  std::wstring lbl = s.remote_url.empty() ? tr(L"远程服务", L"Remote") : utf8_to_wide(s.remote_url);
+  if (!s.remote_error.empty()) lbl += tr(L"（未连接）", L" (Offline)");
   else if (s.read_only) lbl += tr(L" · 只读", L" · Read-only");
   return lbl;
 }

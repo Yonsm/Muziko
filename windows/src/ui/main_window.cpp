@@ -806,7 +806,7 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
   }
   summary_ = std::move(sum);
   if (!summary_.remote_error.empty()) {
-    std::string msg = std::string(tr_u8("无法连接远程服务：", "Cannot connect to remote service: ")) + summary_.remote_error;
+    std::string msg = std::string(tr_u8("无法连接远程服务：", "Cannot connect to remote server: ")) + summary_.remote_error;
     list_.set_error(msg);
     show_toast(msg, true);
     invalidate();
@@ -1329,7 +1329,7 @@ void MainWindow::check_for_updates(bool manual, bool force) {
     bool ok = cli.check_update(force, info, err);
     return [this, manual, ok, info = std::move(info), err = std::move(err)]() mutable {
       update_checking_ = false;
-      if (!ok) { if (manual) show_toast(err.empty() ? tr_u8("检查更新失败", "Failed to check for updates") : err, true); return; }
+      if (!ok) { if (manual) show_toast(err.empty() ? tr_u8("检查更新失败", "Update check failed") : err, true); return; }
       config_.last_update_check_at = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
       ConfigStore::save(config_);
       bool show = info.has_update && !info.latest_version.empty() && (manual || info.latest_version != user_store_.ignored_update_version);
@@ -1348,7 +1348,7 @@ void MainWindow::open_update_dialog(const UpdateInfo& info) {
   if (act == dialogs::UpdateDialogAction::IgnoreVersion) {
     user_store_.ignored_update_version = info.latest_version; user_store_.save();
     available_update_.reset(); invalidate(false);
-    show_toast(tr_u8("已忽略该版本更新提示", "Ignored this version"), false);
+    show_toast(tr_u8("已忽略此版本更新提醒", "Ignored this version"), false);
   } else if (act == dialogs::UpdateDialogAction::AppliedAndRestart) {
     really_quit_ = true; DestroyWindow(hwnd_);
   }

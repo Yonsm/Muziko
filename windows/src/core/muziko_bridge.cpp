@@ -138,7 +138,7 @@ bool MuzikoBridge::invoke(const std::string& op, const json::Object& args,
                            const_cast<char*>(op.c_str()),
                            const_cast<char*>(payload.c_str()));
   if (!raw) {
-    err_out = tr_u8("内置核心无响应", "Built-in core did not respond");
+    err_out = tr_u8("内置核心无响应", "Built-in core not responding");
     return false;
   }
   std::string text(raw);

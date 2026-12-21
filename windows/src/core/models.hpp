@@ -250,7 +250,7 @@ struct TrackItem {
   std::string source_badge() const {
     if (kind == "radio") return source.empty() ? tr_u8("电台", "Radio") : lookup_source_name(source, "radio");
     if (kind == "podcast") return source.empty() ? tr_u8("播客", "Podcast") : lookup_source_name(source, "podcast");
-    if (kind == "library") return tr_u8("曲库", "Lib");
+    if (kind == "library") return tr_u8("曲库", "Library");
     return provider_short_name(source);
   }
 
@@ -266,7 +266,7 @@ struct TrackItem {
       }
       if (!country.empty()) parts.push_back(country);
       if (!tags.empty()) parts.push_back(tags);
-      if (parts.empty()) parts.push_back(tr_u8("网络电台", "Internet Radio"));
+      if (parts.empty()) parts.push_back(tr_u8("网络电台", "Radio"));
     } else if (kind == "podcast") {
       if (!artist.empty()) parts.push_back(artist);
       if (!pub_date.empty()) parts.push_back(pub_date);

@@ -120,7 +120,7 @@ void MainWindow::restore_or_reload_current_tab() {
     case MainTab::Discover: {
       bool has_board = std::any_of(boards_.begin(), boards_.end(), [this](const BoardInfo& b) { return active_online_source_.empty() || b.source == active_online_source_; });
       bool is_pl = std::any_of(boards_.begin(), boards_.end(), [this](const BoardInfo& b) { return b.id == active_board_id_ && b.is_playlists(); });
-      if (search_query_.empty()) list_.set_empty_state(is_pl ? tr(L"暂无推荐歌单", L"No playlists available") : (has_board ? tr(L"选择榜单或输入歌名搜索", L"Select a chart or search tracks") : tr(L"输入歌名或歌手搜索", L"Search by song or artist")), L"");
+      if (search_query_.empty()) list_.set_empty_state(is_pl ? tr(L"暂无推荐歌单", L"No playlists available") : (has_board ? tr(L"选择榜单或输入歌名搜索", L"Pick a chart or search") : tr(L"输入歌名或歌手搜索", L"Search by song or artist")), L"");
       set_list_items(discover_tracks_);
       break;
     }
@@ -128,7 +128,7 @@ void MainWindow::restore_or_reload_current_tab() {
       if (!summary_.is_remote() && search_query_.empty() && local_dir_filter_.empty())
         list_.set_empty_state(tr(L"暂无本地音频", L"No local audio"), tr(L"选择目录", L"Choose Folder"));
       else
-        list_.set_empty_state(summary_.is_remote() ? tr(L"远程曲库暂无音频", L"No audio in remote library") : tr(L"没有匹配的曲目", L"No matching tracks"), L"");
+        list_.set_empty_state(summary_.is_remote() ? tr(L"远程曲库暂无音频", L"No tracks in remote library") : tr(L"没有匹配的曲目", L"No matching tracks"), L"");
       set_list_items(local_tracks_);
       break;
     case MainTab::Podcast: apply_podcast_filter(); break;
@@ -205,7 +205,7 @@ void MainWindow::load_discover() {
         if (gen != req_gen_) return;
         set_tab_loading(MainTab::Discover, false);
         list_.set_error((!err.empty() && tracks.empty()) ? err : "");
-        list_.set_empty_state(is_search ? tr(L"未找到匹配结果", L"No matching results") : tr(L"未找到匹配的歌单", L"No matching playlists"), L"");
+        list_.set_empty_state(is_search ? tr(L"未找到匹配结果", L"No matching results") : tr(L"没有匹配的歌单", L"No matching playlists"), L"");
         if (!err.empty() && !tracks.empty()) {
           show_toast(err, true);
         } else if (!tracks.empty() && !incomplete.empty()) {
@@ -253,7 +253,7 @@ void MainWindow::load_discover() {
       board_has_more_ = has_more && board_offset_ < 500;
       list_.set_error((!err.empty() && tracks.empty()) ? err : "");
       bool is_pl = std::any_of(boards_.begin(), boards_.end(), [&bid](const BoardInfo& b) { return b.id == bid && b.is_playlists(); });
-      list_.set_empty_state(is_pl ? tr(L"暂无推荐歌单", L"No playlists available") : (bid.empty() ? tr(L"输入歌名或歌手搜索", L"Search by song or artist") : tr(L"选择榜单或输入歌名搜索", L"Select a chart or search tracks")), L"");
+      list_.set_empty_state(is_pl ? tr(L"暂无推荐歌单", L"No playlists available") : (bid.empty() ? tr(L"输入歌名或歌手搜索", L"Search by song or artist") : tr(L"选择榜单或输入歌名搜索", L"Pick a chart or search")), L"");
       if (!err.empty() && !tracks.empty()) show_toast(err, true);
       discover_tracks_ = std::move(tracks);
       tab_loaded(MainTab::Discover) = err.empty() || !discover_tracks_.empty();
@@ -267,11 +267,11 @@ void MainWindow::sync_list_footer() {
   bool is_queue = (overlay_ == OverlayMode::Queue);
   if (!is_queue && active_tab_ == MainTab::Discover && board_has_more_ && !discover_tracks_.empty()) {
     list_.set_has_more(true);
-    list_.set_footer(board_loading_more_ ? tr(L"加载中…", L"Loading…") : tr(L"加载更多", L"Load More"), board_loading_more_);
+    list_.set_footer(board_loading_more_ ? tr(L"加载中…", L"Loading…") : tr(L"加载更多", L"Load more"), board_loading_more_);
   } else if (!is_queue && active_tab_ == MainTab::Library && local_has_more_ && !local_tracks_.empty()) {
     int rem = (std::max)(1, local_total_ - local_offset_);
     list_.set_has_more(true);
-    list_.set_footer(local_loading_more_ ? tr(L"加载中…", L"Loading…") : (tr(L"加载更多（剩余 ", L"Load More (") + std::to_wstring(rem) + tr(L" 首）", L" left)")), local_loading_more_);
+    list_.set_footer(local_loading_more_ ? tr(L"加载中…", L"Loading…") : (tr(L"加载更多（剩余 ", L"Load more (") + std::to_wstring(rem) + tr(L" 首）", L" left)")), local_loading_more_);
   } else {
     list_.set_has_more(false);
     list_.set_footer(L"", false);
@@ -359,7 +359,7 @@ void MainWindow::load_library(const std::string& q, const std::string& dir) {
       } else if (!summary_.is_remote() && q.empty() && dir.empty()) {
         list_.set_empty_state(tr(L"暂无本地音频", L"No local audio"), tr(L"选择目录", L"Choose Folder"));
       } else {
-        list_.set_empty_state(summary_.is_remote() ? tr(L"远程曲库暂无音频", L"No audio in remote library") : tr(L"没有匹配的曲目", L"No matching tracks"), L"");
+        list_.set_empty_state(summary_.is_remote() ? tr(L"远程曲库暂无音频", L"No tracks in remote library") : tr(L"没有匹配的曲目", L"No matching tracks"), L"");
       }
       local_offset_ = static_cast<int>(page.tracks.size());
       local_total_ = page.total;
@@ -509,7 +509,7 @@ void MainWindow::load_podcast_episodes(const PodcastFeed& feed, bool open_queue)
       if (!err.empty()) { invalidate(false); show_toast(err, true); return; }
       if (eps.empty()) {
         feeds_.erase(std::remove_if(feeds_.begin(), feeds_.end(), [&](const PodcastFeed& f) { return f.url == furl; }), feeds_.end());
-        show_toast(tr_u8("该播客暂无内容，已隐藏", "No episodes available, hidden"), false);
+        show_toast(tr_u8("该播客暂无内容，已隐藏", "No episodes — hidden"), false);
         if (active_tab_ == MainTab::Podcast) apply_podcast_filter();
         return;
       }
@@ -768,7 +768,7 @@ void MainWindow::open_collection_item(const TrackItem& item, bool open_queue) {
     return [this, gen, ok, pl_key, q_title, tracks = std::move(tracks), err, open_queue, sort]() mutable {
       if (gen != req_gen_) return;
       list_.set_loading_feed("");
-      if (!ok || tracks.empty()) { invalidate(false); show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty()); return; }
+      if (!ok || tracks.empty()) { invalidate(false); show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "Playlist is empty") : err, !err.empty()); return; }
       sort_tracks_range(tracks.begin(), tracks.end(), sort);
       clear_queue_context();
       player_.play_list(tracks, 0);
@@ -842,7 +842,7 @@ void MainWindow::load_mine() {
     for (const auto& pl : user_store_.playlists) {
       TrackItem row; row.kind = "playlist"; row.source = "_local"; row.rid = pl.id;
       row.title = pl.name;
-      row.artist = pl.items.empty() ? tr_u8("空歌单", "Empty playlist") : (std::to_string(pl.items.size()) + tr_u8(" 首", " tracks"));
+      row.artist = pl.items.empty() ? tr_u8("空歌单", "Empty") : (std::to_string(pl.items.size()) + tr_u8(" 首", " tracks"));
       for (const auto& it : pl.items) if (!it.pic.empty()) { row.pic = it.pic; break; }
       rows.push_back(std::move(row));
     }
@@ -868,7 +868,7 @@ void MainWindow::load_mine() {
     list_.set_empty_state((mine_sub_ == MineSubTab::LocalPlaylists || mine_sub_ == MineSubTab::CloudPlaylists) ? tr(L"没有匹配的歌单", L"No matching playlists") : tr(L"没有匹配的曲目", L"No matching tracks"), L"");
   } else if (mine_sub_ == MineSubTab::LocalPlaylists) {
     list_.set_loading(false);
-    list_.set_empty_state(tr(L"暂无自建歌单", L"No local playlists"), L"");
+    list_.set_empty_state(tr(L"暂无自建歌单", L"No playlists yet"), L"");
   } else if (mine_sub_ == MineSubTab::CloudPlaylists) {
     bool is_cl_loading = !active_cloud_source_.empty() && cloud_loading_.count(active_cloud_source_) > 0;
     list_.set_loading(is_cl_loading && rows.empty());

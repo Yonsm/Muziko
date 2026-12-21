@@ -95,7 +95,7 @@ inline TrackItem feed_to_row(const PodcastFeed& f) {
   row.kind = "podcast_feed";
   row.rid = f.id;
   row.title = f.name;
-  row.artist = f.category.empty() ? tr_u8("播客频道", "Podcast") : f.category;
+  row.artist = f.category.empty() ? tr_u8("播客频道", "Podcast channel") : f.category;
   row.category = f.category;
   row.url = f.url;
   row.pic = f.pic;

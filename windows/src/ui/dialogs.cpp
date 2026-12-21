@@ -793,7 +793,7 @@ LRESULT prompt_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_
         KillTimer(hwnd, kTimerPromptBusy);
         if (st->busy && st->hwnd_err) {
           st->err_is_danger = false;
-          set_text_redraw(st->hwnd_err, has_non_space(st->value) ? tr(L"正在检查连接…", L"Checking connection…") : tr(L"正在切回内置核心…", L"Switching to built-in core…"), FALSE);
+          set_text_redraw(st->hwnd_err, has_non_space(st->value) ? tr(L"正在检查连接…", L"Checking connection…") : tr(L"正在切回内置核心…", L"Switching to built-in…"), FALSE);
           ShowWindow(st->hwnd_err, SW_SHOW);
         }
         return 0;

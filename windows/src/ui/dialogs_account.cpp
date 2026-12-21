@@ -229,7 +229,7 @@ void vip_flat_start_qr(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st,
       std::lock_guard<std::mutex> lk(st->mu);
       st->pending_qr_sid = ok ? res.id : "";
       st->pending_qr_png = ok ? decode_base64(res.image_b64) : std::vector<uint8_t>{};
-      st->pending_qr_err = ok ? "" : (err.empty() ? tr_u8("获取二维码失败", "Failed to get QR code") : err);
+      st->pending_qr_err = ok ? "" : (err.empty() ? tr_u8("获取二维码失败", "Failed to load QR code") : err);
     }
     if (st->alive.load()) PostMessageW(hwnd, kMsgVipQrLoaded, static_cast<WPARAM>(my_gen), ok ? 1 : 0);
   }).detach();
@@ -992,7 +992,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       if (st->has_lan) st->qr.set_png(png); else st->qr.release();
       set_text_redraw(st->hwnd_qr_status, st->has_lan
           ? tr(L"其他设备扫码导出或导入数据", L"Scan from another device to transfer")
-          : tr(L"未检测到局域网，可点击下方打开迁移页", L"No LAN detected, click below to open transfer page"));
+          : tr(L"未检测到局域网，可点击下方打开迁移页", L"No LAN detected — open transfer page below"));
       if (st->tab == 0) InvalidateRect(hwnd, &st->qr.rect, FALSE);
       SetTimer(hwnd, kTimerTfPoll, 1500, nullptr);
       return 0;
@@ -1011,8 +1011,8 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
     case kMsgTfPolled: {
       if (static_cast<int>(wp) != st->gen.load()) return 0;
       TransferPollResult pr; { std::lock_guard<std::mutex> lk(st->mu); pr = std::move(st->pending_poll); }
-      if (pr.received) { if (pr.kind.empty()) pr.kind = st->kind; if (st->on_imported) st->on_imported(pr); SetWindowTextW(st->hwnd_qr_status, tr(L"已接收数据，可继续传输或关闭窗口", L"Data received, continue or close")); }
-      else if (pr.status == "expired") { stop_transfer_session(hwnd, st); st->qr.expired = true; SetWindowTextW(st->hwnd_qr_status, tr(L"二维码已过期，点击二维码刷新", L"QR code expired, click to refresh")); InvalidateRect(hwnd, &st->qr.rect, FALSE); }
+      if (pr.received) { if (pr.kind.empty()) pr.kind = st->kind; if (st->on_imported) st->on_imported(pr); SetWindowTextW(st->hwnd_qr_status, tr(L"已接收数据，可继续传输或关闭窗口", L"Data received — continue transferring or close")); }
+      else if (pr.status == "expired") { stop_transfer_session(hwnd, st); st->qr.expired = true; SetWindowTextW(st->hwnd_qr_status, tr(L"二维码已过期，点击二维码刷新", L"QR expired — tap QR to refresh")); InvalidateRect(hwnd, &st->qr.rect, FALSE); }
       return 0;
     }
     case kMsgTfCopyDone: {
@@ -1069,7 +1069,7 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
         std::string raw = trim_ascii_ws(wide_to_utf8(read_edit_text(st->hwnd_edit)));
         if (raw.empty()) return 0;
         st->importing = true; st->text_failed = false; EnableWindow(st->btn_import, FALSE); SendMessageW(st->hwnd_edit, EM_SETREADONLY, TRUE, 0);
-        set_text_redraw(st->hwnd_text_status, tr(L"正在导入…", L"Importing…"));
+        set_text_redraw(st->hwnd_text_status, tr(L"导入中…", L"Importing…"));
         std::thread([hwnd, st, kind = st->kind, raw]() {
           MuzikoClient cli; TransferImportResult ir; std::string err; bool ok = cli.transfer_import(kind, raw, ir, err);
           if (!st->alive.load()) return;

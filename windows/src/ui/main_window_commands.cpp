@@ -49,7 +49,7 @@ void MainWindow::open_header_menu(POINT pt) {
           std::string name;
           if (dialogs::prompt_text(hwnd_, tr(L"存为歌单", L"Save as Playlist"), L"", active_queue_title_, false, name, false, tr(L"歌单名称", L"Playlist name")) && !name.empty()) {
             std::string pid = user_store_.create_playlist(name);
-            if (pid.empty()) { show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true); return; }
+            if (pid.empty()) { show_toast(tr_u8("已存在同名歌单", "A playlist with that name already exists"), true); return; }
             user_store_.add_tracks_to_playlist(pid, music);
             if (active_tab_ == MainTab::Mine) load_mine(); else invalidate(true);
             show_toast(std::string(tr_u8("已存为歌单「", "Saved as playlist \"")) + name + tr_u8("」（", "\" (") + std::to_string(music.size()) + tr_u8(" 首）", " tracks)"));
@@ -163,8 +163,8 @@ void MainWindow::open_header_menu(POINT pt) {
     if (active_tab_ == MainTab::Mine && mine_sub_ == MineSubTab::History && !user_store_.history.empty()) {
       menu_sep(items);
       add(tr(L"清空历史", L"Clear"), [this]() {
-        if (dialogs::confirm_action(hwnd_, tr(L"清空最近播放", L"Clear History"), tr(L"确定清空最近播放记录？此操作不可撤销。", L"Clear all playback history? This cannot be undone."))) {
-          user_store_.clear_history(); load_mine(); show_toast(tr_u8("已清空最近播放", "History cleared"));
+        if (dialogs::confirm_action(hwnd_, tr(L"清空最近播放", L"Clear History"), tr(L"确定清空最近播放记录？此操作不可撤销。", L"Clear play history? This cannot be undone."))) {
+          user_store_.clear_history(); load_mine(); show_toast(tr_u8("已清空最近播放", "Play history cleared"));
         }
       }, IconKind::Trash, false, true);
       has_top = true;
@@ -200,7 +200,7 @@ void MainWindow::open_sources_dialog(HWND host, bool initial_edit) {
         clear_remote_caches();
         if (res.has_health) apply_loaded_summary(res.health, res.has_health_vips ? res.health_vips : vips_, res.health_focus, true);
         else bootstrap_health(res.health_focus);
-        show_toast(res.health_message.empty() ? tr_u8("音源配置已更新", "Source configuration updated") : res.health_message, false);
+        show_toast(res.health_message.empty() ? tr_u8("音源配置已更新", "Sources updated") : res.health_message, false);
       });
 }
 
@@ -448,7 +448,7 @@ void MainWindow::submit_inline_search(const std::string& raw_input) {
           show_toast(std::string(tr_u8("已订阅：", "Followed: ")) + res.feed.name, false);
           open_podcast_feed(res.feed, true);
         } else if (res.list.empty()) {
-          show_toast(tr_u8("未找到匹配的播客节目", "No matching podcasts found"), false);
+          show_toast(tr_u8("未发现相关播客", "No matching podcasts found"), false);
         } else {
           feeds_ = std::move(res.list); tab_loaded(MainTab::Podcast) = true; apply_podcast_filter();
         }
@@ -508,7 +508,7 @@ void MainWindow::submit_inline_search(const std::string& raw_input) {
     search_query_.clear();
     tab_queries_[static_cast<size_t>(MainTab::Discover)].clear();
     set_search_edit_text("");
-    show_toast(tr_u8("正在解析歌单链接…", "Resolving playlist link…"));
+    show_toast(tr_u8("正在解析歌单链接…", "Resolving playlist URL…"));
     run_bg_task([this, out]() -> std::function<void()> {
       MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
       bool ok = cli.fetch_online_playlist_detail("", "", out, 500, 0, pl, tracks, err);
@@ -519,7 +519,7 @@ void MainWindow::submit_inline_search(const std::string& raw_input) {
         if (!pl.source.empty() && !pl.rid.empty()) active_playlist_key_ = pl.source + ":" + pl.rid;
         active_queue_title_ = pl.title;
         open_overlay_queue(true);
-        show_toast(std::string(tr_u8("已加载「", "Loaded \"")) + (pl.title.empty() ? std::string(tr_u8("在线歌单", "Online Playlist")) : pl.title) + tr_u8("」（", "\" (") + std::to_string(tracks.size()) + tr_u8(" 首）", " tracks)"));
+        show_toast(std::string(tr_u8("已加载「", "Loaded \"")) + (pl.title.empty() ? std::string(tr_u8("在线歌单", "Playlist")) : pl.title) + tr_u8("」（", "\" (") + std::to_string(tracks.size()) + tr_u8(" 首）", " tracks)"));
       };
     });
   } else {
@@ -693,7 +693,7 @@ void MainWindow::open_add_to_playlist_menu(const TrackItem& t, POINT) {
   if (res.create_new) {
     if (res.new_name.empty()) return;
     pl_id = user_store_.create_playlist(res.new_name);
-    if (pl_id.empty()) { show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true); return; }
+    if (pl_id.empty()) { show_toast(tr_u8("已存在同名歌单", "A playlist with that name already exists"), true); return; }
     pname = res.new_name;
   } else if (!res.playlist_id.empty()) {
     pl_id = res.playlist_id;
@@ -702,7 +702,7 @@ void MainWindow::open_add_to_playlist_menu(const TrackItem& t, POINT) {
     return;
   }
   user_store_.add_to_playlist(pl_id, t);
-  show_toast(std::string(tr_u8("已加入歌单：", "Added to playlist: ")) + pname, false);
+  show_toast(std::string(tr_u8("已加入歌单：", "Added to ")) + pname, false);
   if (active_tab_ == MainTab::Mine) load_mine(); else invalidate(true);
 }
 
@@ -950,7 +950,7 @@ void MainWindow::on_command(WORD id) {
     case kCmdToggleProxy:
       user_store_.force_proxy = !user_store_.force_proxy;
       user_store_.save();
-      show_toast(user_store_.force_proxy ? tr_u8("已开启服务端代理", "Service proxy enabled") : tr_u8("已关闭服务端代理，恢复直连", "Service proxy disabled, direct connection"), false);
+      show_toast(user_store_.force_proxy ? tr_u8("已开启服务端代理", "Server proxy enabled") : tr_u8("已关闭服务端代理", "Server proxy disabled"), false);
       break;
     case kCmdClearPersonal: {
       handle_clear_data(hwnd_);
@@ -983,7 +983,7 @@ void MainWindow::on_command(WORD id) {
         if (lcmd == L"proxy" || lcmd == L"proxy:toggle" || lcmd == L"proxy:on" || lcmd == L"proxy:off" || lcmd == L"proxy:1" || lcmd == L"proxy:0") {
           user_store_.force_proxy = (lcmd == L"proxy:on" || lcmd == L"proxy:1") ? true : ((lcmd == L"proxy:off" || lcmd == L"proxy:0") ? false : !user_store_.force_proxy);
           user_store_.save();
-          show_toast(user_store_.force_proxy ? tr_u8("已开启服务端代理", "Service proxy enabled") : tr_u8("已关闭服务端代理，恢复直连", "Service proxy disabled, direct connection"), false);
+          show_toast(user_store_.force_proxy ? tr_u8("已开启服务端代理", "Server proxy enabled") : tr_u8("已关闭服务端代理", "Server proxy disabled"), false);
           return true;
         }
         if (lcmd == L"close:smart" || lcmd == L"close:tray" || lcmd == L"close:exit") {
@@ -1044,14 +1044,14 @@ void MainWindow::on_command(WORD id) {
           };
           std::string prev_url = norm_core(summary_.remote_url), url_in = summary_.remote_url;
           if (dialogs::prompt_text(host, tr(L"切换核心服务", L"Switch Core Service"),
-                                   tr(L"输入远程服务地址；留空切回内置核心", L"Enter remote service URL; leave blank for built-in core"),
+                                   tr(L"输入远程服务地址；留空切回内置核心", L"Enter remote server URL; leave blank for built-in core"),
                                    url_in, false, url_in, true, L"[http://]host:port[/token]", L"", L"",
-                                   tr(L"连接远程", L"Connect"), tr(L"使用内置", L"Built-in"),
+                                   tr(L"连接远程", L"Connect Remote"), tr(L"使用内置", L"Use Built-in"),
                                    [](const std::string& url, std::string& err) { return MuzikoClient{}.set_remote(url, err); })) {
             if (norm_core(url_in) != prev_url) {
               if (url_in.empty()) { summary_.remote_url.clear(); summary_.remote_error.clear(); }
               clear_remote_caches(); layout(); bootstrap_health();
-              show_toast(url_in.empty() ? tr_u8("已切回内置核心", "Switched to built-in core") : tr_u8("已连接远程服务", "Connected to remote service"), false);
+              show_toast(url_in.empty() ? tr_u8("已切回内置核心", "Switched to built-in core") : tr_u8("已连接远程服务", "Connected to remote server"), false);
               return false;
             }
           }
@@ -1082,7 +1082,7 @@ void MainWindow::on_command(WORD id) {
     case kCmdNewPlaylist: {
       std::string name;
       if (dialogs::prompt_text(hwnd_, tr(L"新建歌单", L"New Playlist"), L"", "", false, name, false, tr(L"歌单名称", L"Playlist name")) && !name.empty()) {
-        if (user_store_.create_playlist(name).empty()) show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true);
+        if (user_store_.create_playlist(name).empty()) show_toast(tr_u8("已存在同名歌单", "A playlist with that name already exists"), true);
         else load_mine();
       }
       break;
@@ -1113,7 +1113,7 @@ void MainWindow::start_batch_download(std::vector<TrackItem> tracks, const std::
   std::vector<TrackItem> targets;
   std::unordered_set<std::string> seen;
   for (const auto& t : tracks) if (t.is_downloadable() && seen.insert(t.canonical_key()).second) targets.push_back(t);
-  if (targets.empty()) { show_toast(tr_u8("没有可下载的在线曲目", "No downloadable tracks"), false); return; }
+  if (targets.empty()) { show_toast(tr_u8("没有可下载的在线曲目", "No downloadable online tracks"), false); return; }
   if (batch_dl_checking_ || batch_dl_confirming_) return;
   batch_dl_checking_ = true;
   run_bg_task([this, targets = std::move(targets), dir]() mutable -> std::function<void()> {

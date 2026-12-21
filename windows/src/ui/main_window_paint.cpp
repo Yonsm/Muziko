@@ -233,7 +233,7 @@ void MainWindow::apply_online_source(const std::string& src) {
       set_tab_loading(MainTab::Discover, false);
       list_.set_error((!err.empty() && items.empty()) ? err : "");
       bool is_pl = std::any_of(boards_.begin(), boards_.end(), [this](const BoardInfo& b) { return b.id == active_board_id_ && b.is_playlists(); });
-      list_.set_empty_state(is_pl ? tr(L"暂无推荐歌单", L"No playlists available") : tr(L"选择榜单或输入歌名搜索", L"Select a chart or search tracks"), L"");
+      list_.set_empty_state(is_pl ? tr(L"暂无推荐歌单", L"No playlists available") : tr(L"选择榜单或输入歌名搜索", L"Pick a chart or search"), L"");
       if (!err.empty() && !items.empty()) show_toast(err, true);
       board_offset_ = static_cast<int>(items.size());
       board_has_more_ = has_more && board_offset_ < 500;
@@ -422,7 +422,7 @@ std::vector<MainWindow::ChipItem> MainWindow::build_chips() {
           set_tab_loading(MainTab::Discover, false);
           list_.set_error((!err.empty() && items.empty()) ? err : "");
           bool is_pl = std::any_of(boards_.begin(), boards_.end(), [this](const BoardInfo& b) { return b.id == active_board_id_ && b.is_playlists(); });
-          list_.set_empty_state(is_pl ? tr(L"暂无推荐歌单", L"No playlists available") : tr(L"选择榜单或输入歌名搜索", L"Select a chart or search tracks"), L"");
+          list_.set_empty_state(is_pl ? tr(L"暂无推荐歌单", L"No playlists available") : tr(L"选择榜单或输入歌名搜索", L"Pick a chart or search"), L"");
           if (!err.empty() && !items.empty()) show_toast(err, true);
           board_offset_ = static_cast<int>(items.size());
           board_has_more_ = has_more && board_offset_ < 500;
@@ -873,7 +873,7 @@ void MainWindow::on_paint() {
                cur_tr ? utf8_to_wide(cur_tr->title) : tr(L"未在播放", L"Not Playing"), theme_.text_primary);
       std::wstring sub_txt = cur_tr
           ? (utf8_to_wide(cur_tr->player_subtitle()) + (player_.is_proxied() ? tr(L" · 代理", L" · Proxy") : L""))
-          : tr(L"选择曲目、播客或电台开始聆听", L"Select a track, podcast, or radio station");
+          : tr(L"选择曲目、播客或电台开始聆听", L"Pick a track, podcast, or radio station");
       draw_txt(dc, brush, np_sub_fmt_.Get(), {col_l, top_y + 27.0f, col_r, top_y + 46.0f}, sub_txt, theme_.text_secondary);
 
       std::string tag_key = cur_tr ? (cur_tr->canonical_key() + "|" + std::to_string(static_cast<int>(user_store_.quality)) + "|" + (is_zh() ? "zh" : "en")) : "";
@@ -994,7 +994,7 @@ void MainWindow::on_paint() {
             ik = IconKind::Podcast; etitle = tr(L"播客收听中", L"Listening to Podcast");
             esub = tr(L"自动记录收听进度，下次打开可断点续播", L"Progress is saved automatically for resume");
           } else {
-            etitle = tr(L"暂无同步歌词", L"No synced lyrics");
+            etitle = tr(L"暂无同步歌词", L"No Synced Lyrics");
             esub = !cur_tr->album.empty() ? (tr(L"专辑：", L"Album: ") + utf8_to_wide(cur_tr->album))
                                           : tr(L"纯音乐或当前曲目暂未收录歌词", L"Instrumental or lyrics unavailable");
           }
@@ -1151,7 +1151,7 @@ void MainWindow::on_paint() {
         D2D1_RECT_F bar{x, 10.0f, x + pill_w, 44.0f}, brc{x + pill_w - 60.0f, 14.0f, x + pill_w - 8.0f, 40.0f};
         fill_rr(dc, brush, bar, 17.0f, theme_.surface);
         stroke_rr(dc, brush, bar, 17.0f, theme_.border, 1.0f);
-        draw_txt(dc, brush, btn_fmt, {x + 12.0f, 10.0f, brc.left - 6.0f, 44.0f}, tr(L"网络较慢", L"Slow network"), theme_.text_secondary);
+        draw_txt(dc, brush, btn_fmt, {x + 12.0f, 10.0f, brc.left - 6.0f, 44.0f}, tr(L"网络较慢", L"Slow"), theme_.text_secondary);
         slow_cancel_rc_ = brc;
         draw_pill(dc, brush, btn_fmt, brc, 13.0f, tr(L"取消", L"Cancel"), theme_.surface_hover, theme_.text_primary);
       }
@@ -1854,7 +1854,7 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
           MuzikoClient cli; TrackItem pl; std::vector<TrackItem> tracks; std::string err;
           bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
           return [this, ok, tracks = std::move(tracks), err, dl_dir]() mutable {
-            if (!ok || tracks.empty()) show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty());
+            if (!ok || tracks.empty()) show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "Playlist is empty") : err, !err.empty());
             else start_batch_download(tracks, dl_dir);
           };
         });
@@ -1868,9 +1868,9 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
           bool ok = cli.fetch_online_playlist_detail(src, id, "", 500, 0, pl, tracks, err);
           std::string name = !fb.empty() ? fb : (!pl.title.empty() ? pl.title : tr_u8("自建歌单", "Playlist"));
           return [this, ok, name, tracks = std::move(tracks), err]() mutable {
-            if (!ok || tracks.empty()) { show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "No tracks in playlist") : err, !err.empty()); return; }
+            if (!ok || tracks.empty()) { show_toast(err.empty() ? tr_u8("该歌单暂无曲目", "Playlist is empty") : err, !err.empty()); return; }
             std::string pid = user_store_.create_playlist(name);
-            if (pid.empty()) { show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true); return; }
+            if (pid.empty()) { show_toast(tr_u8("已存在同名歌单", "A playlist with that name already exists"), true); return; }
             user_store_.add_tracks_to_playlist(pid, tracks);
             if (active_tab_ == MainTab::Mine) load_mine(); else invalidate(true);
             show_toast(std::string(tr_u8("已存为歌单「", "Saved as playlist \"")) + name + tr_u8("」（", "\" (") + std::to_string(tracks.size()) + tr_u8(" 首）", " tracks)"));
@@ -1897,8 +1897,8 @@ void MainWindow::on_rbutton_up(float dip_x, float dip_y, bool align_right) {
       menu_sep(items);
       add(tr(L"重新命名", L"Rename"), [this, local_pl]() {
         std::string next_name;
-        if (dialogs::prompt_text(hwnd_, tr(L"重新命名歌单", L"Rename Playlist"), L"", local_pl->name, false, next_name, false, tr(L"歌单名称", L"Playlist name")) && !next_name.empty()) {
-          if (!user_store_.rename_playlist(local_pl->id, next_name)) show_toast(tr_u8("已存在同名歌单", "Playlist with the same name already exists"), true);
+        if (dialogs::prompt_text(hwnd_, tr(L"重命名歌单", L"Rename Playlist"), L"", local_pl->name, false, next_name, false, tr(L"歌单名称", L"Playlist name")) && !next_name.empty()) {
+          if (!user_store_.rename_playlist(local_pl->id, next_name)) show_toast(tr_u8("已存在同名歌单", "A playlist with that name already exists"), true);
           else load_mine();
         }
       }, IconKind::Pencil);
