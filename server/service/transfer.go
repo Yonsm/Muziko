@@ -163,14 +163,14 @@ func (s *Service) ExportTransfer(ctx context.Context, kind, rawOverride, dataFil
 	var rawJSON string
 	switch kind {
 	case "user":
-		if strings.TrimSpace(rawOverride) != "" {
-			trimmed := bytes.TrimSpace([]byte(rawOverride))
+		if strings.TrimSpace(strings.TrimPrefix(rawOverride, "\ufeff")) != "" {
+			trimmed := bytes.TrimSpace(config.StripUTF8BOM([]byte(rawOverride)))
 			if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
 				return TransferExportResult{}, ErrInvalidInput
 			}
 			rawJSON = string(trimmed)
 		} else if dataFile != "" {
-			b, err := os.ReadFile(dataFile)
+			b, err := config.ReadFileUTF8(dataFile)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return TransferExportResult{}, err
 			}
@@ -253,7 +253,7 @@ func newTransferHTTPClient() *http.Client {
 
 // ImportTransfer 统一解析并导入用户数据、平台账号或动态音源（支持 JSON、天书、URL、muziko:// 与自动识别类型）。
 func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang string, readOnly, parseOnly bool) (TransferImportResult, error) {
-	trimmed := strings.TrimSpace(text)
+	trimmed := strings.TrimSpace(strings.TrimPrefix(text, "\ufeff"))
 	if strings.HasPrefix(strings.ToLower(trimmed), "muziko://") {
 		u, err := url.Parse(trimmed)
 		if err != nil || !strings.EqualFold(u.Host, "transfer") {
@@ -316,7 +316,7 @@ func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang
 			if err != nil {
 				return TransferImportResult{}, err
 			}
-			if trimmed = strings.TrimSpace(string(body)); trimmed == "" {
+			if trimmed = strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff")); trimmed == "" {
 				return TransferImportResult{}, errors.New("迁移内容为空")
 			}
 			if lb := strings.ToLower(trimmed); strings.HasPrefix(lb, "<html") || strings.HasPrefix(lb, "<!doctype") {
@@ -333,7 +333,7 @@ func (s *Service) ImportTransfer(ctx context.Context, kind, text, dataFile, lang
 				return TransferImportResult{}, ErrInvalidInput
 			}
 		}
-		raw = bytes.TrimSpace(raw)
+		raw = bytes.TrimSpace(config.StripUTF8BOM(raw))
 		if kind == "" {
 			kind = detectTransferKind(raw)
 		}

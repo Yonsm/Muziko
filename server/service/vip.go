@@ -444,7 +444,7 @@ func LoadVIPs(dataFile string) map[string]VIP {
 	if p == "" {
 		return out
 	}
-	raw, err := os.ReadFile(p)
+	raw, err := config.ReadFileUTF8(p)
 	if err != nil || len(raw) == 0 {
 		return out
 	}

@@ -606,7 +606,7 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		if opts.DataFile == "" {
 			return json.Marshal(map[string]any{"empty": true, "data": map[string]any{}})
 		}
-		b, err := os.ReadFile(opts.DataFile)
+		b, err := config.ReadFileUTF8(opts.DataFile)
 		if errors.Is(err, os.ErrNotExist) || len(bytes.TrimSpace(b)) == 0 {
 			return json.Marshal(map[string]any{"empty": true, "data": map[string]any{}})
 		}
@@ -619,7 +619,7 @@ func (s *Service) invokeDispatch(ctx context.Context, op string, raw []byte, opt
 		if opts.DataFile == "" {
 			return nil, ErrInvalidInput
 		}
-		trimmed := bytes.TrimSpace(raw)
+		trimmed := bytes.TrimSpace(config.StripUTF8BOM(raw))
 		if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
 			return nil, ErrInvalidInput
 		}
@@ -888,7 +888,7 @@ func makeInvokeLocalTracks(tracks []library.Track) []invokeLocalTrack {
 }
 
 func probeTransferText(text string) (string, bool) {
-	t := strings.TrimSpace(text)
+	t := strings.TrimSpace(strings.TrimPrefix(text, "\ufeff"))
 	if source.LooksLikeSources(t) || strings.HasPrefix(strings.ToLower(t), "muziko://") {
 		return text, true
 	}

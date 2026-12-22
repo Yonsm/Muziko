@@ -26,7 +26,7 @@ type RemoteConfig struct {
 
 // ParseRemoteConfig 解析单个服务地址，支持 [http://]host:port[/<token>] 格式；缺省协议自动补全为 http://。
 func ParseRemoteConfig(rawURL string) (RemoteConfig, error) {
-	rawURL = strings.TrimSpace(rawURL)
+	rawURL = strings.TrimSpace(strings.TrimPrefix(rawURL, "\ufeff"))
 	if rawURL == "" {
 		return RemoteConfig{}, nil
 	}

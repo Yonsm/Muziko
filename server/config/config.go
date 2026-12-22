@@ -2,6 +2,7 @@ package config
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"flag"
 	"fmt"
@@ -340,6 +341,15 @@ func expandHome(p string) string {
 		return abs
 	}
 	return p
+}
+
+// StripUTF8BOM 零拷贝剥离可选 UTF-8 BOM（无 BOM 时原切片返回）。
+func StripUTF8BOM(b []byte) []byte { return bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF}) }
+
+// ReadFileUTF8 单次读取文本/JSON 文件并零拷贝剥离可选 UTF-8 BOM（写入始终保持无 BOM）。
+func ReadFileUTF8(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	return StripUTF8BOM(b), err
 }
 
 // WriteFileAtomic 通过同目录临时文件 + Chmod + Sync + Rename 原子落盘，避免半写入损坏。

@@ -448,7 +448,7 @@ func (s PodcastSource) applyStub(base PodcastSource) PodcastSource { if s.Disabl
 
 // Parse 解析并校验 sources.json 字节流（同时记录顶层一级页签键顺序）。
 func Parse(raw []byte) (*Config, error) {
-	trimmed := bytes.TrimSpace(raw)
+	trimmed := bytes.TrimSpace(config.StripUTF8BOM(raw))
 	if len(trimmed) == 0 {
 		return &Config{}, nil
 	}
@@ -906,6 +906,7 @@ func resolveConfig(ctx context.Context, cfg *Config, dataDir string, strict bool
 // FetchFromInput 从 http(s):// URL、原始 JSON 或裸 Base16384 压缩串获取并校验音源配置。
 // 其中 import 会在落盘前展开并入，include 则原样保留到落盘文件并在每次启动时动态展开。
 func FetchFromInput(ctx context.Context, dataDir, input string) ([]byte, *Config, error) {
+	input = strings.TrimSpace(strings.TrimPrefix(input, "\ufeff"))
 	if input == "" {
 		return nil, nil, errors.New("音源内容为空")
 	}
@@ -1559,8 +1560,8 @@ func Manage(ctx context.Context, dataDir string, req ManageRequest) (*Config, []
 	switch {
 	case req.Default:
 		rawCfg = defaultBuiltinConfig()
-	case strings.TrimSpace(req.Raw) != "":
-		trimmed := strings.TrimSpace(req.Raw)
+	case strings.TrimSpace(strings.TrimPrefix(req.Raw, "\ufeff")) != "":
+		trimmed := strings.TrimSpace(strings.TrimPrefix(req.Raw, "\ufeff"))
 		if strings.HasPrefix(trimmed, "{") {
 			rawCfg, err = Parse([]byte(trimmed))
 		} else {
