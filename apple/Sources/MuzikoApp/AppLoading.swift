@@ -210,6 +210,7 @@ extension AppState {
             if !res.firstBoardID.isEmpty && res.firstBoardID == targetBoard.id {
                 activeBoardID = targetBoard.id
                 onlineSearchMode = false
+                onlineLoading = false
                 if res.tracks.isEmpty && !res.firstError.isEmpty {
                     boardTracks = []
                     boardRawOffset = 0
@@ -223,8 +224,11 @@ extension AppState {
                 }
             } else if boardTracks.isEmpty || activeBoardID != targetBoard.id {
                 await loadBoard(targetBoard.id)
+            } else {
+                onlineLoading = false
             }
         } else {
+            onlineLoading = false
             activeBoardID = ""
             boardTracks = []
             boardRawOffset = 0
@@ -256,7 +260,6 @@ extension AppState {
                 do {
                     let res = try await self.client.fetchBoardsWithFirst(includeFirst: self.activeBoardID.isEmpty, limit: 30)
                     guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
-                    self.onlineLoading = false
                     fetched = res
                 } catch {
                     guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
