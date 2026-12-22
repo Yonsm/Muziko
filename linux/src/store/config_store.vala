@@ -13,6 +13,8 @@ namespace Muziko {
         public int window_w = 1140;
         public int window_h = 740;
         public bool window_max = false;
+        public int64 last_update_check_at = 0;
+        public string tab_order = "";
 
         public static int speed_index (double rate) {
             int best = 0;
@@ -74,8 +76,18 @@ namespace Muziko {
                 cfg.window_w = ((int) json_int (local, "windowW", 1140)).clamp (360, 7680);
                 cfg.window_h = ((int) json_int (local, "windowH", 740)).clamp (480, 4320);
                 cfg.window_max = json_bool (local, "windowMax", false);
+                cfg.last_update_check_at = json_int (local, "lastUpdateCheckAt");
+                cfg.tab_order = json_str (local, "tabOrder");
             }
             return cfg;
+        }
+
+        private delegate void LocalJsonMutator (Json.Object local);
+
+        private static void update_local_json (LocalJsonMutator mutate) {
+            var local = read_json_file (local_config_path ()) ?? new Json.Object ();
+            mutate (local);
+            write_local_json (local);
         }
 
         public static void save (AppConfig cfg) {
@@ -85,36 +97,35 @@ namespace Muziko {
             kv.set_int_member ("speed_idx", AppConfig.speed_index (cfg.playback_rate));
             try { EmbeddedService.shared ().invoke ("store_set", kv); } catch (ServiceError e) {}
 
-            var local = read_json_file (local_config_path ()) ?? new Json.Object ();
-            var music_dir = cfg.local_music_dir;
-            if (music_dir.length == 0) local.remove_member ("localMusicDir");
-            else local.set_string_member ("localMusicDir", music_dir);
-            write_local_json (local);
-        }
-
-        public static bool has_local_dirs () {
-            var local = read_json_file (local_config_path ());
-            return local != null && local.has_member ("hasLocalDirs") && local.get_boolean_member ("hasLocalDirs");
-        }
-
-        public static void set_has_local_dirs (bool has_dirs) {
-            var local = read_json_file (local_config_path ()) ?? new Json.Object ();
-            bool cur = local.has_member ("hasLocalDirs") && local.get_boolean_member ("hasLocalDirs");
-            if (cur == has_dirs) return;
-            if (has_dirs) local.set_boolean_member ("hasLocalDirs", true);
-            else local.remove_member ("hasLocalDirs");
-            write_local_json (local);
+            update_local_json ((local) => {
+                if (cfg.local_music_dir.length == 0) local.remove_member ("localMusicDir");
+                else local.set_string_member ("localMusicDir", cfg.local_music_dir);
+            });
         }
 
         public static void save_window (AppConfig cfg) {
-            var local = read_json_file (local_config_path ()) ?? new Json.Object ();
-            local.set_int_member ("windowW", cfg.window_w); local.set_int_member ("windowH", cfg.window_h);
-            if (cfg.window_max) local.set_boolean_member ("windowMax", true); else local.remove_member ("windowMax");
-            write_local_json (local);
+            update_local_json ((local) => {
+                local.set_int_member ("windowW", cfg.window_w); local.set_int_member ("windowH", cfg.window_h);
+                if (cfg.window_max) local.set_boolean_member ("windowMax", true); else local.remove_member ("windowMax");
+            });
         }
 
-        public static int64 last_update_check_at () { var l = read_json_file (local_config_path ()); return l != null ? json_int (l, "lastUpdateCheckAt") : 0; }
-        public static void set_last_update_check_at (int64 ts_sec) { var l = read_json_file (local_config_path ()) ?? new Json.Object (); if (ts_sec > 0) l.set_int_member ("lastUpdateCheckAt", ts_sec); else l.remove_member ("lastUpdateCheckAt"); write_local_json (l); }
+        public static void set_last_update_check_at (AppConfig cfg, int64 ts_sec) {
+            int64 norm = ts_sec > 0 ? ts_sec : 0;
+            if (cfg.last_update_check_at == norm) return;
+            cfg.last_update_check_at = norm;
+            update_local_json ((l) => {
+                if (norm > 0) l.set_int_member ("lastUpdateCheckAt", norm); else l.remove_member ("lastUpdateCheckAt");
+            });
+        }
+
+        public static void set_cached_tab_order (AppConfig cfg, string order) {
+            if (cfg.tab_order == order) return;
+            cfg.tab_order = order;
+            update_local_json ((l) => {
+                if (order.length > 0) l.set_string_member ("tabOrder", order); else l.remove_member ("tabOrder");
+            });
+        }
 
         private static void write_local_json (Json.Object local) {
             var gen = new Json.Generator ();

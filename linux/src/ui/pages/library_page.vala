@@ -274,8 +274,6 @@ namespace Muziko {
         private void rebuild_dir_dropdown (LocalLibraryPage page) {
             all_dirs = page.dirs;
             dir_counts = page.dir_counts;
-            bool has_dirs = page.dirs.length > 0;
-            if (!page.scanning || has_dirs) ConfigStore.set_has_local_dirs (has_dirs);
             bool dir_missing = false;
             if (active_dir.length > 0) {
                 bool found = false;

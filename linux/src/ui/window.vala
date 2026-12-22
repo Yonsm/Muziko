@@ -1164,7 +1164,7 @@ namespace Muziko {
         }
         private void schedule_silent_update_check () {
             if (!controller.user_store.auto_check_update) return;
-            int64 last = ConfigStore.last_update_check_at (); if (last > 0 && GLib.get_real_time () / 1000000 - last < 604800) return;
+            int64 last = controller.config.last_update_check_at; if (last > 0 && GLib.get_real_time () / 1000000 - last < 604800) return;
             if (silent_update_timer_id > 0) Source.remove (silent_update_timer_id);
             silent_update_timer_id = Timeout.add_seconds (9, () => {
                 silent_update_timer_id = 0; if (!alive || !controller.user_store.auto_check_update) return Source.REMOVE;
@@ -1173,7 +1173,7 @@ namespace Muziko {
                         var info = new MuzikoClient ().check_update (false);
                         Idle.add (() => {
                             if (!alive) return Source.REMOVE;
-                            ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000); available_update = info; sync_update_dot ();
+                            ConfigStore.set_last_update_check_at (controller.config, GLib.get_real_time () / 1000000); available_update = info; sync_update_dot ();
                             if (active_about_dialog != null && !active_about_dialog.is_closed) active_about_dialog.set_update_info (info);
                             return Source.REMOVE;
                         });

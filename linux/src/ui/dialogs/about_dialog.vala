@@ -524,7 +524,7 @@ namespace Muziko {
                 Idle.add (() => {
                     update_checking = false;
                     if (res != null) {
-                        ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000);
+                        ConfigStore.set_last_update_check_at (controller.config, GLib.get_real_time () / 1000000);
                         if (res.has_update && res.latest_ver ().length > 0 && controller.user_store.ignored_update_version.strip () == res.latest_ver ()) {
                             controller.user_store.ignored_update_version = "";
                             controller.user_store.save ();
