@@ -708,7 +708,7 @@
     }
     if (item === state.mediaItem) {
       state.playProxied = !direct && resource.trusted && u.pathname.startsWith(apiBase + '/net/') &&
-        (item.kind !== 'online' || u.searchParams.get('proxy') === '1');
+        (item.kind !== 'online' || u.searchParams.get('proxy') === '1' || !!sourceMetaMap[item.source]?.proxy);
       const sub = trackSubtitle(item) + (state.playProxied ? ' · ' + tr('代理', 'Proxy') : '');
       if ($('nowSub')) $('nowSub').textContent = sub;
       if ($('bigSub')) $('bigSub').textContent = sub;

@@ -145,6 +145,9 @@
     renderSourceBar();
     renderPodcastSources();
     renderRadioSources();
+    if (state.mediaItem && !state.playProxied && sourceMetaMap[state.mediaItem.source]?.proxy) {
+      resolvedPlayUrl(state.mediaItem, false, state.effectiveQuality);
+    }
     if (Array.isArray(health.vips)) { applyVipsList(health.vips, true); if (!state.readOnly && health.vips.some((a) => a.loggedIn)) void loadVips(true); }
     else renderVipCard();
   }
