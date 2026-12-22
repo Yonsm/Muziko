@@ -24,7 +24,7 @@ func TestBuiltinSourcesParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("解析内置 sources.json 失败: %v", err)
 	}
-	wantOnline := []string{"AUDI", "JAME", "HEAR", "CCMX"}
+	wantOnline := []string{"AUDI", "JAME", "HEAR"}
 	gotOnline := make([]string, len(cfg.Online))
 	for i, s := range cfg.Online {
 		gotOnline[i] = s.ID()

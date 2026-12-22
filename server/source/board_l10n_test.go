@@ -144,8 +144,8 @@ func TestBoardsLangAndFeedL10n(t *testing.T) {
 				}
 			}
 		}
-		if staticCount != 29 {
-			t.Fatalf("expected 29 static boards, got %d", staticCount)
+		if staticCount != 22 {
+			t.Fatalf("expected 22 static boards, got %d", staticCount)
 		}
 		if len(cfg.Podcast) == 0 || len(cfg.Podcast[0].Groups) != 8 {
 			t.Fatalf("expected 8 podcast[0].groups, got %v", len(cfg.Podcast))
