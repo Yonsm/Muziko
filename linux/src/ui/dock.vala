@@ -328,6 +328,17 @@ namespace Muziko {
         }
 
         public void set_visible_tabs (GenericArray<string> ordered_tabs) {
+            bool same = true;
+            Gtk.Widget? cur = tabs_bar.get_first_child ();
+            int matched = 0;
+            for (int i = 0; i < ordered_tabs.length; i++) {
+                var btn = tab_buttons.lookup (ordered_tabs[i]);
+                if (btn == null) continue;
+                if (cur != btn) { same = false; break; }
+                cur = cur.get_next_sibling ();
+                matched++;
+            }
+            if (same && cur == null && matched == visible_tab_count) return;
             Gtk.Widget? child = tabs_bar.get_first_child ();
             while (child != null) {
                 var next = child.get_next_sibling ();

@@ -216,6 +216,7 @@ namespace Muziko {
         }
 
         public void ensure_loaded (bool force = false) {
+            if (summary.sources.length == 0 || enabled_sources.length == 0) return;
             if (loaded && !force) return;
             loaded = true;
             sync_source_ui ();
@@ -667,7 +668,7 @@ namespace Muziko {
         }
 
 
-        private void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
+        public void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             list_actions_changed (false);

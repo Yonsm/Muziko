@@ -47,7 +47,7 @@ namespace Muziko {
             if (src.length == 0) {
                 cloud_pls.remove_all ();
                 cloud_errors.remove_all ();
-                if (mode.has_prefix ("cloud:")) load_cloud_playlists (mode.substring (6), force);
+                if (controller.vips_loaded && mode.has_prefix ("cloud:")) load_cloud_playlists (mode.substring (6), force);
                 return;
             }
             cloud_pls.remove (src);
@@ -278,7 +278,7 @@ namespace Muziko {
                 var s = mode.substring (6);
                 for (int i = 0; i < csrcs.length; i++) if (csrcs[i] == s) { cloud_ok = true; break; }
             }
-            if ((mode.has_prefix ("cloud:") && !cloud_ok) ||
+            if ((mode.has_prefix ("cloud:") && controller.vips_loaded && !cloud_ok) ||
                 (mode == "podcast" && (!podcast_enabled || !has_pod)) ||
                 (mode == "radio" && (!radio_enabled || controller.user_store.radio_subs.length == 0))) {
                 mode = "hist";
@@ -373,7 +373,7 @@ namespace Muziko {
                         list_box.append (TrackRow.make_error_box (cerr, () => load_cloud_playlists (src, true)));
                         return;
                     }
-                    if (!cloud_loading.contains (src)) { load_cloud_playlists (src); return; }
+                    if (controller.vips_loaded && !cloud_loading.contains (src)) { load_cloud_playlists (src); return; }
                     list_box.append (TrackRow.make_empty_label (tr ("正在加载云端歌单…", "Loading cloud playlists…")));
                     return;
                 }

@@ -116,7 +116,7 @@ namespace Muziko {
             sig_ids += ctrl.personal_updated.connect (() => {
                 render_search_history ();
             });
-            sig_ids += ctrl.vips_changed.connect (render_tracks);
+            sig_ids += ctrl.vips_changed.connect (() => { if (current_tracks.length > 0) render_tracks (); });
 
             render_search_history ();
         }
@@ -127,27 +127,29 @@ namespace Muziko {
             controller.user_store.save ();
         }
 
-        public void load_summary (ServiceSummary sum) {
+        public void set_summary (ServiceSummary sum) {
             summary = sum;
-            load_initial (sum.online_sources);
-        }
-
-        public void load_initial (GenericArray<string> online_sources) {
-            sources = online_sources;
+            sources = sum.online_sources;
             if (active_source.length > 0) {
                 bool valid = false;
-                for (int i = 0; i < online_sources.length; i++) {
-                    if (online_sources[i] == active_source) { valid = true; break; }
+                for (int i = 0; i < sources.length; i++) {
+                    if (sources[i] == active_source) { valid = true; break; }
                 }
                 if (!valid) {
                     active_source = "";
                     controller.user_store.online_source = "";
                 }
             }
-            if (last_layout_width > 0) {
-                collapse_sources = should_collapse_sources (last_layout_width);
-            }
+            if (last_layout_width > 0) collapse_sources = should_collapse_sources (last_layout_width);
+            all_boards = new GenericArray<BoardInfo> ();
+            current_tracks = new GenericArray<TrackItem> ();
+            in_search_mode = false;
             render_source_bar ();
+            loaded = false;
+        }
+
+        public void load_initial (GenericArray<string> online_sources) {
+            sources = online_sources;
             if (!in_search_mode && filtered_boards ().length == 0) board_chips.show_skeleton ();
             show_empty (tr ("正在加载榜单…", "Loading charts…"));
             loaded = true;
@@ -195,7 +197,7 @@ namespace Muziko {
         }
 
         public void ensure_loaded () {
-            if (loaded || current_tracks.length > 0 || sources.length == 0) return;
+            if (loaded || sources.length == 0) return;
             load_initial (sources);
         }
 
@@ -701,7 +703,7 @@ namespace Muziko {
             list_box.append (TrackRow.make_empty_label (text));
         }
 
-        private void show_error (string text, owned TrackRow.RowAction? on_retry = null) {
+        public void show_error (string text, owned TrackRow.RowAction? on_retry = null) {
             TrackRow.clear_box (list_box);
             tracks_grid = null;
             rendered_rows = new GenericArray<TrackRow> ();

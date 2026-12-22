@@ -24,6 +24,7 @@ namespace Muziko {
         public uint play_generation { get { return play_seq; } }
         public double volume { get { return user_store.volume; } }
         public GenericArray<VIPStatus> vips { get; private set; default = new GenericArray<VIPStatus> (); }
+        public bool vips_loaded { get; private set; default = false; }
         public string active_playlist_key { get; set; default = ""; }
         public string loading_playlist_key { get; set; default = ""; }
         public string queue_sort_mode = "";
@@ -117,6 +118,7 @@ namespace Muziko {
 
         public void update_vips (GenericArray<VIPStatus> list) {
             vips = list;
+            vips_loaded = true;
             vips_changed ();
         }
 

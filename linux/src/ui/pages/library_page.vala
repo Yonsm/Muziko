@@ -162,7 +162,16 @@ namespace Muziko {
             render_tracks ();
         }
 
+        private bool loaded = false;
+
+        public void reset_loaded () { loaded = false; }
+
+        public void ensure_loaded (bool force = false) {
+            if (force || !loaded) refresh (true);
+        }
+
         public void refresh (bool include_dirs) {
+            loaded = true;
             req_seq++;
             btn_load_more.sensitive = true;
             uint seq = req_seq;
@@ -190,6 +199,7 @@ namespace Muziko {
                         local_offset = (int) page.tracks.length;
                         total_count = page.total;
                         is_scanning = page.scanning;
+                        loaded = !page.scanning;
                         sync_scan_bar (page.scanning);
                         if (include_dirs) rebuild_dir_dropdown (page);
                         update_load_more ();
@@ -211,6 +221,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         is_scanning = false;
                         sync_scan_bar (false);
+                        loaded = false;
                         show_error (err, () => refresh (include_dirs));
                         return Source.REMOVE;
                     });
