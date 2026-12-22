@@ -167,8 +167,8 @@ func TestApplyHotReloadAndIsolation(t *testing.T) {
 	if !reg.CanLogin("ALPHA") || !reg.HasVIPCookie("ALPHA") {
 		t.Fatalf("ALPHA 应已启用登录并注入规范化 Cookie")
 	}
-	if p, ok := reg.Get("ALPHA"); !ok || p.getCookie() != "SID=raw_sid_val" {
-		t.Fatalf("期望启动时按 Login.Keys 规范化 Cookie，实际 %q", p.getCookie())
+	if p, ok := reg.Get("ALPHA"); !ok || p.getCookie() != "SID=raw_sid_val" || !p.Meta("zh").Proxy {
+		t.Fatalf("期望启动时规范化 Cookie 且带 play 头的源 Meta.Proxy=true，实际 cookie=%q proxy=%v", p.getCookie(), p.Meta("zh").Proxy)
 	}
 	if hdrs := reg.PlaybackHeaders("ALPHA", "https://cdn.example.invalid/1.mp3"); hdrs["Referer"] != "https://example.invalid/" {
 		t.Fatalf("PlaybackHeaders 未命中: %v", hdrs)
@@ -202,6 +202,9 @@ func TestDefaultsAndQualityAliases(t *testing.T) {
 		Login: &LoginSpec{URL: "https://www.example.invalid/", Keys: []string{"SID", "EXTRA"}},
 	}, nil, "")
 	m := p.Meta("zh")
+	if m.Proxy {
+		t.Fatalf("未配置 play 头时 Meta.Proxy 应为 false")
+	}
 	if !slices.Equal(m.LoginNeed, []string{"SID"}) {
 		t.Fatalf("login.need 应默认取 keys[0]，实际 %v", m.LoginNeed)
 	}

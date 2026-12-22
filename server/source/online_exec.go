@@ -232,6 +232,7 @@ func (p *OnlineProvider) Meta(lang string) SourceMeta {
 		HasPlaylists:      p.HasPlaylists(),
 		HasUserPlaylists:  p.HasUserPlaylists(),
 		CanExportPlaylist: p.CanExportPlaylist(),
+		Proxy:             len(p.src.Play) > 0,
 	}
 	if m.HasUserPlaylists {
 		if en {
