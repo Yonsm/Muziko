@@ -2,6 +2,7 @@ package config
 
 import (
 	"bufio"
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
@@ -31,6 +32,7 @@ type Config struct {
 	Bind         string
 	MusicDir     string
 	MusicSource  string
+	DataSource   string
 	SSLCert      string
 	SSLKey       string
 	DataFile     string
@@ -114,16 +116,16 @@ Usage: %s [options]
   -bind <[host:]port>
     	监听地址和端口，支持 IPv4/IPv6 双栈；可纯端口。默认：8100
   -crt <path/to/ssl.crt>
-    	HTTPS 证书路径。默认：自动查找 ssl.crt
+    	HTTPS 证书路径。默认：同 -music 顺序查找 ssl.crt；仅传其一时自动配对同目录私钥或作单文件 PEM
   -key <path/to/ssl.key>
-    	HTTPS 私钥路径。默认：自动查找 ssl.key
+    	HTTPS 私钥路径。默认：由 -crt 自动配对；仅传其一时自动配对同目录证书或作单文件 PEM
   -token <admin_token[,token2,token3]>
     	路径访问令牌（第 1 个为主权限，其余为只读成员，请求统一走 /<token>/...）。默认：无认证
 
   -data <path/to/Muziko>
-    	数据目录。默认：<配置目录>/Muziko
+    	数据目录。默认：程序目录存在 muziko.json 时直接用程序目录，否则回退 <配置目录>/Muziko
   -music <path/to/Music>
-    	本地曲库目录。默认：当前目录 > 家目录 > 程序目录 查找 Music，缺失回退 ~/Music
+    	本地曲库目录。默认：（显式 -data >）程序目录 > 数据目录 > 用户目录 查找 Music，缺失回退 ~/Music
 
   -cache <int>
     	内存 LRU 缓存上限 MB。默认：%d
@@ -174,15 +176,47 @@ func (c *Config) Normalize() error {
 		c.IndexMax = def.IndexMax
 	}
 
-	// 统一查找顺序：参数 > 当前目录 > 家目录 > 程序目录。
-	defaultMusic := "./Music"
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		defaultMusic = filepath.Join(home, "Music")
+	home, _ := os.UserHomeDir()
+	binDir := exeDirFunc()
+	cfgDir, _ := os.UserConfigDir()
+
+	// 数据目录查找顺序：显式 -data > <bin>/（存在 muziko.json）> <配置目录>/Muziko；无配置目录时回退 <bin>/ 或 ./。
+	explicitData := c.DataFile != ""
+	dataDir := cmp.Or(binDir, ".")
+	c.DataSource = "默认"
+	switch {
+	case explicitData:
+		c.DataFile = expandHome(c.DataFile)
+		dataDir, c.DataSource = filepath.Dir(c.DataFile), "参数"
+	case binDir != "" && hasEntry(filepath.Join(binDir, "muziko.json"), false):
+		dataDir, c.DataSource = binDir, "程序目录"
+	case cfgDir != "":
+		dataDir = filepath.Join(cfgDir, "Muziko")
+		if hasEntry(dataDir, true) {
+			c.DataSource = "配置目录"
+		}
 	}
-	c.MusicDir, c.MusicSource = resolveResourcePath(c.MusicDir, true, defaultMusic, "Music")
-	c.SSLCert, _ = resolveResourcePath(c.SSLCert, false, "", "ssl.crt")
-	c.SSLKey, _ = resolveResourcePath(c.SSLKey, false, "", "ssl.key")
-	c.DataFile = resolveDataFile(c.DataFile)
+	if !explicitData {
+		c.DataFile = filepath.Join(dataDir, "muziko.json")
+	}
+
+	// 资源查找顺序：显式参数 >（显式 -data 目录）> 程序目录 > 数据目录 > 用户目录。
+	dirs := []searchDir{{binDir, "程序目录"}, {dataDir, "数据目录"}, {home, "用户目录"}}
+	if explicitData {
+		dirs[0], dirs[1] = dirs[1], dirs[0]
+	}
+
+	defaultMusic := filepath.Join(cmp.Or(home, "."), "Music")
+	c.MusicDir, c.MusicSource = resolvePath(c.MusicDir, "Music", defaultMusic, true, dirs)
+	c.SSLCert, c.SSLKey = expandHome(c.SSLCert), expandHome(c.SSLKey)
+	if c.SSLCert == "" && c.SSLKey == "" {
+		c.SSLCert, _ = resolvePath("", "ssl.crt", "", false, dirs)
+	}
+	if c.SSLCert != "" && c.SSLKey == "" {
+		c.SSLKey = pairSSL(c.SSLCert, ".key", "ssl.key")
+	} else if c.SSLKey != "" && c.SSLCert == "" {
+		c.SSLCert = pairSSL(c.SSLKey, ".crt", "ssl.crt")
+	}
 
 	c.resolved = true
 	return nil
@@ -233,58 +267,36 @@ var exeDirFunc = func() string {
 	return ""
 }
 
-// resolveResourcePath 按统一 4 级优先级解析配置/资源路径：
-// 1) 显式 --参数  2) ./*（当前工作目录）  3) ~/*（用户家目录）  4) 二进制所在目录/*
-func resolveResourcePath(explicit string, isDir bool, fallback string, names ...string) (string, string) {
+type searchDir struct {
+	dir   string
+	label string
+}
+
+func hasEntry(path string, isDir bool) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir() == isDir
+}
+
+// resolvePath 按给定目录列表顺序查找同名文件或目录（自动去重），显式参数优先，均未命中时回退 fallback。
+func resolvePath(explicit, name, fallback string, isDir bool, dirs []searchDir) (string, string) {
 	if explicit != "" {
 		return expandHome(explicit), "参数"
 	}
-	type candidate struct {
-		dir   string
-		label string
-	}
-	var dirs []candidate
-	if cwd, err := os.Getwd(); err == nil && cwd != "" {
-		dirs = append(dirs, candidate{cwd, "当前目录"})
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		dirs = append(dirs, candidate{home, "用户目录"})
-	}
-	if binDir := exeDirFunc(); binDir != "" {
-		dirs = append(dirs, candidate{binDir, "程序目录"})
-	}
 	seen := make(map[string]bool, len(dirs))
 	for _, d := range dirs {
+		if d.dir == "" {
+			continue
+		}
 		key := filepath.Clean(d.dir)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		for _, name := range names {
-			p := filepath.Join(d.dir, name)
-			if fi, err := os.Stat(p); err == nil && fi.IsDir() == isDir {
-				return p, d.label
-			}
+		if p := filepath.Join(d.dir, name); hasEntry(p, isDir) {
+			return p, d.label
 		}
 	}
 	return expandHome(fallback), "默认"
-}
-
-// resolveDataFile 返回服务端共享数据文件路径：显式值 > <UserConfigDir>/Muziko/muziko.json。
-func resolveDataFile(raw string) string {
-	if raw != "" {
-		return expandHome(raw)
-	}
-	dir, _ := os.UserConfigDir()
-	if dir == "" {
-		if exe, err := os.Executable(); err == nil {
-			dir = filepath.Dir(exe)
-		}
-	}
-	if dir == "" {
-		dir = "."
-	}
-	return filepath.Join(dir, "Muziko", "muziko.json")
 }
 
 // ParseTokens 解析 -token 参数为有序令牌列表：第 1 个为主权限（admin），其余为只读成员。
@@ -306,17 +318,26 @@ func ParseTokens(spec string) []string {
 	return tokens
 }
 
+func pairSSL(p, ext, fallback string) string {
+	for _, cand := range []string{strings.TrimSuffix(p, filepath.Ext(p)) + ext, filepath.Join(filepath.Dir(p), fallback)} {
+		if cand != p && hasEntry(cand, false) {
+			return cand
+		}
+	}
+	return p
+}
+
 func expandHome(p string) string {
 	if p == "" {
 		return p
 	}
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			if p == "~" {
-				return home
-			}
-			return filepath.Join(home, p[2:])
+			p = filepath.Join(home, p[1:])
 		}
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
 	}
 	return p
 }
