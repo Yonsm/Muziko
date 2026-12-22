@@ -198,7 +198,7 @@ void MainWindow::open_sources_dialog(HWND host, bool initial_edit) {
       [this](const std::string& s) { copy_to_clipboard(s); },
       [this](const MuzikoClient::SourcesResult& res) {
         clear_remote_caches();
-        if (res.has_health) apply_loaded_summary(res.health, res.has_health_vips ? res.health_vips : vips_, res.health_focus, true);
+        if (res.has_health) apply_loaded_summary(res.health, res.has_health_vips ? std::optional<std::vector<VIPStatus>>(res.health_vips) : std::nullopt, res.health_focus, true);
         else bootstrap_health(res.health_focus);
         show_toast(res.health_message.empty() ? tr_u8("音源配置已更新", "Sources updated") : res.health_message, false);
       });

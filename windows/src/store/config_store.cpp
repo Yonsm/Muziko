@@ -129,6 +129,7 @@ AppConfig ConfigStore::load() {
   if (val.get("windowX") && val.get("windowY")) { cfg.window_x = val.integer("windowX", 0); cfg.window_y = val.integer("windowY", 0); }
   cfg.window_max = val.boolean("windowMax", false);
   cfg.last_update_check_at = val.int64("lastUpdateCheckAt", 0);
+  cfg.tab_order = val.str("tabOrder");
   return cfg;
 }
 
@@ -145,6 +146,7 @@ bool ConfigStore::save(const AppConfig& cfg) {
   }
   if (cfg.window_max) obj["windowMax"] = true;
   if (cfg.last_update_check_at > 0) obj["lastUpdateCheckAt"] = cfg.last_update_check_at;
+  if (!cfg.tab_order.empty()) obj["tabOrder"] = cfg.tab_order;
   std::filesystem::path p = std::filesystem::path(app_data_dir()) / L"muziko.cfg";
   return atomic_write_text(p, json::dump(json::Value(std::move(obj))));
 }

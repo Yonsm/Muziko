@@ -831,9 +831,10 @@ void MainWindow::export_playlist_async(const std::string& target_source, const s
 void MainWindow::load_mine() {
   bool has_pod = !user_store_.podcast_subs.empty() || !user_store_.podcast_fav_episodes.empty();
   auto csrcs = logged_in_cloud_playlist_sources();
-  if ((mine_sub_ == MineSubTab::CloudPlaylists && std::find(csrcs.begin(), csrcs.end(), active_cloud_source_) == csrcs.end()) ||
-      (mine_sub_ == MineSubTab::Podcast && (enabled_podcast_sources_.empty() || !has_pod)) ||
-      (mine_sub_ == MineSubTab::Radio && (enabled_radio_sources_.empty() || user_store_.radio_subs.empty()))) {
+  bool summary_ok = !summary_.sources.empty() && summary_.remote_error.empty();
+  if ((mine_sub_ == MineSubTab::CloudPlaylists && vips_loaded_ && std::find(csrcs.begin(), csrcs.end(), active_cloud_source_) == csrcs.end()) ||
+      (mine_sub_ == MineSubTab::Podcast && ((summary_ok && enabled_podcast_sources_.empty()) || !has_pod)) ||
+      (mine_sub_ == MineSubTab::Radio && ((summary_ok && enabled_radio_sources_.empty()) || user_store_.radio_subs.empty()))) {
     mine_sub_ = MineSubTab::History;
     user_store_.mine_tab = "hist";
   }
@@ -849,7 +850,7 @@ void MainWindow::load_mine() {
   } else if (mine_sub_ == MineSubTab::CloudPlaylists) {
     auto cit = cloud_playlists_.find(active_cloud_source_);
     if (cit != cloud_playlists_.end()) rows = cit->second;
-    else if (!active_cloud_source_.empty() && cloud_errors_.find(active_cloud_source_) == cloud_errors_.end()) load_cloud_playlists(active_cloud_source_);
+    else if (vips_loaded_ && !active_cloud_source_.empty() && cloud_errors_.find(active_cloud_source_) == cloud_errors_.end()) load_cloud_playlists(active_cloud_source_);
   } else if (mine_sub_ == MineSubTab::History) rows = user_store_.history;
   else if (mine_sub_ == MineSubTab::Radio) rows = user_store_.radio_subs;
   else if (mine_sub_ == MineSubTab::Podcast) {
@@ -870,7 +871,7 @@ void MainWindow::load_mine() {
     list_.set_loading(false);
     list_.set_empty_state(tr(L"暂无自建歌单", L"No playlists yet"), L"");
   } else if (mine_sub_ == MineSubTab::CloudPlaylists) {
-    bool is_cl_loading = !active_cloud_source_.empty() && cloud_loading_.count(active_cloud_source_) > 0;
+    bool is_cl_loading = !vips_loaded_ || (!active_cloud_source_.empty() && cloud_loading_.count(active_cloud_source_) > 0);
     list_.set_loading(is_cl_loading && rows.empty());
     if (is_cl_loading) {
       list_.set_empty_state(tr(L"正在加载云端歌单…", L"Loading cloud playlists…"), L"");

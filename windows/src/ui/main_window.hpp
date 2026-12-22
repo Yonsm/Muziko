@@ -165,7 +165,7 @@ class MainWindow {
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
   void bootstrap_health(const std::string& focus = "");
-  void apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus> vips,
+  void apply_loaded_summary(ServiceSummary sum, std::optional<std::vector<VIPStatus>> vips,
                             const std::string& focus = "", bool preserve_connection = false);
   void clear_remote_caches();
   void start_body_anim(float dur_ms, float slide_px = 0.0f, bool closing = false);
@@ -361,6 +361,7 @@ class MainWindow {
   float tab_scroll_y_[5] = {};
   bool& tab_loaded(MainTab tab) { return tab_loaded_[static_cast<size_t>(tab)]; }
   std::vector<VIPStatus> vips_;
+  bool vips_loaded_ = false;
   std::vector<PodcastFeed> feeds_;
   std::vector<PodcastBoard> podcast_boards_;
   std::string active_podcast_genre_;

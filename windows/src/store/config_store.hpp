@@ -37,6 +37,7 @@ struct AppConfig {
   int window_x = INT_MIN, window_y = INT_MIN, window_w = 1140, window_h = 740;
   bool window_max = false;
   int64_t last_update_check_at = 0;
+  std::string tab_order;
 
   void set_close_behavior(CloseBehavior b) {
     close_behavior = b;

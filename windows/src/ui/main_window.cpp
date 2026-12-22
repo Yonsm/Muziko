@@ -17,8 +17,7 @@ namespace muziko {
 MainWindow::MainWindow()
     : gate_(std::make_shared<TaskGate>()),
       config_(ConfigStore::load()),
-      player_(user_store_),
-      theme_(resolve_theme(user_store_.theme)) {}
+      player_(user_store_) {}
 
 MainWindow::~MainWindow() {
   if (gate_) {
@@ -701,6 +700,35 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
   return DefWindowProcW(hwnd_, msg, wp, lp);
 }
 
+namespace {
+
+std::vector<MainTab> parse_tab_order(const std::string& raw) {
+  std::vector<MainTab> out;
+  size_t pos = 0;
+  while (pos < raw.size()) {
+    size_t comma = raw.find(',', pos);
+    std::string k = raw.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+    if (k == "library" || k == "online" || k == "podcast" || k == "radio" || k == "mine") {
+      MainTab t = tab_from_key(k);
+      if (std::find(out.begin(), out.end(), t) == out.end()) out.push_back(t);
+    }
+    if (comma == std::string::npos) break;
+    pos = comma + 1;
+  }
+  return out;
+}
+
+std::string format_tab_order(const std::vector<MainTab>& order) {
+  std::string out;
+  for (size_t i = 0; i < order.size(); ++i) {
+    if (i > 0) out.push_back(',');
+    out += tab_key(order[i]);
+  }
+  return out;
+}
+
+}  // namespace
+
 void MainWindow::on_create() {
   gate_->alive.store(true);
   gate_->hwnd.store(hwnd_);
@@ -716,13 +744,24 @@ void MainWindow::on_create() {
   bool core_ok = MuzikoBridge::instance().open(config_.music_dir, err);
   if (core_ok) {
     user_store_.load();
-    theme_ = resolve_theme(user_store_.theme);
-    reset_gradient_brushes();
+    active_tab_ = tab_from_key(user_store_.tab);
+    active_online_source_ = user_store_.online_source;
+    if (auto cached_tabs = parse_tab_order(config_.tab_order); !cached_tabs.empty()) {
+      if (std::find(cached_tabs.begin(), cached_tabs.end(), MainTab::Mine) == cached_tabs.end()) {
+        cached_tabs.push_back(MainTab::Mine);
+      }
+      if (std::find(cached_tabs.begin(), cached_tabs.end(), active_tab_) == cached_tabs.end()) {
+        active_tab_ = cached_tabs.front();
+      }
+      dock_.set_tab_order(std::move(cached_tabs));
+    }
   } else {
     show_toast(err, true);
     std::wstring werr = utf8_to_wide(err);
     MessageBoxW(hwnd_, werr.c_str(), tr(L"Muziko 核心加载失败", L"Muziko Core Load Failed"), MB_OK | MB_ICONERROR);
   }
+  theme_ = resolve_theme(user_store_.theme);
+  reset_gradient_brushes();
 
   apply_titlebar_theme();
   apply_window_icons(GetDpiForWindow(hwnd_));
@@ -737,6 +776,10 @@ void MainWindow::on_create() {
   setup_tray();
   DragAcceptFiles(hwnd_, TRUE);
   create_search_edit();
+  if (search_edit_) {
+    SendMessageW(search_edit_, EM_SETCUEBANNER, TRUE,
+                 reinterpret_cast<LPARAM>(search_placeholder_for_tab(active_tab_)));
+  }
   list_.set_on_near_bottom([this]() {
     if (overlay_ != OverlayMode::None) return;
     if (active_tab_ == MainTab::Library && local_has_more_ && !local_loading_more_) {
@@ -758,8 +801,12 @@ void MainWindow::on_create() {
   else mine_sub_ = MineSubTab::Favorites;
 
   if (core_ok) {
-    active_tab_ = tab_from_key(user_store_.tab);
-    active_online_source_ = user_store_.online_source;
+    if (active_tab_ == MainTab::Mine &&
+        (mine_sub_ == MineSubTab::Favorites || mine_sub_ == MineSubTab::History || mine_sub_ == MineSubTab::LocalPlaylists)) {
+      load_mine();
+    } else {
+      list_.set_empty_state(L"", L"");
+    }
     bootstrap_health();
     SetTimer(hwnd_, kTimerUpdateCheck, 9000, nullptr);
   }
@@ -798,12 +845,13 @@ void MainWindow::clear_remote_caches() {
   source_bar_cached_ = false;
 }
 
-void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus> vips,
+void MainWindow::apply_loaded_summary(ServiceSummary sum, std::optional<std::vector<VIPStatus>> vips,
                                       const std::string& focus, bool preserve_connection) {
   if (preserve_connection) {
     ++boot_gen_;
     boot_connecting_ = false;
     boot_bar_timer_active_ = false;
+    if (!vips.has_value()) vips_loaded_ = true;
     sum.root_dir = summary_.root_dir;
     sum.remote_url = summary_.remote_url;
     sum.read_only = summary_.read_only;
@@ -811,13 +859,16 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
   summary_ = std::move(sum);
   if (!summary_.remote_error.empty()) {
     std::string msg = std::string(tr_u8("无法连接远程服务：", "Cannot connect to remote server: ")) + summary_.remote_error;
-    list_.set_error(msg);
+    if (active_tab_ != MainTab::Mine) list_.set_error(msg);
     show_toast(msg, true);
     invalidate();
     return;
   }
   list_.set_error("");
-  vips_ = std::move(vips);
+  if (vips.has_value()) {
+    vips_ = std::move(*vips);
+    vips_loaded_ = true;
+  }
   if (summary_.library_scanning) sync_scan_bar(true);
   enabled_podcast_sources_ = summary_.podcast_sources;
   enabled_radio_sources_ = summary_.radio_sources;
@@ -840,6 +891,10 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
     active_tab_ = order.front();
   }
   dock_.set_tab_order(order);
+  if (std::string serialized = format_tab_order(order); serialized != config_.tab_order) {
+    config_.tab_order = std::move(serialized);
+    ConfigStore::save(config_);
+  }
   bool changed = false;
   if (!enabled_podcast_sources_.empty() &&
       std::find(enabled_podcast_sources_.begin(), enabled_podcast_sources_.end(), user_store_.podcast_source) == enabled_podcast_sources_.end()) {
@@ -888,28 +943,48 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
 
 void MainWindow::bootstrap_health(const std::string& focus) {
   uint32_t gen = ++boot_gen_;
+  vips_loaded_ = false;
   boot_connecting_ = true;
   boot_bar_timer_active_ = false;
   boot_started_ms_ = GetTickCount64();
   run_bg_task([this, gen, focus]() -> std::function<void()> {
     MuzikoClient cli;
     ServiceSummary sum;
-    std::vector<VIPStatus> vips;
-    std::string err, verr;
+    std::string err;
     bool ok = cli.fetch_health(sum, err);
-    if (ok && sum.remote_error.empty()) cli.fetch_vips(vips, verr);
-    return [this, gen, focus, ok, err, sum = std::move(sum), vips = std::move(vips)]() mutable {
+    return [this, gen, focus, ok, err, sum = std::move(sum)]() mutable {
       if (gen != boot_gen_) return;
       boot_connecting_ = false;
       boot_bar_timer_active_ = false;
       if (!ok) {
         std::string msg = std::string(tr_u8("初始化失败：", "Initialization failed: ")) + (err.empty() ? std::string(tr_u8("连接核心失败", "Failed to connect to core")) : err);
-        list_.set_error(msg);
+        vips_loaded_ = true;
+        if (active_tab_ == MainTab::Mine) load_mine();
+        else list_.set_error(msg);
         show_toast(msg, true);
         invalidate();
         return;
       }
-      apply_loaded_summary(std::move(sum), std::move(vips), focus, false);
+      bool ok_remote = sum.remote_error.empty();
+      apply_loaded_summary(std::move(sum), std::nullopt, focus, false);
+      if (ok_remote) {
+        run_bg_task([this, gen]() -> std::function<void()> {
+          MuzikoClient vcli;
+          std::vector<VIPStatus> vips;
+          std::string verr;
+          bool ok_v = vcli.fetch_vips(vips, verr);
+          return [this, gen, ok_v, vips = std::move(vips)]() mutable {
+            if (gen != boot_gen_) return;
+            if (ok_v) vips_ = std::move(vips);
+            vips_loaded_ = true;
+            if (active_tab_ == MainTab::Mine) load_mine();
+            else invalidate(false);
+          };
+        });
+      } else {
+        vips_loaded_ = true;
+        if (active_tab_ == MainTab::Mine) load_mine();
+      }
     };
   });
 }
