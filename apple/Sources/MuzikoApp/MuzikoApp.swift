@@ -92,7 +92,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @MainActor
-private final class MainWindowFrameController {
+final class MainWindowFrameController {
     static let shared = MainWindowFrameController()
     static let minSize = NSSize(width: 360, height: 480)
     static let defaultSize = NSSize(width: 1140, height: 740)
@@ -233,9 +233,16 @@ private struct MainWindowFrameAccessor: NSViewRepresentable {
 
     final class HostView: NSView {
         weak var state: AppState?
+        override var acceptsFirstResponder: Bool { true }
+        override var focusRingType: NSFocusRingType {
+            get { .none }
+            set {}
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let w = window else { return }
+            w.initialFirstResponder = self
+            if !w.isVisible { w.makeFirstResponder(self) }
             if let state {
                 let target: NSAppearance? = state.activeTheme.isAuto ? nil : NSAppearance(named: state.activeTheme.isDark ? .darkAqua : .aqua)
                 if w.appearance?.name != target?.name { w.appearance = target }

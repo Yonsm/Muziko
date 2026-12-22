@@ -250,6 +250,7 @@ struct ShellSearchFieldView: View {
     #if os(macOS)
     @State private var clearHovered: Bool = false
     @State private var submitHovered: Bool = false
+    @State private var allowFocusHistory: Bool = false
     #endif
 
     private var canShowHistory: Bool {
@@ -346,8 +347,18 @@ struct ShellSearchFieldView: View {
             if !newValue.isEmpty { showHistory = false }
         }
         .onValueChange(of: isFocused) { focused in
+            #if os(macOS)
+            if focused && allowFocusHistory && canShowHistory { showHistory = true } else if !focused { showHistory = false }
+            #else
             if focused && canShowHistory { showHistory = true } else if !focused { showHistory = false }
+            #endif
         }
+        #if os(macOS)
+        .onAppear {
+            allowFocusHistory = false
+            DispatchQueue.main.async { allowFocusHistory = true }
+        }
+        #endif
         .overlay(alignment: .top) {
             if showHistory && canShowHistory {
                 #if os(iOS)
