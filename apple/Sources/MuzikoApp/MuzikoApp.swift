@@ -26,6 +26,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        pruneMainMenu()
         Task { @MainActor in self.pruneMainMenu() }
     }
 
@@ -228,15 +229,28 @@ private final class MainWindowFrameController {
 }
 
 private struct MainWindowFrameAccessor: NSViewRepresentable {
+    let state: AppState
+
     final class HostView: NSView {
+        weak var state: AppState?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let w = window { MainWindowFrameController.shared.attach(to: w) }
+            guard let w = window else { return }
+            if let state {
+                let target: NSAppearance? = state.activeTheme.isAuto ? nil : NSAppearance(named: state.activeTheme.isDark ? .darkAqua : .aqua)
+                if w.appearance?.name != target?.name { w.appearance = target }
+                let bg = NSColor(state.palette(for: state.systemColorScheme).bg)
+                if w.backgroundColor != bg { w.backgroundColor = bg }
+            }
+            MainWindowFrameController.shared.attach(to: w)
         }
     }
 
-    func makeNSView(context: Context) -> HostView { HostView() }
+    func makeNSView(context: Context) -> HostView {
+        let v = HostView(); v.state = state; return v
+    }
     func updateNSView(_ nsView: HostView, context: Context) {
+        nsView.state = state
         if let w = nsView.window { MainWindowFrameController.shared.attach(to: w) }
     }
 }
@@ -255,7 +269,7 @@ private struct MuzikoMainWindowHost: View {
             .environmentObject(playerRef.timeState)
             .frame(minWidth: 360, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
             .background(state.palette(for: colorScheme).bg.ignoresSafeArea())
-            .background(MainWindowFrameAccessor())
+            .background(MainWindowFrameAccessor(state: state))
             .onAppear { [weak playerRef] in
                 appDelegate.isPlayingProvider = { [weak playerRef] in
                     playerRef?.isPlayingOrLoading ?? false

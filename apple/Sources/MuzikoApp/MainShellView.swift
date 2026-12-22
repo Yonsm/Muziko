@@ -61,7 +61,6 @@ struct MainShellView: View {
     #if os(macOS)
     @State private var keyMonitor: Any? = nil
     @State private var mouseMonitor: Any? = nil
-    @State private var macEntered: Bool = false
     @State private var brandHovered: Bool = false
     @State private var dropMenuHovered: String? = nil
     #endif
@@ -141,8 +140,6 @@ struct MainShellView: View {
             }
             #else
             classicDockShell
-                .opacity(macEntered ? 1 : 0)
-                .scaleEffect(macEntered ? 1 : 0.988)
             #endif
         }
         .preferredColorScheme(state.resolvedPreferredColorScheme)
@@ -155,11 +152,7 @@ struct MainShellView: View {
             installKeyMonitor()
             syncMacWindowBackground()
             DispatchQueue.main.async {
-                syncMacWindowBackground()
                 NSApp.keyWindow?.makeFirstResponder(nil)
-                if !macEntered {
-                    withAnimation(.easeOut(duration: 0.28)) { macEntered = true }
-                }
             }
             #endif
         }
