@@ -32,7 +32,12 @@ bool atomic_write_text(const std::filesystem::path& target, const std::string& c
 std::string read_text(const std::filesystem::path& path) {
   std::ifstream ifs(path, std::ios::binary);
   if (!ifs.is_open()) return {};
-  return std::string(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
+  std::string s((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+  if (s.size() >= 3 && static_cast<unsigned char>(s[0]) == 0xEF &&
+      static_cast<unsigned char>(s[1]) == 0xBB && static_cast<unsigned char>(s[2]) == 0xBF) {
+    s.erase(0, 3);
+  }
+  return s;
 }
 
 std::filesystem::path known_dir(REFKNOWNFOLDERID id) {
