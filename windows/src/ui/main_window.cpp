@@ -117,6 +117,7 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
   }
   if (!placed) ShowWindow(hwnd_, show);
   UpdateWindow(hwnd_);
+  PostMessageW(hwnd_, WM_APP_INIT_PLAYER, 0, 0);
   return true;
 }
 
@@ -689,6 +690,11 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_ACTIVATE_EXISTING:
       restore_and_activate();
       return 0;
+    case WM_APP_INIT_PLAYER:
+      if (gate_->alive.load() && !player_.ensure_init()) {
+        show_toast(tr_u8("Windows Media Foundation 音频引擎初始化失败", "Windows Media Foundation audio engine init failed"), true);
+      }
+      return 0;
     default:
       break;
   }
@@ -723,12 +729,10 @@ void MainWindow::on_create() {
   dialogs::set_dialog_theme(theme_);
   dialogs::sync_toast_theme();
 
-  if (!player_.init(
-          hwnd_,
-          [this]() { invalidate(active_tab_ == MainTab::Podcast); },
-          [this](const std::string& m, bool e) { show_toast(m, e); })) {
-    show_toast(tr_u8("Windows Media Foundation 音频引擎初始化失败", "Windows Media Foundation audio engine init failed"), true);
-  }
+  player_.configure(
+      hwnd_,
+      [this]() { invalidate(active_tab_ == MainTab::Podcast); },
+      [this](const std::string& m, bool e) { show_toast(m, e); });
 
   setup_tray();
   DragAcceptFiles(hwnd_, TRUE);

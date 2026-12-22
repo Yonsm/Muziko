@@ -54,7 +54,8 @@ class PlaybackController {
   explicit PlaybackController(UserStore& store);
   ~PlaybackController();
 
-  bool init(HWND hwnd, StateChangedCb on_change, ToastCb on_toast);
+  void configure(HWND hwnd, StateChangedCb on_change, ToastCb on_toast);
+  bool ensure_init();
   void shutdown();
 
   const TrackItem* current_track() const;

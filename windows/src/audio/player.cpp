@@ -163,11 +163,17 @@ PlaybackController::PlaybackController(UserStore& store)
 
 PlaybackController::~PlaybackController() { shutdown(); }
 
-bool PlaybackController::init(HWND hwnd, StateChangedCb on_change, ToastCb on_toast) {
+void PlaybackController::configure(HWND hwnd, StateChangedCb on_change, ToastCb on_toast) {
   hwnd_ = hwnd;
   gate_->alive.store(true); gate_->hwnd.store(hwnd);
   on_change_ = std::move(on_change); on_toast_ = std::move(on_toast);
   last_non_zero_vol_ = user_store_.volume > 0.01 ? user_store_.volume : 0.85;
+}
+
+bool PlaybackController::ensure_init() {
+  if (engine_) return true;
+  if (!hwnd_) return false;
+  HWND hwnd = hwnd_;
   if (!mf_started_) { if (FAILED(MFStartup(MF_VERSION))) return false; mf_started_ = true; }
 
   Microsoft::WRL::ComPtr<IMFMediaEngineClassFactory> factory;
@@ -392,7 +398,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
     if (on_toast_) on_toast_(msg, true);
     if (on_change_) on_change_();
   };
-  if (!engine_) { fail_early(std::string(tr_u8("音频引擎未就绪，无法播放：", "Audio engine not ready: ")) + track.title); return; }
+  if (!ensure_init()) { fail_early(std::string(tr_u8("音频引擎未就绪，无法播放：", "Audio engine not ready: ")) + track.title); return; }
   if (track.is_ape()) {
     fail_early(std::string(tr_u8("Windows 系统媒体引擎暂不支持 APE 格式：", "Windows Media Foundation does not support APE: ")) + track.title);
     return;
@@ -510,7 +516,7 @@ void PlaybackController::play() {
     play_index(user_store_.queue_index, true);
     return;
   }
-  if (engine_) {
+  if (ensure_init()) {
     engine_->Play(); is_playing_ = true;
     smtc_.update_playback_state(true); sync_smtc_timeline(true);
     if (on_change_) on_change_();
