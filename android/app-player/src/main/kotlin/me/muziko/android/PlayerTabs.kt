@@ -641,7 +641,9 @@ private fun PlayerActivity.renderPodcastTabImpl() {
         userStore.setPodcastSource(src)
         exitSearchMode("podcast")
         podcastSearchResults = emptyList()
-        if (features.feedIsRemote("podcast", src)) loadPodcastBoard(activePodcastBoardId) else renderPodcastTab()
+        if (features.feedIsRemote("podcast", src)) loadPodcastBoard(activePodcastBoardId)
+        else if (podcastFeeds.isEmpty()) loadBuiltinPodcastFeeds()
+        else renderPodcastTab()
     }
     if (enabledPod.size > 1 || regionPods.isNotEmpty()) {
         val regionLabels = regionPods.map { id ->
@@ -770,7 +772,7 @@ private fun PlayerActivity.renderRadioTabImpl() {
         userStore.setRadioSource(src)
         exitSearchMode("radio")
         if (!features.feedIsRemote("radio", src)) {
-            renderRadioTab()
+            if (radios.isEmpty()) loadBuiltinRadios() else renderRadioTab()
         } else {
             activeRadioBoardId = ""
             radioBoards = emptyList()

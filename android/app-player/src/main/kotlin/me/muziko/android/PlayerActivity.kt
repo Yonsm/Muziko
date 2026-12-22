@@ -1199,69 +1199,77 @@ class PlayerActivity : Activity() {
                 if (activeTab == "library") renderActiveTab()
             }
             "podcast" -> {
-                val req = beginPodcastRequest("init", "", podcastSourceMode, activePodcastBoardId)
-                podcastLoading = true
-                podcastError = null
-                if (activeTab == "podcast") renderActiveTab()
-                runIo {
-                    try {
-                        val feeds = client.fetchPodcastFeeds()
-                        main.post {
-                            if (!isPodcastRequestActive(req)) return@post
-                            podcastFeeds = feeds
-                            podcastLoading = false
-
-                            podcastSearchMode = false
-                            loadedTabs.add("podcast")
-                            if (features.feedIsRemote("podcast", podcastSourceMode) && (force || podcastListFeeds.isEmpty())) {
-                                loadPodcastBoard(activePodcastBoardId)
-                            } else if (activeTab == "podcast") {
-                                renderActiveTab()
-                            }
-                        }
-                    } catch (e: Throwable) {
-                        main.post {
-                            if (!isPodcastRequestActive(req)) return@post
-                            podcastLoading = false
-                            podcastError = e.message ?: tr("网络请求失败", "Network request failed")
-                            if (activeTab == "podcast") renderActiveTab()
-                        }
-                    }
+                if (features.feedIsRemote("podcast", podcastSourceMode)) {
+                    podcastSearchMode = false
+                    loadPodcastBoard(activePodcastBoardId)
+                } else {
+                    loadBuiltinPodcastFeeds()
                 }
             }
             "radio" -> {
-                val req = beginRadioRequest("init", "", radioSourceMode, activeRadioBoardId)
-                radioLoading = true
-                radioError = null
-                if (activeTab == "radio") renderActiveTab()
-                runIo {
-                    try {
-                        val list = client.fetchRadios()
-                        main.post {
-                            if (!isRadioRequestActive(req)) return@post
-                            radioLoading = false
-                            radios = list
-                            loadedTabs.add("radio")
-                            if (features.feedIsRemote("radio", radioSourceMode) && (force || radioPublicStations.isEmpty())) {
-                                val regionId = features.feedRegionId("radio")
-                                loadRadioBoard(if (regionId.isNotEmpty() && radioSourceMode == regionId) activeRadioBoardId else "")
-                            } else if (activeTab == "radio") {
-                                renderActiveTab()
-                            }
-                        }
-                    } catch (e: Throwable) {
-                        main.post {
-                            if (!isRadioRequestActive(req)) return@post
-                            radioLoading = false
-                            radioError = e.message ?: tr("网络请求失败", "Network request failed")
-                            if (activeTab == "radio") renderActiveTab()
-                        }
-                    }
+                if (features.feedIsRemote("radio", radioSourceMode)) {
+                    val regionId = features.feedRegionId("radio")
+                    loadRadioBoard(if (regionId.isNotEmpty() && radioSourceMode == regionId) activeRadioBoardId else "")
+                } else {
+                    loadBuiltinRadios()
                 }
             }
             "mine" -> {
                 loadedTabs.add("mine")
                 renderActiveTab()
+            }
+        }
+    }
+
+    internal fun loadBuiltinPodcastFeeds() {
+        val req = beginPodcastRequest("init", "", podcastSourceMode, activePodcastBoardId)
+        podcastLoading = true
+        podcastError = null
+        if (activeTab == "podcast") renderActiveTab()
+        runIo {
+            try {
+                val feeds = client.fetchPodcastFeeds()
+                main.post {
+                    if (!isPodcastRequestActive(req)) return@post
+                    podcastFeeds = feeds
+                    podcastLoading = false
+                    podcastSearchMode = false
+                    loadedTabs.add("podcast")
+                    if (activeTab == "podcast") renderActiveTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isPodcastRequestActive(req)) return@post
+                    podcastLoading = false
+                    podcastError = e.message ?: tr("网络请求失败", "Network request failed")
+                    if (activeTab == "podcast") renderActiveTab()
+                }
+            }
+        }
+    }
+
+    internal fun loadBuiltinRadios() {
+        val req = beginRadioRequest("init", "", radioSourceMode, activeRadioBoardId)
+        radioLoading = true
+        radioError = null
+        if (activeTab == "radio") renderActiveTab()
+        runIo {
+            try {
+                val list = client.fetchRadios()
+                main.post {
+                    if (!isRadioRequestActive(req)) return@post
+                    radioLoading = false
+                    radios = list
+                    loadedTabs.add("radio")
+                    if (activeTab == "radio") renderActiveTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isRadioRequestActive(req)) return@post
+                    radioLoading = false
+                    radioError = e.message ?: tr("网络请求失败", "Network request failed")
+                    if (activeTab == "radio") renderActiveTab()
+                }
             }
         }
     }
