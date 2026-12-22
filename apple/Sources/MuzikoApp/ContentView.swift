@@ -33,7 +33,7 @@ public enum MuzikoTab: String, Identifiable, Hashable, CaseIterable {
 }
 
 extension AppState {
-    var activeTabs: [MuzikoTab] {
+    static func activeTabs(for features: ServerFeatures) -> [MuzikoTab] {
         var out: [MuzikoTab] = []
         for src in features.sources {
             switch src {
@@ -51,6 +51,15 @@ extension AppState {
         out.append(.mine)
         return out
     }
+
+    var activeTabs: [MuzikoTab] { Self.activeTabs(for: features) }
+
+    static func initialTab(for rawTab: String = UserStore.shared.tab) -> MuzikoTab {
+        let saved = MuzikoTab(rawValue: rawTab) ?? .library
+        guard let cached = DeviceConfig.shared.cachedFeatures else { return saved }
+        let tabs = activeTabs(for: cached)
+        return tabs.contains(saved) ? saved : (tabs.first ?? .mine)
+    }
 }
 
 /// Apple 原生自适应主界面（macOS / iPadOS / iOS 统一原生主界面壳 MainShellView，宽屏单条合一 Dock，窄屏上下双条 Dock）。
@@ -59,14 +68,14 @@ public struct ContentView: View {
     @EnvironmentObject private var player: PlaybackManager
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: MuzikoTab
+    @State private var fallbackTab: MuzikoTab? = nil
     @State private var showNowPlaying: Bool = false
     @State private var nowPlayingInitialPanel: Int = 0
 
     private var pal: WebPalette { state.palette(for: colorScheme) }
 
     public init() {
-        let savedRaw = UserStore.shared.tab
-        _selectedTab = State(initialValue: MuzikoTab(rawValue: savedRaw) ?? .library)
+        _selectedTab = State(initialValue: AppState.initialTab())
     }
 
     private var activeTabs: [MuzikoTab] { state.activeTabs }
@@ -115,9 +124,9 @@ public struct ContentView: View {
         .task {
             await state.bootstrapIfNeeded()
             if !activeTabs.contains(selectedTab), let first = activeTabs.first {
+                fallbackTab = first
                 selectedTab = first
             }
-            await state.ensureTabLoaded(selectedTab.rawValue)
         }
         .onValueChange(of: state.openNowPlayingTick) { _ in
             nowPlayingInitialPanel = 0
@@ -135,11 +144,14 @@ public struct ContentView: View {
         }
         .onValueChange(of: activeTabs) { tabs in
             if !tabs.contains(selectedTab), let first = tabs.first {
+                fallbackTab = first
                 selectedTab = first
             }
         }
         .onValueChange(of: selectedTab) { newTab in
-            state.setLastTab(newTab.rawValue)
+            let isFallback = (fallbackTab == newTab)
+            fallbackTab = nil
+            if !isFallback { state.setLastTab(newTab.rawValue) }
             Task { await state.ensureTabLoaded(newTab.rawValue) }
         }
     }

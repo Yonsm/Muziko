@@ -12,6 +12,7 @@ extension AppState {
         refreshSeq += 1
         let seq = refreshSeq
         isLoading = true
+        if vips.isEmpty { vipsLoaded = false }
         connectionStatus = .connecting
         loadedTabs.removeAll()
         loadingTabGen.removeAll()
@@ -31,6 +32,7 @@ extension AppState {
             if !feat.remoteError.isEmpty {
                 self.isConnected = false
                 self.connectionStatus = .unreachable(feat.remoteError)
+                self.vipsLoaded = true
                 self.syncStoreFavorites()
                 return
             }
@@ -55,6 +57,9 @@ extension AppState {
             } else if targetTab == "library" || targetTab == "mine" {
                 await ensureTabLoaded(targetTab, force: true)
             } else {
+                if targetTab == "online" { onlineLoading = true }
+                else if targetTab == "podcast" { podcastLoading = true }
+                else if targetTab == "radio" { radioLoading = true }
                 Task { @MainActor [weak self] in
                     await self?.ensureTabLoaded(targetTab, force: true)
                 }
@@ -65,11 +70,13 @@ extension AppState {
                 let vips = try? await self.client.fetchVips()
                 guard seq == self.refreshSeq else { return }
                 if let vips { self.vips = vips }
+                self.vipsLoaded = true
             }
         } catch {
             guard seq == refreshSeq else { return }
             self.isConnected = false
             self.connectionStatus = .unreachable(error.localizedDescription)
+            self.vipsLoaded = true
             showToast(tr("音乐服务暂未响应：\(error.localizedDescription)", "Core not responding: \(error.localizedDescription)"), isError: true)
         }
     }
@@ -98,7 +105,7 @@ extension AppState {
     private func resetRemoteTabCaches() {
         boards = []; activeBoardID = ""; boardTracks = []; boardRawOffset = 0; boardHasMore = false; boardLoadingMore = false; boardQuery = ""; cloudPlaylists = [:]; cloudPlLoading = []; cloudPlErrors = [:]; activePlaylistQueueKey = ""; activeLocalPlaylistID = ""; searchTracks = []; searchRawOffset = 0; searchHasMore = false; searchLoadingMore = false; searchActiveQuery = ""; searchActiveSource = ""; onlineSearchMode = false; onlineError = nil
         podcastFeeds = []; selectedPodcastFeed = nil; podcastEpisodes = []; podcastBoards = []; activePodcastGenre = ""; podcastSearchMode = false; podcastSearchResults = []; podcastError = nil
-        radios = []; radioBoards = []; activeRadioBoard = ""; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []
+        radios = []; radioBoards = []; activeRadioBoard = ""; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []; vipsLoaded = false
     }
 
     @discardableResult
@@ -151,6 +158,7 @@ extension AppState {
         if let fetchedVips = try? await client.fetchVips() {
             vips = fetchedVips
         }
+        vipsLoaded = true
         showToast(feat.message.isEmpty ? tr("音源配置已更新", "Sources updated") : feat.message)
         return targetTab
     }

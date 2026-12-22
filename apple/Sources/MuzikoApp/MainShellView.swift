@@ -169,6 +169,9 @@ struct MainShellView: View {
         .onValueChange(of: selectedTab) { tab in
             if tab == .mine { syncMineMode() }
         }
+        .onValueChange(of: state.vipsLoaded) { loaded in
+            if loaded && selectedTab == .mine { syncMineMode() }
+        }
         .onValueChange(of: localQueryInput) { val in
             if val.isEmpty && !state.localQuery.isEmpty {
                 Task { await state.loadLocalPage(reset: true, query: "") }

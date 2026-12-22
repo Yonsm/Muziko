@@ -137,6 +137,7 @@ public final class AppState: ObservableObject {
     @Published public var playlists: [PlaylistInfo] = []
     @Published public var progressMap: [String: TimeInterval] = [:]
     @Published public var vips: [VIPStatus] = []
+    @Published public var vipsLoaded: Bool = false
     @Published public var isDownloading: Bool = false
     @Published public var downloadStatusText: String = ""
     @Published public var downloadProgress: Double = 0
@@ -201,7 +202,7 @@ public final class AppState: ObservableObject {
         }
         self.client = MuzikoClient(store: userStore)
         self.player = PlaybackManager(store: userStore)
-        self.lastTab = userStore.tab
+        self.lastTab = Self.initialTab(for: userStore.tab).rawValue
         self.sortMode = userStore.sort
         self.searchHistory = userStore.searchHistory
         self.themeRaw = userStore.theme
@@ -351,7 +352,7 @@ public final class AppState: ObservableObject {
         let has: (String) -> Bool = { id in
             if id.hasPrefix("cloud:") {
                 let src = String(id.dropFirst(6))
-                return self.features.online && cloudSrcs.contains(src)
+                return self.features.online && (!self.vipsLoaded || cloudSrcs.contains(src))
             }
             switch id {
             case "hist": return !self.history.isEmpty
