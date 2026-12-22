@@ -701,7 +701,6 @@ public final class DeviceConfig: @unchecked Sendable {
     private struct Store: Codable {
         var musicDir: String?
         var showMenuBar: Bool?
-        var hasLocalDirs: Bool?
         var cachedFeatures: ServerFeatures?
         var lastUpdateCheckAt: Double?
         var windowX: Double?
@@ -733,11 +732,6 @@ public final class DeviceConfig: @unchecked Sendable {
     public var showMenuBar: Bool {
         get { read { $0.showMenuBar ?? true } }
         set { update { $0.showMenuBar = newValue ? nil : false } }
-    }
-
-    public var hasLocalDirs: Bool {
-        get { read { $0.hasLocalDirs ?? false } }
-        set { update { $0.hasLocalDirs = newValue ? true : nil } }
     }
 
     public var cachedFeatures: ServerFeatures? {

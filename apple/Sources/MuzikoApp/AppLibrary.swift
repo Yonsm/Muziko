@@ -58,6 +58,12 @@ extension AppState {
         if podcastSubs != subs { podcastSubs = subs }
         let rs = userStore.radioSubs
         if radioSubs != rs { radioSubs = rs }
+        let h = userStore.history
+        if history != h { history = h }
+        let pl = userStore.customPlaylists
+        if playlists != pl { playlists = pl }
+        let prog = userStore.progressPositions()
+        if progressMap != prog { progressMap = prog }
     }
 
     public func canFavorite(_ track: TrackItem) -> Bool { true }

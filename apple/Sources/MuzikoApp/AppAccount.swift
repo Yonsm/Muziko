@@ -6,9 +6,6 @@ extension AppState {
 
     private func syncFromUserStore(applyTab: Bool) async {
         syncStoreFavorites()
-        history = (try? await client.fetchHistory()) ?? []
-        playlists = (try? await client.fetchPlaylists()) ?? []
-        progressMap = (try? await client.fetchAllProgress()) ?? [:]
         themeRaw = userStore.theme
         #if os(macOS)
         systemColorScheme = MuzikoWebTheme.currentSystemColorScheme

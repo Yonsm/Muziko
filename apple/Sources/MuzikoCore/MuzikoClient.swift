@@ -427,20 +427,12 @@ public actor MuzikoClient {
         return store.toggleFavorite(favorite)
     }
 
-    public func fetchHistory() async throws -> [TrackItem] {
-        store.history
-    }
-
     public func recordHistory(_ track: TrackItem) async throws {
         store.recordHistory(track)
     }
 
     public func clearHistory() async {
         store.clearHistory()
-    }
-
-    public func fetchAllProgress() async throws -> [String: TimeInterval] {
-        store.progressPositions()
     }
 
     public func saveProgress(key: String, position: TimeInterval, duration: TimeInterval) async throws {

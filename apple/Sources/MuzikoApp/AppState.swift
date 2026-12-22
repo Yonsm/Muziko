@@ -52,7 +52,6 @@ public final class AppState: ObservableObject {
     @Published public var features: ServerFeatures = .default
     @Published public var isConnected: Bool = false
     @Published public var isLoading: Bool = true
-    @Published public var isBootConnecting: Bool = false
     @Published public var localScanning: Bool = false
     @Published public var toastMessage: String? = nil
     @Published public var toastIsError: Bool = false
@@ -68,19 +67,7 @@ public final class AppState: ObservableObject {
     @Published public var localTotal: Int = 0
     @Published public var localServerDirs: [String] = []
     @Published public var localDirCounts: [String: Int] = [:]
-    @Published public var localDirsLoaded: Bool = false
-    @Published public var lastHasLocalDirs: Bool = DeviceConfig.shared.hasLocalDirs
     @Published public var libraryPushing: Bool = false
-
-    func noteLocalDirsLoaded(scanning: Bool) {
-        guard !scanning || !localDirs.isEmpty else { return }
-        localDirsLoaded = true
-        let hasDirs = !localDirs.isEmpty
-        if lastHasLocalDirs != hasDirs {
-            lastHasLocalDirs = hasDirs
-            DeviceConfig.shared.hasLocalDirs = hasDirs
-        }
-    }
     @Published public var localLoadingMore: Bool = false
     @Published public var localError: String? = nil
     @Published public var selectedLocalDir: String = ""
@@ -181,8 +168,6 @@ public final class AppState: ObservableObject {
     let client: MuzikoClient
     let userStore: UserStore
     private var toastTask: Task<Void, Never>?
-    var slowConnectTask: Task<Void, Never>?
-    var slowConnectDepth: Int = 0
     var refreshSeq: Int = 0
     var localRefreshTask: Task<Void, Never>?
     var localScanSince: Date?
