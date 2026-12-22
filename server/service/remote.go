@@ -11,10 +11,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"muziko/config"
 	"muziko/netx"
 )
 
@@ -73,8 +73,7 @@ func SaveRemoteConfig(path string, cfg RemoteConfig) {
 		_ = os.Remove(path)
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	_ = os.WriteFile(path, []byte(cfg.BaseURL+"\n"), 0o600)
+	_ = config.WriteFileAtomic(path, []byte(cfg.BaseURL+"\n"), 0o600)
 }
 
 // InjectRemoteHealth 在 health 响应的 health 对象中附带当前远程连接状态，供四端统一读取。
