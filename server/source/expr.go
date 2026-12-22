@@ -122,6 +122,13 @@ func resolveSingle(key string, vars map[string]any, data any) any {
 		}
 		return ""
 	}
+	if strings.HasPrefix(key, "set_cookie:") {
+		ckName := strings.ToLower(strings.TrimSpace(key[len("set_cookie:"):]))
+		if sc, ok := vars["_set_cookies"].(map[string]string); ok {
+			return sc[ckName]
+		}
+		return ""
+	}
 	if vars != nil {
 		if v, ok := vars[key]; ok {
 			return v
@@ -152,7 +159,7 @@ func EvalField(rule string, vars map[string]any, data any) string {
 	parts := splitPipes(rule)
 	expr := strings.TrimSpace(parts[0])
 	val := resolveValue(expr, vars, data)
-	if val == nil && !strings.ContainsAny(expr, ".[]|") && !strings.HasPrefix(expr, "cookie:") {
+	if val == nil && !strings.ContainsAny(expr, ".[]|") && !strings.HasPrefix(expr, "cookie:") && !strings.HasPrefix(expr, "set_cookie:") {
 		if _, inVars := vars[expr]; !inVars && data != nil {
 			if m, ok := data.(map[string]any); ok {
 				if _, inData := m[expr]; !inData {
