@@ -1417,12 +1417,15 @@ internal fun PlayerActivity.refreshVipsAsync(onDone: (() -> Unit)? = null) {
         try {
             val list = client.fetchVips()
             main.post { if (!isUiAlive()) return@post; applyVips(list); onDone?.invoke() }
-        } catch (_: Throwable) {}
+        } catch (_: Throwable) {
+            main.post { if (!isUiAlive()) return@post; vipsLoaded = true; if (activeTab == "mine") renderMineTab(); onDone?.invoke() }
+        }
     }
 }
 
 private fun PlayerActivity.applyVips(updated: List<VIPStatus>, refreshOnline: Boolean = false) {
     vips = updated
+    vipsLoaded = true
     cloudPlaylists.clear()
     updateHeaderActions()
     vipRefreshUi?.invoke()

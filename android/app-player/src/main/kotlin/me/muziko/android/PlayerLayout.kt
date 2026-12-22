@@ -739,7 +739,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
     val maxLabelPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f, resources.displayMetrics).toInt().coerceAtLeast(1)
     val minLabelPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 9f, resources.displayMetrics).toInt().coerceAtLeast(1)
     val labelH = (maxLabelPx * 1.4f).toInt().coerceAtLeast(dp(16))
-    tabs.forEachIndexed { idx, (key, label, iconKind) ->
+    tabs.forEach { (key, label, iconKind) ->
         val iconIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
         val labelTv = TextView(this).apply {
             text = label
@@ -762,7 +762,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
             setOnClickListener { switchTab(key) }
         }
         tabButtons[key] = PlayerActivity.TabButtonViews(itemBox, iconIv, labelTv, iconKind)
-        bottomNav.addView(itemBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+    }
+    cachedTabOrder().forEachIndexed { idx, key ->
+        val holder = tabButtons[key] ?: return@forEachIndexed
+        bottomNav.addView(holder.container, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
             if (idx > 0) leftMargin = dp(4)
         })
     }

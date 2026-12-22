@@ -80,10 +80,10 @@ private fun PlayerActivity.resolveMineTab(): String {
         when {
             it == "hist" -> history.isNotEmpty()
             it == "fav" -> favorites.isNotEmpty()
-            it == "podcast" -> features.podcast && (userStore.getPodcastSubs().isNotEmpty() || userStore.getPodcastFavEpisodes().isNotEmpty())
-            it == "radio" -> features.radio && userStore.getRadioSubs().isNotEmpty()
+            it == "podcast" -> (!connected || features.podcast) && (userStore.getPodcastSubs().isNotEmpty() || userStore.getPodcastFavEpisodes().isNotEmpty())
+            it == "radio" -> (!connected || features.radio) && userStore.getRadioSubs().isNotEmpty()
             it == UserStore.PL_LOCAL -> true
-            it.startsWith("cloud:") -> cloudSrcs.contains(it.removePrefix("cloud:"))
+            it.startsWith("cloud:") -> !vipsLoaded || cloudSrcs.contains(it.removePrefix("cloud:"))
             else -> false
         }
     }
@@ -425,6 +425,7 @@ private fun PlayerActivity.renderOnlineTabImpl() {
         )
     } else {
         val emptyMsg = when {
+            !connected -> ""
             boardLoading && activeBoardIsPlaylists() -> tr("正在加载歌单…", "Loading playlists…")
             boardLoading -> tr("正在加载曲目…", "Loading tracks…")
             onlineSearchMode -> tr("未找到匹配结果", "No matching results")
@@ -482,14 +483,6 @@ internal fun PlayerActivity.loadLocalPage(reset: Boolean) {
                 localTotal = res.total
                 if (res.dirs.isNotEmpty() || (wantDirs && !res.scanning)) localDirs = res.dirs
                 if (res.dirCounts.isNotEmpty() || (wantDirs && !res.scanning)) localDirCounts = res.dirCounts
-                if (reset && (!res.scanning || res.dirs.isNotEmpty())) {
-                    localDirsLoaded = true
-                    val hasDirs = localDirs.isNotEmpty()
-                    if (lastHasLocalDirs != hasDirs) {
-                        lastHasLocalDirs = hasDirs
-                        getSharedPreferences("muziko_ui", Context.MODE_PRIVATE).edit().putBoolean("has_local_dirs", hasDirs).apply()
-                    }
-                }
                 if (reset) {
                     rawLocalTracks.clear()
                     localTracks.clear()
@@ -591,9 +584,10 @@ private fun PlayerActivity.renderLibraryTabImpl() {
             isError = true
         )
     } else {
-        val showPickDir = !localScanning && !features.isRemote && localTracks.isEmpty() && localQueryText.isEmpty() && selectedLocalDir.isEmpty()
+        val showPickDir = connected && !localScanning && !features.isRemote && localTracks.isEmpty() && localQueryText.isEmpty() && selectedLocalDir.isEmpty()
         updateEmptyHint(
             when {
+                !connected -> ""
                 localScanning -> tr("正在扫描曲库…", "Scanning library…")
                 features.isRemote -> tr("远程曲库暂无音频", "No tracks in remote library")
                 showPickDir -> tr("暂无本地音频", "No local audio")
@@ -745,7 +739,11 @@ private fun PlayerActivity.renderPodcastTabImpl() {
         )
     } else {
         updateEmptyHint(
-            if (podcastLoading) tr("正在加载播客榜单…", "Loading podcasts…") else tr("暂无播客频道，可输入关键词搜索", "No podcasts — search by keyword"),
+            when {
+                !connected -> ""
+                podcastLoading -> tr("正在加载播客榜单…", "Loading podcasts…")
+                else -> tr("暂无播客频道，可输入关键词搜索", "No podcasts — search by keyword")
+            },
             empty = empty
         )
     }
@@ -886,7 +884,13 @@ private fun PlayerActivity.renderRadioTabImpl() {
             isError = true
         )
     } else {
-        updateEmptyHint(if (radioLoading) tr("正在加载电台榜单…", "Loading radio stations…") else tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online"))
+        updateEmptyHint(
+            when {
+                !connected -> ""
+                radioLoading -> tr("正在加载电台榜单…", "Loading radio stations…")
+                else -> tr("暂无匹配电台，输入关键词点击「搜索」可在线发现", "No matching stations — search to discover online")
+            }
+        )
     }
     trackAdapter.notifyDataSetChanged()
     restoreFocusAfterRefresh()
@@ -925,9 +929,9 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
     val cloudSrcs = loggedInUserPlaylistSources()
     val customPls = playlists.filterNot { UserStore.isBuiltinPlaylist(it.id) }
 
-    if ((mineMode == "podcast" && (!features.podcast || podCount == 0)) ||
-        (mineMode == "radio" && (!features.radio || radSubs.isEmpty())) ||
-        (mineMode.startsWith("cloud:") && !cloudSrcs.contains(mineMode.removePrefix("cloud:"))) ||
+    if ((mineMode == "podcast" && ((connected && !features.podcast) || podCount == 0)) ||
+        (mineMode == "radio" && ((connected && !features.radio) || radSubs.isEmpty())) ||
+        (mineMode.startsWith("cloud:") && vipsLoaded && !cloudSrcs.contains(mineMode.removePrefix("cloud:"))) ||
         mineMode.startsWith("playlist:")) {
         mineMode = "hist"; userStore.setMineTab("hist")
     }
@@ -944,12 +948,12 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
         addBarChip(chipsScroll, chipsContainer, if (favorites.isEmpty()) tr("音乐收藏", "Music") else tr("音乐收藏 (${favorites.size})", "Music (${favorites.size})"), mineMode == "fav") {
             switchMine("fav")
         }
-        if (features.podcast && podCount > 0) {
+        if ((!connected || features.podcast) && podCount > 0) {
             addBarChip(chipsScroll, chipsContainer, tr("播客收藏 ($podCount)", "Podcast ($podCount)"), mineMode == "podcast") {
                 switchMine("podcast")
             }
         }
-        if (features.radio && radSubs.isNotEmpty()) {
+        if ((!connected || features.radio) && radSubs.isNotEmpty()) {
             addBarChip(chipsScroll, chipsContainer, tr("电台收藏 (${radSubs.size})", "Radio (${radSubs.size})"), mineMode == "radio") {
                 switchMine("radio")
             }
@@ -991,7 +995,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
     }
     if (mineMode.startsWith("cloud:")) {
         val src = mineMode.removePrefix("cloud:")
-        if (!cloudPlaylists.containsKey(src) && !cloudPlLoading.contains(src) && !cloudPlErrors.containsKey(src)) loadCloudPlaylists(src)
+        if (vipsLoaded && !cloudPlaylists.containsKey(src) && !cloudPlLoading.contains(src) && !cloudPlErrors.containsKey(src)) loadCloudPlaylists(src)
         val allPls = cloudPlaylists[src].orEmpty()
         val filtered = if (q.isEmpty()) allPls else allPls.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
         ensureTrackAdapter()
@@ -1011,7 +1015,7 @@ private fun PlayerActivity.renderMineTabImpl(rebuildChips: Boolean = true) {
         } else {
             updateEmptyHint(
                 when {
-                    cloudLoading -> tr("正在加载云端歌单…", "Loading cloud playlists…")
+                    cloudLoading || !vipsLoaded -> tr("正在加载云端歌单…", "Loading cloud playlists…")
                     q.isNotEmpty() -> tr("没有匹配的歌单", "No matching playlists")
                     else -> tr("暂无云端歌单", "No cloud playlists")
                 },
