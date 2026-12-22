@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 
 namespace muziko {
 
@@ -34,54 +35,48 @@ std::string read_text(const std::filesystem::path& path) {
   return std::string(std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>());
 }
 
-}  // namespace
-
-namespace {
-
-std::wstring g_data_dir_override;
-
-}  // namespace
-
-void ConfigStore::set_data_dir_override(const std::wstring& dir) {
-  g_data_dir_override = dir;
+std::filesystem::path known_dir(REFKNOWNFOLDERID id) {
+  PWSTR raw = nullptr;
+  if (FAILED(SHGetKnownFolderPath(id, 0, nullptr, &raw)) || !raw) return {};
+  std::filesystem::path p(raw);
+  CoTaskMemFree(raw);
+  return p;
 }
 
-std::wstring ConfigStore::app_data_dir() {
-  if (!g_data_dir_override.empty()) {
-    std::filesystem::path dir(g_data_dir_override);
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    return dir.wstring();
-  }
-  PWSTR raw = nullptr;
-  std::wstring base;
-  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &raw)) && raw) {
-    base = raw;
-    CoTaskMemFree(raw);
-  } else {
-    base = L".";
-  }
-  std::filesystem::path dir = std::filesystem::path(base) / L"Muziko";
+std::filesystem::path exe_dir() {
+  wchar_t buf[MAX_PATH]{};
+  DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+  return n > 0 && n < MAX_PATH ? std::filesystem::path(buf).parent_path() : std::filesystem::path{};
+}
+
+std::filesystem::path resolve_dir(const wchar_t* name, std::initializer_list<std::filesystem::path> bases,
+                                  const std::filesystem::path& fallback) {
   std::error_code ec;
-  std::filesystem::create_directories(dir, ec);
-  return dir.wstring();
+  for (const auto& b : bases) {
+    if (!b.empty() && std::filesystem::is_directory(b / name, ec)) return b / name;
+  }
+  std::filesystem::create_directories(fallback, ec);
+  return fallback;
+}
+
+}  // namespace
+
+std::wstring ConfigStore::app_data_dir() {
+  static const std::wstring dir = [] {
+    std::error_code ec;
+    auto exe = exe_dir(), cfg = known_dir(FOLDERID_RoamingAppData);
+    if (!exe.empty() && std::filesystem::is_regular_file(exe / L"muziko.json", ec)) return exe.wstring();
+    auto target = !cfg.empty() ? cfg / L"Muziko" : (!exe.empty() ? exe : std::filesystem::path(L"."));
+    std::filesystem::create_directories(target, ec);
+    return target.wstring();
+  }();
+  return dir;
 }
 
 std::string ConfigStore::default_music_dir() {
-  PWSTR raw = nullptr;
-  std::wstring music;
-  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Music, 0, nullptr, &raw)) && raw) {
-    music = raw;
-    CoTaskMemFree(raw);
-  }
-  if (!music.empty()) {
-    std::error_code ec;
-    if (std::filesystem::exists(music, ec)) return wide_to_utf8(music);
-  }
-  std::filesystem::path fallback = std::filesystem::path(app_data_dir()) / L"Music";
-  std::error_code ec;
-  std::filesystem::create_directories(fallback, ec);
-  return wide_to_utf8(fallback.wstring());
+  auto data = std::filesystem::path(app_data_dir()), music = known_dir(FOLDERID_Music);
+  auto fb = music.empty() ? data / L"Music" : music;
+  return wide_to_utf8(resolve_dir(L"Music", {exe_dir(), data}, fb).wstring());
 }
 
 AppConfig ConfigStore::load() {

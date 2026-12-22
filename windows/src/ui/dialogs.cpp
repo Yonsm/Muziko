@@ -934,7 +934,7 @@ const ThemePalette& current_dialog_theme() {
 bool pick_folder(HWND owner, const std::wstring& title, std::string& path_utf8_out) {
   std::wstring wpath;
   bool ok = run_file_dialog<IFileOpenDialog>(CLSID_FileOpenDialog, owner, title, [](IFileOpenDialog* dlg) {
-    DWORD opts = 0; dlg->GetOptions(&opts); dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST);
+    DWORD opts = 0; dlg->GetOptions(&opts); dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
   }, wpath);
   if (ok) path_utf8_out = wide_to_utf8(wpath);
   return ok && !path_utf8_out.empty();

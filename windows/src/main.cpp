@@ -1,4 +1,3 @@
-#include "store/config_store.hpp"
 #include "ui/dialogs.hpp"
 #include "ui/main_window.hpp"
 
@@ -72,10 +71,10 @@ static int run_apply_update(DWORD old_pid, const std::wstring& target_exe) {
 int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int ncmdshow) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-  // 支持 --apply-update / --cleanup-updater、-data / --data <path> 及 muziko:// 协议参数
+  // 支持 --apply-update / --cleanup-updater 及 muziko:// 协议参数
   int argc = 0;
   LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-  std::wstring custom_data_dir, scheme_url, apply_target, cleanup_updater;
+  std::wstring scheme_url, apply_target, cleanup_updater;
   DWORD apply_old_pid = 0;
   if (argv) {
     for (int i = 1; i < argc; ++i) {
@@ -85,10 +84,7 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int ncmdshow) {
         apply_target = argv[++i];
       } else if (arg == L"--cleanup-updater" && i + 1 < argc) {
         cleanup_updater = argv[++i];
-      } else if ((arg == L"-data" || arg == L"--data") && i + 1 < argc) custom_data_dir = argv[++i];
-      else if (arg.rfind(L"-data=", 0) == 0) custom_data_dir = arg.substr(6);
-      else if (arg.rfind(L"--data=", 0) == 0) custom_data_dir = arg.substr(7);
-      else if (arg.size() > 9 && _wcsnicmp(arg.c_str(), L"muziko://", 9) == 0) scheme_url = arg;
+      } else if (arg.size() > 9 && _wcsnicmp(arg.c_str(), L"muziko://", 9) == 0) scheme_url = arg;
     }
     LocalFree(argv);
   }
@@ -110,14 +106,9 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, PWSTR, int ncmdshow) {
       }).detach();
     }
   }
-  if (!custom_data_dir.empty()) muziko::ConfigStore::set_data_dir_override(custom_data_dir);
-  else register_muziko_url_scheme();
+  register_muziko_url_scheme();
 
-  // 若指定了独立数据目录，使用隔离互斥体，避免与现有实例冲突
-  std::wstring mutex_name = L"Local\\MuzikoWindowsSingleInstance";
-  if (!custom_data_dir.empty()) mutex_name += L"_" + std::to_wstring(std::hash<std::wstring>{}(custom_data_dir));
-
-  HANDLE mutex = CreateMutexW(nullptr, TRUE, mutex_name.c_str());
+  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\MuzikoWindowsSingleInstance");
   if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
     if (HWND existing = FindWindowW(L"MuzikoMainWindowClass", nullptr)) {
       if (!scheme_url.empty()) {

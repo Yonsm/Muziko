@@ -46,8 +46,6 @@ struct AppConfig {
 
 class ConfigStore {
  public:
-  /// 覆盖数据目录（用于临时测试或便携模式，不触碰 %APPDATA%\Muziko）。
-  static void set_data_dir_override(const std::wstring& dir);
   static std::wstring app_data_dir();
   static std::string default_music_dir();
 
