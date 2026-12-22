@@ -256,6 +256,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
 
     // 搜索栏（左侧支持自适应源/目录胶囊，三段统一高度 44dp）
     val searchBarH = dp(44)
+    lastSearchBarW = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(0)
     searchBarBox = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -699,16 +700,6 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
     listCardWrap.addView(listSkeletonBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
-    val syncOverlayRunnable = Runnable {
-        if (emptyHintBox.visibility == View.VISIBLE) syncListOverlayTop(emptyHintBox)
-        if (listSkeletonBox.visibility == View.VISIBLE) syncListOverlayTop(listSkeletonBox)
-    }
-    listHeaderBox.addOnLayoutChangeListener { v, _, _, _, b, _, _, _, ob ->
-        if (b != ob) {
-            v.removeCallbacks(syncOverlayRunnable)
-            v.post(syncOverlayRunnable)
-        }
-    }
 
     // 底部毛玻璃悬浮 Dock（对齐 iOS，内容穿透并实时高斯模糊）
     dockWrap = LinearLayout(this).apply {
@@ -777,18 +768,21 @@ internal fun PlayerActivity.buildMainLayout(): View {
     rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     rootLayout.addView(nowPlayingHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-    val syncDockInsetRunnable = Runnable {
-        val h = dockWrap.height
-        if (trackListView.paddingBottom != h + dp(8)) {
-            trackListView.setPadding(dp(12), dp(4), dp(12), h + dp(8))
+    var lastDockH = 0
+    rootLayout.viewTreeObserver.addOnPreDrawListener {
+        var changed = false
+        val dh = dockWrap.height
+        if (dh > 0 && dh != lastDockH) {
+            lastDockH = dh
+            if (trackListView.paddingBottom != dh + dp(8)) {
+                trackListView.setPadding(dp(12), dp(4), dp(12), dh + dp(8))
+                changed = true
+            }
+            nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(dh)
         }
-        nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(h)
-    }
-    dockWrap.addOnLayoutChangeListener { v, _, t, _, b, _, ot, _, ob ->
-        if (b - t != ob - ot) {
-            v.removeCallbacks(syncDockInsetRunnable)
-            v.post(syncDockInsetRunnable)
-        }
+        if (emptyHintBox.visibility == View.VISIBLE && syncListOverlayTop(emptyHintBox)) changed = true
+        if (listSkeletonBox.visibility == View.VISIBLE && syncListOverlayTop(listSkeletonBox)) changed = true
+        !changed
     }
 
     // 顶部流光扫描条（固定于安全区最顶边）
@@ -1364,18 +1358,14 @@ internal fun PlayerActivity.rebuildListSkeletons() {
     }
 }
 
-internal fun PlayerActivity.syncListOverlayTop(view: View) {
-    fun apply() {
-        val headerBot = if (trackListView.firstVisiblePosition == 0 && trackListView.childCount > 0) {
-            trackListView.getChildAt(0).bottom.coerceAtLeast(dp(64))
-        } else dp(108)
-        (view.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            val wantTop = headerBot + dp(4)
-            if (lp.topMargin != wantTop) { lp.topMargin = wantTop; view.layoutParams = lp }
-        }
-    }
-    apply()
-    trackListView.post { if (isUiAlive() && view.visibility == View.VISIBLE) apply() }
+internal fun PlayerActivity.syncListOverlayTop(view: View): Boolean {
+    if (trackListView.firstVisiblePosition != 0 || trackListView.childCount == 0) return false
+    val wantTop = trackListView.getChildAt(0).bottom.coerceAtLeast(dp(64)) + dp(4)
+    val lp = view.layoutParams as? FrameLayout.LayoutParams ?: return false
+    if (lp.topMargin == wantTop) return false
+    lp.topMargin = wantTop
+    view.layoutParams = lp
+    return true
 }
 
 internal fun PlayerActivity.syncListSkeleton(show: Boolean) {
