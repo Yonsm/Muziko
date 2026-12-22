@@ -5,7 +5,9 @@ import (
 	"context"
 	"fmt"
 	"image/png"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -202,4 +204,100 @@ func TestHasRequiredCookieKeys(t *testing.T) {
 	if !HasRequiredCookieKeys(need, "wxuin=999; qqmusic_key=W_X_xxx") {
 		t.Fatal("wxuin+qqmusic_key 备选键应通过校验")
 	}
+}
+
+func TestPollQRLoginDoesNotReuseStaleCookie(t *testing.T) {
+	src := OnlineSource{
+		En:   "DEMO",
+		Name: "演示",
+		Login: &LoginSpec{
+			URL:  "https://example.com/login",
+			Keys: []string{"MUSIC_U", "__csrf"},
+			Need: []string{"MUSIC_U"},
+			QR: &QRLoginSpec{
+				Create: StepSpec{URL: "https://example.com/create"},
+				Poll: QRPollSpec{
+					URL:    "https://example.com/poll",
+					Status: "code",
+					OK:     []any{803},
+					Cookie: "cookie",
+				},
+			},
+		},
+	}
+	p := NewOnlineProvider(src, nil, "MUSIC_U=stale_expired_cookie")
+	p.SetUserID("99999")
+	reg := NewOnlineRegistry()
+	reg.Register(p)
+
+	runCase := func(name string, body string, setCookies []*http.Cookie, want string) {
+		t.Helper()
+		jar, _ := cookiejar.New(nil)
+		vars := p.qrInitVars()
+		if _, hasCookie := vars["cookie"]; hasCookie {
+			t.Fatalf("%s: qrInitVars should not inherit stale cookie", name)
+		}
+		if _, hasUID := vars["uid"]; hasUID {
+			t.Fatalf("%s: qrInitVars should not inherit stale uid", name)
+		}
+		sess := &qrSession{
+			id:        "sess-" + name,
+			platform:  "DEMO",
+			jar:       jar,
+			vars:      vars,
+			cookies:   map[string]string{},
+			expiresAt: time.Now().Add(5 * time.Minute),
+			cli: &http.Client{
+				Jar: jar,
+				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					hdr := http.Header{"Content-Type": []string{"application/json"}}
+					for _, c := range setCookies {
+						hdr.Add("Set-Cookie", c.String())
+					}
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     hdr,
+						Body:       io.NopCloser(strings.NewReader(body)),
+						Request:    req,
+					}, nil
+				}),
+			},
+		}
+		qrMu.Lock()
+		qrSessions[sess.id] = sess
+		qrMu.Unlock()
+		defer func() {
+			qrMu.Lock()
+			delete(qrSessions, sess.id)
+			qrMu.Unlock()
+		}()
+
+		res, err := reg.PollQRLogin(context.Background(), "DEMO", sess.id)
+		if err != nil {
+			t.Fatalf("%s: PollQRLogin error: %v", name, err)
+		}
+		if res.Status != "ok" || res.Cookie != want {
+			t.Fatalf("%s: got status=%q cookie=%q, want status=\"ok\" cookie=%q", name, res.Status, res.Cookie, want)
+		}
+	}
+
+	// 场景 1：响应体无 cookie 字段、凭据走 Set-Cookie，不得被已失效旧 Cookie 或 Max-Age=0 删除指令覆盖。
+	runCase(
+		"set_cookie_not_overwritten_by_stale",
+		`{"code":803,"credential":"ok"}`,
+		[]*http.Cookie{
+			{Name: "MUSIC_U", Value: "fresh_token_123"},
+			{Name: "MUSIC_U", Value: "deleted", MaxAge: -1},
+			{Name: "__csrf", Value: "fresh_csrf_456"},
+		},
+		"MUSIC_U=fresh_token_123; __csrf=fresh_csrf_456",
+	)
+
+	// 场景 2：响应体直接返回 cookie 字段时正常提取，不被 vars[\"cookie\"] 遮蔽。
+	runCase(
+		"body_cookie_extracted",
+		`{"code":803,"cookie":"MUSIC_U=body_token_789; __csrf=body_csrf_012"}`,
+		nil,
+		"MUSIC_U=body_token_789; __csrf=body_csrf_012",
+	)
 }
