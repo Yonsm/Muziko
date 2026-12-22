@@ -1189,7 +1189,7 @@ bool MainWindow::handle_clear_data(HWND host) {
       tr(L"清空数据", L"Clear Data"), tr(L"彻底清理", L"Wipe All"), &wipe_all);
   if (wipe_all) {
     remove_tray(); img_cache_.shutdown(); MuzikoBridge::instance().close();
-    std::error_code ec; std::filesystem::remove_all(ConfigStore::app_data_dir(), ec);
+    ConfigStore::wipe_app_data();
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\muziko");
     ExitProcess(0);
   }

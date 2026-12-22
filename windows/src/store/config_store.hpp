@@ -48,6 +48,7 @@ class ConfigStore {
  public:
   static std::wstring app_data_dir();
   static std::string default_music_dir();
+  static void wipe_app_data();
 
   static AppConfig load();
   static bool save(const AppConfig& cfg);

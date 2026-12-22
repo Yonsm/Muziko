@@ -49,9 +49,9 @@ std::filesystem::path known_dir(REFKNOWNFOLDERID id) {
 }
 
 std::filesystem::path exe_dir() {
-  wchar_t buf[MAX_PATH]{};
-  DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-  return n > 0 && n < MAX_PATH ? std::filesystem::path(buf).parent_path() : std::filesystem::path{};
+  wchar_t buf[4096]{};
+  DWORD n = GetModuleFileNameW(nullptr, buf, 4096);
+  return n > 0 && n < 4096 ? std::filesystem::path(buf).parent_path() : std::filesystem::path{};
 }
 
 std::filesystem::path resolve_dir(const wchar_t* name, std::initializer_list<std::filesystem::path> bases,
@@ -84,6 +84,26 @@ std::string ConfigStore::default_music_dir() {
   return wide_to_utf8(resolve_dir(L"Music", {exe_dir(), data}, fb).wstring());
 }
 
+void ConfigStore::wipe_app_data() {
+  std::error_code ec;
+  std::filesystem::path dir(app_data_dir()), exe = exe_dir();
+  if (dir.empty()) return;
+  for (const wchar_t* name : {L"muziko.json", L"muziko.cfg", L"muziko.vip", L"muziko.src", L"muziko.cache", L"muziko.remote"}) {
+    std::filesystem::remove(dir / name, ec);
+  }
+  for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+    if (!it->is_regular_file(ec)) continue;
+    std::wstring fn = it->path().filename().wstring();
+    if (fn.ends_with(L".muziko.json") || fn.starts_with(L"muziko.json.corrupt.")) {
+      std::filesystem::remove(it->path(), ec);
+    }
+  }
+  std::filesystem::remove_all(dir / L"muziko.cover", ec);
+  if (exe.empty() || !std::filesystem::equivalent(dir, exe, ec)) {
+    std::filesystem::remove(dir, ec);  // 非便携目录仅当已空时移除（保留 Music 等用户文件）
+  }
+}
+
 AppConfig ConfigStore::load() {
   AppConfig cfg;
   cfg.music_dir = default_music_dir();
@@ -114,7 +134,7 @@ AppConfig ConfigStore::load() {
 
 bool ConfigStore::save(const AppConfig& cfg) {
   json::Object obj;
-  obj["musicDir"] = cfg.music_dir;
+  if (!cfg.music_dir.empty() && cfg.music_dir != default_music_dir()) obj["musicDir"] = cfg.music_dir;
   obj["minimizeToTray"] = cfg.minimize_to_tray;
   obj["closeBehavior"] = close_behavior_to_raw(cfg.close_behavior);
   if (cfg.window_x != INT_MIN) {

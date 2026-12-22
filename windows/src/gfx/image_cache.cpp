@@ -99,7 +99,7 @@ std::wstring resolve_default_cache_dir() {
       base = std::filesystem::path(L".") / L"Muziko";
     }
   }
-  std::filesystem::path dir = base / L"cache" / L"covers";
+  std::filesystem::path dir = base / L"muziko.cover";
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
   return dir.wstring();
