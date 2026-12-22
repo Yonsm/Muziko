@@ -47,7 +47,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts)
+	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts, d.vips)
 	ctx, cancel := context.WithCancel(context.Background())
 	h := api.NewHandler(cfg, svc)
 	httpSrv := &http.Server{
