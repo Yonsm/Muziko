@@ -48,6 +48,7 @@ namespace Muziko {
         private double last_non_zero_vol = 0.85;
         private uint progress_timer_id = 0;
         private uint sleep_timer_id = 0;
+        private uint gst_init_timer_id = 0;
         private ulong bus_msg_handler_id = 0;
         private ulong source_setup_handler_id = 0;
         private uint stall_timer_id = 0;
@@ -139,7 +140,11 @@ namespace Muziko {
             this.speed_idx = AppConfig.speed_index (cfg.playback_rate);
             this.last_non_zero_vol = store.volume > 0.01 ? store.volume : 0.85;
 
-            init_gstreamer ();
+            gst_init_timer_id = Timeout.add (300, () => {
+                gst_init_timer_id = 0;
+                if (!is_shutdown) ensure_gstreamer ();
+                return Source.REMOVE;
+            });
             progress_timer_id = Timeout.add (250, on_progress_tick);
             net_handler_id = NetworkMonitor.get_default ().network_changed.connect ((avail) => {
                 if (avail && waiting_network_resume && wants_play && user_store.queue_index >= 0) {
@@ -186,6 +191,7 @@ namespace Muziko {
             }
             if (progress_timer_id > 0) { Source.remove (progress_timer_id); progress_timer_id = 0; }
             if (sleep_timer_id > 0) { Source.remove (sleep_timer_id); sleep_timer_id = 0; }
+            if (gst_init_timer_id > 0) { Source.remove (gst_init_timer_id); gst_init_timer_id = 0; }
             if (playbin != null) {
                 if (source_setup_handler_id > 0) {
                     SignalHandler.disconnect (playbin, source_setup_handler_id);
@@ -207,7 +213,11 @@ namespace Muziko {
             shutdown ();
         }
 
-        private void init_gstreamer () {
+        private void ensure_gstreamer () {
+            if (gst_init_timer_id > 0) { Source.remove (gst_init_timer_id); gst_init_timer_id = 0; }
+            if (playbin != null || is_shutdown) return;
+            unowned string[]? argv = null;
+            Gst.init (ref argv);
             playbin = Gst.ElementFactory.make ("playbin", "muziko-playbin");
             if (playbin == null) {
                 warning ("无法创建 GStreamer playbin");
@@ -583,6 +593,7 @@ namespace Muziko {
         }
 
         public void play_index (int idx) {
+            ensure_gstreamer ();
             waiting_network_resume = false;
             if (idx < 0 || idx >= user_store.queue.length) return;
             save_current_progress (true);
@@ -700,6 +711,7 @@ namespace Muziko {
         }
 
         private void start_playbin_uri (uint seq, string uri, HashTable<string, string>? headers = null) {
+            ensure_gstreamer ();
             if (playbin == null || seq != play_seq || !wants_play || current_track () == null) return;
 
             reset_pipeline ();
@@ -730,6 +742,7 @@ namespace Muziko {
                 if (user_store.queue.length > 0) play_index (0);
                 return;
             }
+            ensure_gstreamer ();
             if (playbin == null) return;
             wants_play = true;
             if (active_uri.length == 0 || active_bus_gen != play_seq) {
