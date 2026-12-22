@@ -41,7 +41,8 @@ struct MainShellView: View {
     @State var radioQuery: String = ""
     @State var radioCategory: String = ""
     @State var mineQuery: String = ""
-    @State var mineMode: MineTabMode = .favorites
+    @State var mineMode: MineTabMode = MineTabMode(mineTabKey: UserStore.shared.mineTab)
+    @State var layoutAnimationsReady: Bool = false
 
     @State var renamePlaylistTarget: PlaylistInfo? = nil
     @State var renamePlaylistName: String = ""
@@ -148,11 +149,13 @@ struct MainShellView: View {
             syncMineMode()
             #if os(iOS)
             state.activeTheme.applySystemAppearance()
+            DispatchQueue.main.async { layoutAnimationsReady = true }
             #elseif os(macOS)
             installKeyMonitor()
             syncMacWindowBackground()
             DispatchQueue.main.async {
                 NSApp.keyWindow?.makeFirstResponder(nil)
+                layoutAnimationsReady = true
             }
             #endif
         }
@@ -1139,10 +1142,21 @@ struct MainShellView: View {
     }
     #endif
 
+    var layoutSnappyAnimation: Animation? {
+        (layoutAnimationsReady && !reduceMotion) ? .snappy(duration: 0.2) : nil
+    }
+
     private var classicDockShell: some View {
         GeometryReader { proxy in
-            let winW = proxy.size.width, winH = proxy.size.height
-            let m = shellMetrics(proxy.size)
+            #if os(macOS)
+            let effectiveSize = (proxy.size.width > 1 && proxy.size.height > 1)
+                ? proxy.size
+                : MainWindowFrameController.initialScenePlacement().size
+            #else
+            let effectiveSize = proxy.size
+            #endif
+            let winW = effectiveSize.width, winH = effectiveSize.height
+            let m = shellMetrics(effectiveSize)
             #if os(iOS)
             let isUnifiedDock = winW >= 720 || (winW > winH && winH < 500)
             let dockBottomInset: CGFloat = proxy.safeAreaInsets.bottom > 0 ? 0 : 12
@@ -1186,8 +1200,8 @@ struct MainShellView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, m.hPad)
                     .padding(.bottom, dockBottomInset)
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: isUnifiedDock)
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: winW < Self.dockCompactWideBreak)
+                    .animation((layoutAnimationsReady && !reduceMotion) ? .snappy(duration: 0.22) : nil, value: isUnifiedDock)
+                    .animation(layoutSnappyAnimation, value: winW < Self.dockCompactWideBreak)
                 }
                 .background(pal.bg.ignoresSafeArea())
                 .onValueChange(of: selectedTab) { _ in

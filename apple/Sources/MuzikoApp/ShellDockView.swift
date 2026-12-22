@@ -169,6 +169,7 @@ extension MainShellView {
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
                     isCompact: isCompactDock,
+                    layoutAnimation: layoutSnappyAnimation,
                     isNowPlayingOpen: showNowPlaying,
                     activeNowPlayingPanel: activePanel,
                     onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: npCols) }
@@ -223,6 +224,7 @@ extension MainShellView {
                     isLoadingFallback: state.loadingPodcastURL != nil || state.loadingPlaylistKey != nil,
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
+                    layoutAnimation: layoutSnappyAnimation,
                     isNowPlayingOpen: showNowPlaying,
                     activeNowPlayingPanel: activePanel,
                     onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: npCols) }
@@ -410,6 +412,7 @@ struct DockPlayerConsole: View {
     var onPlayFallback: (() -> Void)? = nil
     var playerWidth: CGFloat = 800
     var isCompact: Bool = false
+    var layoutAnimation: Animation? = .snappy(duration: 0.2)
     var showProgressRow: Bool = true
     var isInlineAccessory: Bool = false
     var isNowPlayingOpen: Bool = false
@@ -670,8 +673,8 @@ struct DockPlayerConsole: View {
                     }
                     #endif
                 }
-                .animation(.snappy(duration: 0.2), value: tools.count)
-                .animation(.snappy(duration: 0.2), value: isNowPlayingOpen)
+                .animation(layoutAnimation, value: tools.count)
+                .animation(layoutAnimation, value: isNowPlayingOpen)
             }
             .frame(height: 44)
         }

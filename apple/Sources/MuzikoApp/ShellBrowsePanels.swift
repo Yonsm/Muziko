@@ -144,7 +144,7 @@ extension MainShellView {
                     onClearHistory: { state.clearSearchHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapse)
+            .animation(layoutSnappyAnimation, value: collapse)
 
             boardTabsBar
 
@@ -414,7 +414,7 @@ extension MainShellView {
                     onClearHistory: { state.clearPodcastHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapsePlainPod)
+            .animation(layoutSnappyAnimation, value: collapsePlainPod)
 
             let podBusy = state.podcastLoading || (state.isLoading && !state.isConnected)
             if isPodRemote && state.podcastBoards.isEmpty && podBusy && !state.podcastSearchMode {
@@ -572,7 +572,7 @@ extension MainShellView {
                     onClearHistory: { state.clearRadioHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapsePlainRadio)
+            .animation(layoutSnappyAnimation, value: collapsePlainRadio)
 
             let isRadioRemote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
             let radioBusy = state.radioLoading || (state.isLoading && !state.isConnected)
