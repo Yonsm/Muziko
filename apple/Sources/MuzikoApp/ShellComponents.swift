@@ -106,6 +106,7 @@ struct WebStyleTrackRow: View {
             }
             .buttonStyle(.muzikoIcon)
             .help(isActive && isPlaying ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")))
+            .accessibilityLabel(isActive && isPlaying ? tr("暂停", "Pause") : (isActive ? tr("播放", "Play") : tr("插播播放", "Play Next Now")))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
@@ -1373,6 +1374,7 @@ struct MuzikoMenuButton: View {
         }
         .background(ShellDropdownAnchor(ref: anchorRef))
         .help(help)
+        .accessibilityLabel(help)
         #else
         Menu {
             MuzikoContextMenuBody(items: items())
@@ -1386,6 +1388,7 @@ struct MuzikoMenuButton: View {
         }
         .tint(pal.text2)
         .fixedSize()
+        .accessibilityLabel(help)
         #endif
     }
 }
@@ -1411,6 +1414,7 @@ struct MuzikoRowMoreButton: View {
         .onHover { btnHovered = $0 }
         .background(ShellDropdownAnchor(ref: anchorRef))
         .help(tr("更多操作", "More"))
+        .accessibilityLabel(tr("更多操作", "More"))
         #else
         Menu {
             MuzikoContextMenuBody(items: items())
@@ -1424,6 +1428,7 @@ struct MuzikoRowMoreButton: View {
         }
         .tint(pal.text3)
         .fixedSize()
+        .accessibilityLabel(tr("更多操作", "More"))
         #endif
     }
 }

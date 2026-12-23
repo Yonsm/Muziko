@@ -574,6 +574,7 @@ struct DockPlayerConsole: View {
                     .onHover { playHovered = $0 }
                     #endif
                     .help(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
+                    .accessibilityLabel(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
 
                     dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (→)", "Next (→)")) {
                         muzikoHaptic(.light)
@@ -662,6 +663,7 @@ struct DockPlayerConsole: View {
                             player.toggleMute()
                         }
                         .help(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
+                        .accessibilityLabel(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
                         .transition(Self.optTransition)
                     }
                     if tools.contains(.volumeSlider) {
@@ -692,6 +694,7 @@ struct DockPlayerConsole: View {
         MuzikoIconBtn(symbol, pal: pal, size: isCompact ? 30 : 34, iconSize: isCompact ? 13 : 14, active: active, action: action)
             .disabled(disabled)
             .help(help)
+            .accessibilityLabel(help)
     }
 }
 
