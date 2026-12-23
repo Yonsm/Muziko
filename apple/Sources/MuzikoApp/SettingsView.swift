@@ -1306,9 +1306,7 @@ struct DataTransferSheet: View {
 
     private var qrBody: some View {
         VStack(spacing: 12) {
-            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, showStage: hasLan, cardSize: min(264, max(160, tabHeight - 110)), pal: pal) { startQR() }
-
-            Spacer(minLength: 4)
+            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, showStage: hasLan, pal: pal) { startQR() }
 
             HStack(spacing: 8) {
                 if let url = URL(string: localUrl), !localUrl.isEmpty {
@@ -1330,20 +1328,18 @@ struct DataTransferSheet: View {
     }
 }
 
-/// 账号登录与数据迁移共用的二维码展示区与状态条（统一尺寸、点击刷新、加载/过期/悬停反馈与报错样式）。
+/// 账号登录与数据迁移共用的二维码展示区与状态条（统一尽力而为尺寸、点击刷新、加载/过期反馈与报错样式）。
 struct MuzikoQRStageView: View {
+    private static let maxCardSize: CGFloat = 264
+
     let imageData: Data?
     let refreshing: Bool
     let statusText: String
     let failed: Bool
     var expired: Bool = false
     var showStage: Bool = true
-    var cardSize: CGFloat = 264
     let pal: WebPalette
     let onRefresh: () -> Void
-    #if os(macOS)
-    @State private var hovered: Bool = false
-    #endif
 
     var body: some View {
         let hasImage = !(imageData?.isEmpty ?? true)
@@ -1353,7 +1349,7 @@ struct MuzikoQRStageView: View {
             if showStage {
                 let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
                 GeometryReader { geo in
-                    let side = max(0, min(cardSize, geo.size.width, geo.size.height))
+                    let side = max(0, min(Self.maxCardSize, geo.size.width, geo.size.height))
                     let imgSize = max(0, side - min(24, side * 0.2))
                     ZStack {
                         card.fill(Color.white)
@@ -1376,26 +1372,6 @@ struct MuzikoQRStageView: View {
                         if isLoading {
                             ProgressView()
                                 .tint(Color(white: 0.25))
-                        } else if needPrompt {
-                            Label(tr("点击刷新", "Tap to refresh"), systemImage: "arrow.clockwise")
-                                .font(.system(size: 13, weight: .semibold))
-                                .lineLimit(1).minimumScaleFactor(0.75)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 14).padding(.vertical, 8)
-                                .background(Color.black.opacity(0.76), in: Capsule())
-                        } else {
-                            #if os(macOS)
-                            if hovered {
-                                Label(tr("点击刷新", "Click to refresh"), systemImage: "arrow.clockwise")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 11).padding(.vertical, 5)
-                                    .background(Color.black.opacity(0.72), in: Capsule())
-                                    .frame(maxHeight: .infinity, alignment: .bottom)
-                                    .padding(.bottom, 12)
-                                    .transition(.opacity)
-                            }
-                            #endif
                         }
                     }
                     .frame(width: side, height: side)
@@ -1403,12 +1379,14 @@ struct MuzikoQRStageView: View {
                     .contentShape(card)
                     .onTapGesture { if !isLoading { onRefresh() } }
                     #if os(macOS)
-                    .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovered = h } }
                     .help(tr("点击刷新二维码", "Click to refresh QR"))
+                    #else
+                    .accessibilityLabel(tr("点击刷新二维码", "Tap to refresh QR"))
+                    .accessibilityAddTraits(.isButton)
                     #endif
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: cardSize)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Spacer(minLength: 16)
             }
