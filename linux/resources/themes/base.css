@@ -403,7 +403,7 @@ popover button.flat.accent {
 window.mz-modal-window .mz-qr-card {
   background-color: #ffffff;
   border: 1px solid @mz_line;
-  border-radius: 18px;
+  border-radius: 16px;
   padding: 12px;
 }
 

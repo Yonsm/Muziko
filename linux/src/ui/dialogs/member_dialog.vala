@@ -1,5 +1,49 @@
 namespace Muziko {
 
+    private class QrStage : Gtk.Widget {
+        private Gtk.Widget? card;
+
+        public QrStage (Gtk.Widget card) {
+            Object (hexpand: true, vexpand: true, overflow: Gtk.Overflow.HIDDEN);
+            this.card = card;
+            card.halign = Gtk.Align.FILL;
+            card.valign = Gtk.Align.FILL;
+            card.set_parent (this);
+        }
+
+        public override void dispose () {
+            if (card != null) {
+                card.unparent ();
+                card = null;
+            }
+            base.dispose ();
+        }
+
+        public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural, out int minimum_baseline, out int natural_baseline) {
+            if (card != null && card.should_layout ()) {
+                int cmin, cnat, mb, nb;
+                card.measure (orientation, -1, out cmin, out cnat, out mb, out nb);
+            }
+            minimum = 0;
+            natural = 264;
+            minimum_baseline = -1;
+            natural_baseline = -1;
+        }
+
+        public override void size_allocate (int width, int height, int baseline) {
+            if (card == null || !card.should_layout ()) return;
+            int side = int.max (0, int.min (264, int.min (width, height)));
+            int cmin_w, cnat_w, cmin_h, cnat_h, mb, nb;
+            card.measure (Gtk.Orientation.HORIZONTAL, -1, out cmin_w, out cnat_w, out mb, out nb);
+            int aw = int.max (side, cmin_w);
+            card.measure (Gtk.Orientation.VERTICAL, aw, out cmin_h, out cnat_h, out mb, out nb);
+            int ah = int.max (side, cmin_h);
+            var pt = Graphene.Point () { x = (float) ((width - aw) / 2), y = (float) ((height - ah) / 2) };
+            var tr = new Gsk.Transform ().translate (pt);
+            card.allocate (aw, ah, -1, (owned) tr);
+        }
+    }
+
     /**
      * 平台账号管理弹窗（对标 macOS 一级扁平弹窗 500×524；只读模式保留概览列表）。
      */
@@ -156,17 +200,13 @@ namespace Muziko {
             qr_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { vexpand = true, hexpand = true, visible = false };
             qr_top_hint = new Gtk.Label ("") { halign = Gtk.Align.CENTER, justify = Gtk.Justification.CENTER, wrap = true };
             qr_top_hint.add_css_class ("mz-row-sub");
-            int card_sz = int.min (248, int.max (140, this.default_height - 256));
-            int pic_sz = card_sz - 24;
-            qr_picture = new Gtk.Picture () { can_shrink = true };
-            qr_picture.set_size_request (pic_sz, pic_sz);
+            qr_picture = new Gtk.Picture () { can_shrink = true, hexpand = true, vexpand = true };
             qr_spinner = new Gtk.Spinner () { spinning = false, visible = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
             qr_spinner.set_size_request (28, 28); qr_spinner.add_css_class ("mz-accent-spinner");
-            var qr_ov = new Gtk.Overlay ();
+            var qr_ov = new Gtk.Overlay () { hexpand = true, vexpand = true };
             qr_ov.child = qr_picture; qr_ov.add_overlay (qr_spinner);
-            var qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, vexpand = true };
+            var qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             qr_card.add_css_class ("mz-qr-card");
-            qr_card.set_size_request (card_sz, card_sz);
             qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR");
             qr_card.append (qr_ov);
             var qr_click = new Gtk.GestureClick ();
@@ -174,7 +214,7 @@ namespace Muziko {
             qr_card.add_controller (qr_click);
             qr_status = new Gtk.Label ("") { halign = Gtk.Align.CENTER, wrap = true };
             qr_status.add_css_class ("mz-row-sub"); qr_status.add_css_class ("mz-qr-status");
-            qr_box.append (qr_top_hint); qr_box.append (qr_card); qr_box.append (qr_status);
+            qr_box.append (qr_top_hint); qr_box.append (new QrStage (qr_card)); qr_box.append (qr_status);
             root.append (qr_box);
 
             manual_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { vexpand = true, hexpand = true, visible = false };
@@ -389,10 +429,7 @@ namespace Muziko {
             sync_cookie_input_ui ();
             refresh_active_status_bar ();
 
-            bool want_qr = force
-                ? (found == null || !found.logged_in || found.token_state == "invalid")
-                : qr_mode;
-            if (active_supports_qr && want_qr) show_qr_view (false);
+            if (active_supports_qr && qr_mode) show_qr_view (false);
             else show_manual_view ();
         }
 
@@ -430,12 +467,13 @@ namespace Muziko {
             int my_gen = ++qr_gen;
             qr_loading = true;
             set_auth_tab (true);
-            if (!is_refresh) {
+            bool has_prev = is_refresh && qr_picture.paintable != null;
+            if (!has_prev) {
                 qr_picture.set_paintable (null);
                 qr_picture.opacity = 1.0;
                 qr_status.label = tr ("正在获取二维码…", "Loading QR code…");
             } else {
-                qr_picture.opacity = 0.35;
+                qr_picture.opacity = 0.25;
             }
             qr_spinner.visible = true;
             qr_spinner.spinning = true;
@@ -456,7 +494,7 @@ namespace Muziko {
                             try { qr_picture.set_paintable (Gdk.Texture.from_bytes (new Bytes (res.image_bytes))); } catch (Error e) {}
                         }
                         qr_picture.opacity = 1.0;
-                        if (is_refresh) controller.toast_requested (tr ("二维码已刷新", "QR refreshed"), false);
+                        if (has_prev) controller.toast_requested (tr ("二维码已刷新", "QR refreshed"), false);
                         qr_status.label = tr (@"使用 $disp App 扫码并确认登录", @"Scan with the $disp app and confirm");
                         qr_poll_source = Timeout.add_seconds (2, () => {
                             if (!alive || qr_gen != my_gen || !qr_mode || qr_session_id.length == 0) {
@@ -506,7 +544,7 @@ namespace Muziko {
                         qr_loading = false;
                         qr_spinner.spinning = false;
                         qr_spinner.visible = false;
-                        qr_picture.opacity = 1.0;
+                        if (qr_picture.paintable != null) qr_picture.opacity = 0.2;
                         qr_status.add_css_class ("error");
                         qr_status.label = err.length > 0 ? err : tr ("获取二维码失败", "Failed to load QR code");
                         return Source.REMOVE;
@@ -607,7 +645,7 @@ namespace Muziko {
         private Gtk.Button btn_tab_qr;
         private Gtk.Button btn_tab_text;
         private Gtk.Box qr_box;
-        private Gtk.Box qr_card;
+        private QrStage qr_stage;
         private Gtk.Picture qr_picture;
         private Gtk.Spinner qr_spinner;
         private Gtk.Label qr_status;
@@ -654,22 +692,20 @@ namespace Muziko {
 
             qr_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             qr_box.vexpand = true; qr_box.hexpand = true;
-            int card_sz = int.min (264, int.max (140, this.default_height - 208));
-            int pic_sz = card_sz - 24;
-            qr_picture = new Gtk.Picture (); qr_picture.set_size_request (pic_sz, pic_sz); qr_picture.can_shrink = true;
+            qr_picture = new Gtk.Picture () { can_shrink = true, hexpand = true, vexpand = true };
             qr_spinner = new Gtk.Spinner () { spinning = false, visible = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
             qr_spinner.set_size_request (28, 28);
             qr_spinner.add_css_class ("mz-accent-spinner");
-            var qr_ov = new Gtk.Overlay ();
+            var qr_ov = new Gtk.Overlay () { hexpand = true, vexpand = true };
             qr_ov.child = qr_picture;
             qr_ov.add_overlay (qr_spinner);
-            qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            qr_card.add_css_class ("mz-qr-card"); qr_card.halign = Gtk.Align.CENTER; qr_card.valign = Gtk.Align.CENTER; qr_card.vexpand = true;
-            qr_card.set_size_request (card_sz, card_sz); qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR");
+            var qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            qr_card.add_css_class ("mz-qr-card"); qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR");
             qr_card.append (qr_ov);
             var qr_click = new Gtk.GestureClick ();
             qr_click.released.connect (() => { if (!qr_loading) start_qr (); });
             qr_card.add_controller (qr_click);
+            qr_stage = new QrStage (qr_card);
             qr_status = new Gtk.Label (""); qr_status.halign = Gtk.Align.CENTER; qr_status.wrap = true; qr_status.add_css_class ("mz-row-sub"); qr_status.add_css_class ("mz-qr-status");
             btn_open = new Gtk.Button ();
             var open_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5);
@@ -678,7 +714,7 @@ namespace Muziko {
             btn_open.child = open_box;
             btn_open.add_css_class ("mz-btn-soft"); btn_open.halign = Gtk.Align.CENTER; btn_open.visible = false;
             btn_open.clicked.connect (() => { if (local_url.length > 0) open_external_uri (this, local_url); });
-            qr_box.append (qr_card); qr_box.append (qr_status); qr_box.append (btn_open);
+            qr_box.append (qr_stage); qr_box.append (qr_status); qr_box.append (btn_open);
             root.append (qr_box);
 
             text_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
@@ -759,7 +795,7 @@ namespace Muziko {
             qr_loading = true;
             qr_status.remove_css_class ("error");
             if (!is_refresh) { qr_status.label = tr ("正在准备局域网传输…", "Starting local transfer…"); btn_open.visible = false; }
-            else { qr_picture.opacity = 0.35; }
+            else { qr_picture.opacity = 0.25; }
             qr_spinner.visible = true; qr_spinner.spinning = true;
             new Thread<void> ("muziko-tf-start", () => {
                 try {
@@ -770,7 +806,7 @@ namespace Muziko {
                         qr_loading = false;
                         qr_spinner.spinning = false; qr_spinner.visible = false; qr_picture.opacity = 1.0;
                         session_id = res.id; local_url = res.local_url;
-                        qr_card.visible = res.has_lan && res.qr_bytes.length > 0;
+                        qr_stage.visible = res.has_lan && res.qr_bytes.length > 0;
                         if (res.qr_bytes.length > 0) { try { qr_picture.set_paintable (Gdk.Texture.from_bytes (new Bytes (res.qr_bytes))); } catch (Error e) {} }
                         btn_open.visible = local_url.length > 0;
                         if (is_refresh) controller.toast_requested (tr ("二维码已刷新", "QR refreshed"), false);
@@ -790,6 +826,7 @@ namespace Muziko {
                                             imported (pr.kind.length > 0 ? pr.kind : kind, pr.health, pr.vips);
                                         } else if (pr.status == "expired") {
                                             stop_session ();
+                                            qr_picture.opacity = 0.2;
                                             qr_status.label = tr ("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh");
                                         }
                                         return Source.REMOVE;
@@ -802,7 +839,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { if (alive && gen == my_gen) { qr_loading = false; qr_spinner.spinning = false; qr_picture.opacity = 1.0; qr_spinner.visible = false; qr_status.add_css_class ("error"); qr_status.label = err; } return Source.REMOVE; });
+                    Idle.add (() => { if (alive && gen == my_gen) { qr_loading = false; qr_spinner.spinning = false; if (qr_picture.paintable != null) qr_picture.opacity = 0.2; qr_spinner.visible = false; qr_status.add_css_class ("error"); qr_status.label = err; } return Source.REMOVE; });
                 }
             });
         }
