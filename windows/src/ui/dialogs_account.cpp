@@ -47,22 +47,10 @@ struct QrBox {
   HBITMAP bmp = nullptr;
   int w = 0, h = 0;
   RECT rect{};
-  bool loading = false, expired = false, failed = false, hovered = false;
+  bool loading = false, expired = false, failed = false;
   ~QrBox() { release(); }
   void release() { if (bmp) { DeleteObject(bmp); bmp = nullptr; } w = h = 0; }
   void set_png(const std::vector<uint8_t>& png) { release(); bmp = decode_png_hbitmap(png, w, h); }
-  bool update_hover(HWND hwnd, LPARAM lp) {
-    bool in = PtInRect(&rect, {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}) != 0;
-    if (in) {
-      TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
-      TrackMouseEvent(&tme);
-    }
-    if (in != hovered) { hovered = in; InvalidateRect(hwnd, &rect, FALSE); return true; }
-    return false;
-  }
-  void clear_hover(HWND hwnd) {
-    if (hovered) { hovered = false; InvalidateRect(hwnd, &rect, FALSE); }
-  }
   void paint(HDC hdc, UINT dpi, const DialogThemeGdi& tg, HFONT font = nullptr) const {
     draw_round_box(hdc, rect, scale_px(16, dpi), RGB(255, 255, 255), tg.border, 1);
     bool has_img = (bmp && w > 0 && h > 0);
@@ -79,36 +67,29 @@ struct QrBox {
         draw_round_box(hdc, inner, scale_px(14, dpi), RGB(255, 255, 255), RGB(255, 255, 255), 0, false, is_loading ? 0.75f : 0.80f);
       }
     }
-    HGDIOBJ old_f = font ? SelectObject(hdc, font) : nullptr;
-    SetBkMode(hdc, TRANSPARENT);
     if (is_loading) {
+      HGDIOBJ old_f = font ? SelectObject(hdc, font) : nullptr;
+      SetBkMode(hdc, TRANSPARENT);
       SetTextColor(hdc, RGB(96, 98, 106));
       RECT trc = rect;
       DrawTextW(hdc, tr(L"加载中…", L"Loading…"), -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    } else if (need_prompt || (hovered && has_img)) {
-      const wchar_t* lbl = tr(L"点击刷新", L"Click to refresh");
-      SIZE ts{}; GetTextExtentPoint32W(hdc, lbl, static_cast<int>(wcslen(lbl)), &ts);
-      int ico_d = scale_px(12, dpi), gap = scale_px(5, dpi);
-      int pad_h = scale_px(need_prompt ? 13 : 11, dpi);
-      int ph = scale_px(need_prompt ? 30 : 25, dpi);
-      int pw = pad_h * 2 + ico_d + gap + ts.cx;
-      int px = (rect.left + rect.right - pw) / 2;
-      int py = need_prompt ? ((rect.top + rect.bottom - ph) / 2) : (rect.bottom - scale_px(11, dpi) - ph);
-      RECT pill{px, py, px + pw, py + ph};
-      draw_round_box(hdc, pill, ph / 2, RGB(20, 20, 24), RGB(20, 20, 24), 0, false, need_prompt ? 0.76f : 0.72f);
-      draw_d2d_btn_icon(hdc, pill, static_cast<float>(pill.left + pad_h) + ico_d * 0.5f, (pill.top + pill.bottom) * 0.5f,
-                        static_cast<float>(ico_d), BtnIcon::Refresh, RGB(255, 255, 255), dpi);
-      SetTextColor(hdc, RGB(255, 255, 255));
-      RECT trc{pill.left + pad_h + ico_d + gap, pill.top, pill.right - pad_h, pill.bottom};
-      DrawTextW(hdc, lbl, -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+      if (old_f) SelectObject(hdc, old_f);
     }
-    if (old_f) SelectObject(hdc, old_f);
   }
   bool hit_cursor(HWND hwnd) const {
     POINT pt{}; return GetCursorPos(&pt) && ScreenToClient(hwnd, &pt) && PtInRect(&rect, pt);
   }
   bool hit_lp(LPARAM lp) const { return PtInRect(&rect, {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))}) != 0; }
 };
+
+void layout_qr_stage(int cw, int pad, int top_y, int stage_h, int status_h, int gap_s, int max_qr, RECT& qr_rc, int& status_y) {
+  int avail_w = cw - pad * 2, avail_h = stage_h - status_h - gap_s;
+  int qr_sz = (std::max)(0, (std::min)(max_qr, (std::min)(avail_w, avail_h)));
+  int qr_y = top_y + (std::max)(0, (stage_h - (qr_sz + gap_s + status_h)) / 2);
+  int qr_x = (cw - qr_sz) / 2;
+  qr_rc = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
+  status_y = qr_y + qr_sz + gap_s;
+}
 
 // ============================================================================
 // 主题化「平台账号」对话框（单层平铺：平台分段 + 状态/操作条 + 扫码/凭据主体；只读用户回退列表）
@@ -153,7 +134,7 @@ struct VipFlatDialogState : DialogBase {
   std::vector<VIPStatus> vip_list;
   VipUpdatedCallback on_updated;
   size_t active_idx = 0;
-  bool is_qr = true;
+  bool is_qr = false;
 
   RECT plat_bar_rc{}, status_bar_rc{}, status_dot_rc{}, status_txt_rc{}, mode_seg_rc{}, edit_card_rc{};
   COLORREF status_tint = RGB(140, 145, 155);
@@ -196,7 +177,6 @@ void vip_flat_stop_qr(HWND hwnd, VipFlatDialogState* st) {
   st->qr.loading = false;
   st->qr.expired = false;
   st->qr.failed = false;
-  st->qr.hovered = false;
   st->qr_loading = false;
   st->qr_failed = false;
   st->qr_expired = false;
@@ -319,14 +299,10 @@ void vip_flat_layout(HWND hwnd, const std::shared_ptr<VipFlatDialogState>& st) {
 
   if (is_qr) {
     st->edit_card_rc = {};
-    int stage_h = (std::max)(S(190), ch - S(18) - y);
-    int status_h = S(34), gap_s = S(12);
-    int qr_sz = std::clamp(stage_h - status_h - gap_s - S(16), S(140), S(224));
-    int block_h = qr_sz + gap_s + status_h;
-    int qr_y = y + (std::max)(0, (stage_h - block_h) / 2);
-    int qr_x = (cw - qr_sz) / 2;
-    st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
-    MoveWindow(st->lbl_qr_status, pad, qr_y + qr_sz + gap_s, cw - pad * 2, status_h, FALSE);
+    int stage_h = (std::max)(0, ch - S(18) - y);
+    int status_h = S(34), status_y = 0;
+    layout_qr_stage(cw, pad, y, stage_h, status_h, S(12), S(264), st->qr.rect, status_y);
+    MoveWindow(st->lbl_qr_status, pad, status_y, cw - pad * 2, status_h, FALSE);
   } else {
     int my = y;
     if (show_hint) {
@@ -406,9 +382,8 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
         if (v && v->logged_in && v->token_state == "invalid") { init_idx = i; break; }
         if (first_out == st->sources.size() && (!v || !v->logged_in)) first_out = i;
       }
-      bool needs_login = (init_idx < st->sources.size()) || (first_out < st->sources.size());
       if (init_idx == st->sources.size()) init_idx = (first_out < st->sources.size()) ? first_out : 0;
-      vip_flat_select(hwnd, st, init_idx, needs_login);
+      vip_flat_select(hwnd, st, init_idx, false);
       std::thread([hwnd, st]() {
         MuzikoClient cli; std::vector<VIPStatus> fresh; std::string err;
         if (cli.fetch_vips(fresh, err) && st->alive.load()) {
@@ -536,12 +511,6 @@ LRESULT vip_flat_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::share
       }
       return 0;
     }
-    case WM_MOUSEMOVE:
-      if (st->is_qr && st->cur_meta().supports_qr) st->qr.update_hover(hwnd, lp);
-      break;
-    case WM_MOUSELEAVE:
-      st->qr.clear_hover(hwnd);
-      break;
     case WM_SETCURSOR:
       if (st->is_qr && !st->qr_loading && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
       break;
@@ -934,13 +903,10 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       st->btn_tab_qr = mk_btn(hwnd, tr(L"扫码", L"Scan"), ra.left, ra.top, ra.right - ra.left, ra.bottom - ra.top, kIdTfTabQr, font);
       st->btn_tab_text = mk_btn(hwnd, tr(L"天书", L"Tianshu"), rb.left, rb.top, rb.right - rb.left, rb.bottom - rb.top, kIdTfTabText, font);
       int bh = S(34), by = ch - S(18) - bh, open_w = is_zh() ? S(128) : S(172);
-      int stage_h = (std::max)(S(200), by - S(12) - content_top);
-      int status_h = S(24), gap_s = S(12);
-      int qr_sz = std::clamp(stage_h - status_h - gap_s - S(12), S(160), S(264));
-      int qr_y = content_top + (std::max)(0, (stage_h - (qr_sz + gap_s + status_h)) / 2);
-      int qr_x = (cw - qr_sz) / 2;
-      st->qr.rect = {qr_x, qr_y, qr_x + qr_sz, qr_y + qr_sz};
-      st->hwnd_qr_status = mk_static(hwnd, *st, tr(L"正在准备…", L"Preparing…"), pad, qr_y + qr_sz + gap_s, cw - pad * 2, status_h, st->f_small, false, true, SS_CENTER);
+      int stage_h = (std::max)(0, by - S(12) - content_top);
+      int status_h = S(24), status_y = 0;
+      layout_qr_stage(cw, pad, content_top, stage_h, status_h, S(12), S(264), st->qr.rect, status_y);
+      st->hwnd_qr_status = mk_static(hwnd, *st, tr(L"正在准备…", L"Preparing…"), pad, status_y, cw - pad * 2, status_h, st->f_small, false, true, SS_CENTER);
       st->btn_open_url = mk_btn(hwnd, tr(L"打开迁移页", L"Open Transfer Page"), (cw - open_w) / 2, by, open_w, bh, kIdTfOpenUrl, font);
       const wchar_t* thint = (st->kind == "vip") ? tr(L"复制平台账号天书，或粘贴导入（含凭据，请勿泄露）", L"Copy account Tianshu, or paste to import (contains credentials)")
                            : (st->kind == "sources" ? tr(L"复制动态音源天书，或粘贴天书 / JSON / 链接导入", L"Copy sources Tianshu, or paste Tianshu / JSON / URL")
@@ -972,12 +938,6 @@ LRESULT transfer_dialog_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std
       }
       return 0;
     }
-    case WM_MOUSEMOVE:
-      if (st->tab == 0 && st->has_lan) st->qr.update_hover(hwnd, lp);
-      break;
-    case WM_MOUSELEAVE:
-      st->qr.clear_hover(hwnd);
-      break;
     case WM_SETCURSOR: if (st->tab == 0 && st->has_lan && !st->qr_loading && LOWORD(lp) == HTCLIENT && st->qr.hit_cursor(hwnd)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; } break;
     case WM_LBUTTONUP: if (st->tab == 0 && st->has_lan && !st->qr_loading && st->qr.hit_lp(lp)) { start_transfer_qr(hwnd, st, true); return 0; } break;
     case kMsgTfQrLoaded: {
