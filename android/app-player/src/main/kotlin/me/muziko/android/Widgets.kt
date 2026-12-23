@@ -114,7 +114,7 @@ internal fun Context.focusableBg(color: Int, radius: Int, strokeColor: Int, ligh
     }
     val hovered = roundRect(hoverTintColor(color, lightRipple), radius)
     val base = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), focused)
+        addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused), focused)
         addState(intArrayOf(android.R.attr.state_hovered), hovered)
         addState(intArrayOf(), roundRect(color, radius))
     }
@@ -129,7 +129,7 @@ internal fun Context.focusableBorderBg(fillColor: Int, borderColor: Int, radius:
     }
     val hovered = cardBorderBg(hoverTintColor(fillColor, false), borderColor, radius)
     val base = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), focused)
+        addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused), focused)
         addState(intArrayOf(android.R.attr.state_hovered), hovered)
         addState(intArrayOf(), cardBorderBg(fillColor, borderColor, radius))
     }

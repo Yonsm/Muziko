@@ -118,10 +118,13 @@ internal fun PlayerActivity.clearCurrentSearch(collapse: Boolean) {
     }
 }
 
-internal fun PlayerActivity.syncSearchFieldBorder(focused: Boolean = isSearchEtReady && searchEt.hasFocus()) {
+internal fun PlayerActivity.syncSearchFieldBorder(
+    focused: Boolean = isSearchEtReady && searchEt.hasFocus(),
+    windowFocused: Boolean = hasWindowFocus()
+) {
     if (!isSearchFieldReady) return
     val th = currentTheme
-    val showTvRing = focused && (isTv || !searchFieldBox.isInTouchMode)
+    val showTvRing = focused && windowFocused && (isTv || !searchFieldBox.isInTouchMode)
     searchFieldBox.background = if (showTvRing) {
         android.graphics.drawable.GradientDrawable().apply {
             setColor(th.card)

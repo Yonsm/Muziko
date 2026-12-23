@@ -1443,7 +1443,7 @@ internal fun PlayerActivity.updateMiniPlayer() {
         }
         miniCover.foreground = if (isNpOpen) {
             android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), subtleBorder)
+                addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused), subtleBorder)
                 addState(intArrayOf(), GradientDrawable().apply {
                     setColor(Color.TRANSPARENT); cornerRadius = dp(8).toFloat()
                     setStroke((1.5f * d).toInt().coerceAtLeast(1), th.accent)

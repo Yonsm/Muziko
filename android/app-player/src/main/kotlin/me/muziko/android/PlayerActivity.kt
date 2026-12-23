@@ -476,6 +476,11 @@ class PlayerActivity : Activity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        syncSearchFieldBorder(windowFocused = hasFocus)
+    }
+
     override fun onStop() {
         super.onStop()
         playerService?.flushProgressAsync()
