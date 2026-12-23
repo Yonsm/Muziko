@@ -397,9 +397,9 @@ struct MainShellView: View {
 
     // MARK: - Top Brand & Contextual Action Header
 
-    private func topHeader(winW: CGFloat) -> some View {
-        let npCols = showNowPlaying ? nowPlayingColumnCount(winW: winW) : 3
-        let showNpSeg = showNowPlaying
+    private func topHeader(winW: CGFloat, isNowPlaying: Bool = false) -> some View {
+        let npCols = isNowPlaying ? nowPlayingColumnCount(winW: winW) : 3
+        let showNpSeg = isNowPlaying
         let showBrandTitle = !showNpSeg || winW >= 580
         return ZStack {
             HStack(spacing: 12) {
@@ -1014,7 +1014,11 @@ struct MainShellView: View {
     }
 
     private var npTransitionAnimation: Animation? {
-        reduceMotion ? nil : (showNowPlaying ? .easeOut(duration: 0.24) : .easeInOut(duration: 0.17))
+        #if os(macOS)
+        return nil
+        #else
+        return reduceMotion ? nil : (showNowPlaying ? .easeOut(duration: 0.24) : .easeInOut(duration: 0.17))
+        #endif
     }
 
     private var npBodyTransition: AnyTransition {
@@ -1038,7 +1042,7 @@ struct MainShellView: View {
         dockHasProgress: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            topHeader(winW: winW)
+            topHeader(winW: winW, isNowPlaying: true)
                 .padding(.horizontal, hPad)
                 .padding(.top, topPad)
             NowPlayingSheetView(
