@@ -81,8 +81,8 @@ window.mz-modal-window .mz-card {
 }
 
 headerbar.mz-modal-header {
-  min-height: 42px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 6px 8px;
 }
 
 .mz-modal-title {
@@ -129,7 +129,8 @@ headerbar.mz-modal-header {
 }
 
 .mz-modal-seg .mz-chip {
-  min-height: 30px;
+  min-height: 28px;
+  margin: 0;
   padding: 0 16px;
   border-radius: 999px;
   border: none;

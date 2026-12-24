@@ -29,7 +29,7 @@ namespace Muziko {
             this.edit_mode = initial_edit;
             this.cur_sources = initial_sources;
 
-            var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2) { halign = Gtk.Align.CENTER };
+            var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
             seg.add_css_class ("mz-modal-seg");
             btn_tab_sw = new Gtk.Button.with_label (tr ("开关", "Switches"));
             btn_tab_sw.add_css_class ("mz-chip");

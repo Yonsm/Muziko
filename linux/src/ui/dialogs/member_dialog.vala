@@ -144,6 +144,7 @@ namespace Muziko {
                 plat_seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2);
                 plat_seg.add_css_class ("mz-modal-seg");
                 plat_seg.halign = Gtk.Align.CENTER;
+                plat_seg.valign = Gtk.Align.CENTER;
                 for (int i = 0; i < vip_platforms.length; i++) {
                     var sm = vip_platforms[i];
                     string pid = sm.id;
@@ -676,7 +677,7 @@ namespace Muziko {
 
             var header = modal_header;
             var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
-            seg.add_css_class ("mz-modal-seg"); seg.halign = Gtk.Align.CENTER;
+            seg.add_css_class ("mz-modal-seg"); seg.halign = Gtk.Align.CENTER; seg.valign = Gtk.Align.CENTER;
             btn_tab_qr = new Gtk.Button.with_label (tr ("扫码", "Scan")); btn_tab_qr.add_css_class ("mz-chip");
             btn_tab_text = new Gtk.Button.with_label (tr ("天书", "Tianshu")); btn_tab_text.add_css_class ("mz-chip");
             btn_tab_qr.clicked.connect (() => switch_tab (true));
