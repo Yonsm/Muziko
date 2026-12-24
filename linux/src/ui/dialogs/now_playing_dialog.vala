@@ -206,6 +206,7 @@ namespace Muziko {
             int ch = h > 0 ? int.max (360, h) : 620;
             cur_cw = cw;
             cur_ch = int.max (240, ch - (w < 720 ? 228 : 156));
+            np_columns.margin_bottom = w < 720 ? 192 : 108;
             toast_host.overlay.margin_start = 0;
             toast_host.overlay.margin_end = 0;
             toast_host.overlay.margin_top = 0;

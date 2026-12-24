@@ -72,7 +72,6 @@ namespace Muziko {
             add_css_class ("muziko-window");
 
             var overlay = new Gtk.Overlay ();
-            var main_vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
 
             header_box = build_header (true);
             header_seg_slot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, visible = false };
@@ -155,10 +154,8 @@ namespace Muziko {
             });
             dock.play_current_requested.connect (trigger_play_or_fallback);
 
-            main_vbox.append (page_overlay);
-            main_vbox.append (dock);
-
-            overlay.child = main_vbox;
+            overlay.child = page_overlay;
+            overlay.add_overlay (dock);
             overlay.add_overlay (boot_progress);
 
             controller.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
@@ -542,11 +539,18 @@ namespace Muziko {
             now_playing_sheet.set_dock_overflow (dock.loop_hidden, dock.speed_hidden, dock.sleep_hidden, dock.vol_slider_hidden);
 
             int hpad = w <= 430 ? 12 : 16;
+            int dock_clear = w < 720 ? 188 : 112;
             header_overlay.margin_start = hpad;
             header_overlay.margin_end = hpad;
             for (int i = 0; i < page_wraps.length; i++) {
                 page_wraps[i].margin_start = hpad;
                 page_wraps[i].margin_end = hpad;
+                page_wraps[i].margin_bottom = dock_clear;
+                var sc = page_wraps[i].get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+                if (sc != null) {
+                    var vsb = sc.get_vscrollbar ();
+                    if (vsb != null) vsb.margin_bottom = dock_clear;
+                }
             }
 
             int cols = w >= 1200 ? 3 : (w >= 720 ? 2 : 1);
