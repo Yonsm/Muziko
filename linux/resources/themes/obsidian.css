@@ -2,7 +2,7 @@
 @define-color mz_bg #0a0a0c;
 @define-color mz_card #141418;
 @define-color mz_card_hover #1d1d23;
-@define-color mz_glass rgba(20, 20, 24, 0.92);
+@define-color mz_glass rgba(20, 20, 24, 0.90);
 @define-color mz_sheet_top #1b1b21;
 @define-color mz_sheet_bottom #0a0a0c;
 @define-color mz_line rgba(255, 255, 255, 0.08);
