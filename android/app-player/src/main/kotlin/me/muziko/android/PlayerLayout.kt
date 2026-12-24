@@ -1112,7 +1112,7 @@ internal fun PlayerActivity.applyCompactLayoutForOrientation() {
 internal fun PlayerActivity.syncDockLayout() {
     val th = currentTheme
     val hasBlur = android.os.Build.VERSION.SDK_INT >= 31
-    val dockCardBg = alphaColor(th.card, if (hasBlur) (if (th.isDark) 0.62f else 0.58f) else (if (th.isDark) 0.86f else 0.88f))
+    val dockCardBg = alphaColor(th.card, if (hasBlur) (if (th.isDark) 0.62f else 0.58f) else 0.90f)
     val screenW = resources.configuration.screenWidthDp
     val compactH = resources.configuration.screenHeightDp in 1..480
     val unified = isWideScreen() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
