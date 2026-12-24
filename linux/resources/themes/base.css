@@ -1014,6 +1014,7 @@ scale.mz-scale slider {
 
 .mz-backdrop.mz-embedded {
   background-color: @mz_bg;
+  transition: none;
 }
 
 .mz-sheet {
@@ -1029,6 +1030,8 @@ scale.mz-scale slider {
 .mz-sheet.mz-sheet-embedded {
   background-image: none;
   background-color: @mz_bg;
+  transform: none;
+  transition: none;
 }
 
 @keyframes mzFadeIn {

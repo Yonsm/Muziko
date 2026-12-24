@@ -72,7 +72,6 @@ namespace Muziko {
         private bool podcast_unheard_only = false;
         private int drag_from_idx = -1;
         private bool updating_vol = false;
-        private uint close_timer_id = 0;
         private bool sheet_open = false;
 
         public signal void add_to_playlist_requested (TrackItem track);
@@ -148,7 +147,6 @@ namespace Muziko {
         }
 
         public override void dispose () {
-            if (close_timer_id > 0) { Source.remove (close_timer_id); close_timer_id = 0; }
             toast_host.detach ();
             foreach (ulong id in sig_ids) {
                 if (id > 0) controller.disconnect (id);
@@ -170,7 +168,6 @@ namespace Muziko {
         }
 
         public void open_sheet (string target_pane = "cover") {
-            if (close_timer_id > 0) { Source.remove (close_timer_id); close_timer_id = 0; }
             sheet_open = true;
             can_target = true;
             visible = true;
@@ -180,8 +177,8 @@ namespace Muziko {
             sync_volume ();
             sync_sleep ();
             switch_pane (target_pane, true);
+            add_css_class ("open");
             open_state_changed (true);
-            Idle.add (() => { if (sheet_open) add_css_class ("open"); return Source.REMOVE; });
         }
 
         public void close_sheet () {
@@ -190,11 +187,8 @@ namespace Muziko {
             can_target = false;
             toast_host.set_active (false);
             remove_css_class ("open");
+            visible = false;
             open_state_changed (false);
-            var s = Gtk.Settings.get_default ();
-            if (s != null && !s.gtk_enable_animations) { visible = false; return; }
-            if (close_timer_id > 0) Source.remove (close_timer_id);
-            close_timer_id = Timeout.add (180, () => { close_timer_id = 0; if (!sheet_open) visible = false; return Source.REMOVE; });
         }
 
         public void set_layout_width (int w, int h) {
