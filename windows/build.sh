@@ -53,10 +53,6 @@ if [ -z "$GENERATOR" ]; then
   fi
 fi
 
-SHA_CMD="sha256sum"
-if ! command -v sha256sum >/dev/null 2>&1; then
-  SHA_CMD="shasum -a 256"
-fi
 
 (cd "$ROOT_DIR/server" && go generate ./web)
 
@@ -131,28 +127,10 @@ for ARCH in "${ARCHES[@]}"; do
     EXE_PATH="$BUILD_DIR/Release/muziko-desktop.exe"
   fi
 
-  echo "=== [Windows/$ARCH 3/3] 打包单二进制产物与校验和 ==="
-  STAGE="$DIST_DIR/muziko-windows-$ARCH"
-  rm -rf "$STAGE"
-  mkdir -p "$STAGE"
-  cp "$EXE_PATH" "$STAGE/muziko-desktop.exe"
-  cp "$EXE_PATH" "$DIST_DIR/muziko-windows-$ARCH.exe"
-  cp "$ROOT_DIR/windows/README.md" "$STAGE/README.txt"
-
-  (cd "$STAGE" && $SHA_CMD muziko-desktop.exe > SHA256SUMS.txt)
-
-  ZIP_NAME="muziko-windows-$ARCH.zip"
-  ZIP_PATH="$DIST_DIR/$ZIP_NAME"
-  rm -f "$ZIP_PATH"
-  if command -v zip >/dev/null 2>&1; then
-    (cd "$STAGE" && zip -qr "$ZIP_PATH" .)
-  else
-    WIN_STAGE="$STAGE"; WIN_ZIP="$ZIP_PATH"
-    if command -v cygpath >/dev/null 2>&1; then
-      WIN_STAGE="$(cygpath -w "$STAGE")"; WIN_ZIP="$(cygpath -w "$ZIP_PATH")"
-    fi
-    powershell.exe -NoProfile -Command "Compress-Archive -Path '$WIN_STAGE/*' -DestinationPath '$WIN_ZIP'"
-  fi
-  (cd "$DIST_DIR" && $SHA_CMD "$ZIP_NAME" >> "$STAGE/SHA256SUMS.txt")
-  ls -lh "$DIST_DIR/muziko-windows-$ARCH.exe" "$ZIP_PATH"
+  echo "=== [Windows/$ARCH 3/3] 输出单文件可执行程序 ==="
+  mkdir -p "$DIST_DIR"
+  OUT_EXE="$DIST_DIR/muziko-windows-$ARCH.exe"
+  rm -rf "$DIST_DIR/muziko-windows-$ARCH" "$DIST_DIR/muziko-windows-$ARCH.zip"
+  cp "$EXE_PATH" "$OUT_EXE"
+  ls -lh "$OUT_EXE"
 done
