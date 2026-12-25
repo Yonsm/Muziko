@@ -218,9 +218,7 @@ jobs:
               "assets/muziko-apple/*",
               "assets/muziko-linux-amd64/*",
               "assets/muziko-windows-amd64/**/*.exe",
-              "assets/muziko-windows-amd64/**/*.zip",
               "assets/muziko-windows-arm64/**/*.exe",
-              "assets/muziko-windows-arm64/**/*.zip",
           ]
 
           seen = {}
@@ -275,7 +273,5 @@ jobs:
             assets/muziko-apple/*
             assets/muziko-linux-amd64/*
             assets/muziko-windows-amd64/**/*.exe
-            assets/muziko-windows-amd64/**/*.zip
             assets/muziko-windows-arm64/**/*.exe
-            assets/muziko-windows-arm64/**/*.zip
             assets/latest.json
