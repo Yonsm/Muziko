@@ -6,17 +6,11 @@ BUILD_TIME := $(shell date "+%Y-%m-%d %H:%M:%S")
 LDFLAGS := -s -w -buildid= -X 'muziko/config.Version=$(VERSION)' -X 'muziko/config.BuildTime=$(BUILD_TIME)'
 
 WEB_GEN := web/index.htm.gz web/index_meta_gen.go
-WEB_SRC := web/gen.go $(wildcard web/src/*.htm web/src/css/*.css web/src/js/*.js)
 
 .PHONY: web run build vet test cross clean version
 
-web: $(WEB_GEN)
-
-web/index.htm.gz: $(WEB_SRC)
+web:
 	go generate ./web
-
-web/index_meta_gen.go: web/index.htm.gz
-	@test -f $@ || go generate ./web
 
 vet: web
 	go vet ./...
@@ -28,8 +22,8 @@ build: web
 	CGO_ENABLED=0 go build -trimpath -tags no_store -ldflags="$(LDFLAGS)" -o $(BINARY) $(CMD)
 
 run: web
-	-@killall -9 muziko 2>/dev/null || true
-	go run -tags no_store $(CMD) $(ARGS)
+	-@killall -TERM muziko 2>/dev/null || true
+	go run -tags no_store -ldflags="$(LDFLAGS)" $(CMD) $(ARGS)
 
 cross: web
 	@mkdir -p $(DIST)
