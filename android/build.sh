@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Muziko Android 统一构建与真机安装脚本（本地与 CI 共用）：
+# Muziko Android 统一构建与设备安装脚本（本地与 CI 共用）：
 #   bash android/build.sh              # 编译 JNI + Release APK + 校验，输出至 dist/
 #   bash android/build.sh jni          # 仅编译 Go JNI 动态库 (.so)
-#   bash android/build.sh install [serial...] # 编译并安装到已连接的 Android 真机
+#   bash android/build.sh install [serial...] # 编译并安装到已连接的 Android 设备
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVER_DIR="$ROOT_DIR/server"
@@ -145,10 +145,10 @@ install_apks() {
   local devs=("$@")
   if [ "${#devs[@]}" -eq 0 ]; then
     while IFS= read -r line; do [ -n "$line" ] && devs+=("$line"); done <<EOF
-$("$adb_bin" devices | awk 'NF>=2 && $NF=="device" {name=$0; sub(/[ \t]+device.*$/,"",name); if (name !~ /^emulator-/ && name !~ /^List of/) print name}')
+$("$adb_bin" devices | awk 'NF>=2 && $NF=="device" {name=$0; sub(/[ \t]+device.*$/,"",name); if (name !~ /^List of/) print name}')
 EOF
   fi
-  [ "${#devs[@]}" -gt 0 ] || { echo "ERROR: 未找到已连接的 Android 真机" >&2; return 1; }
+  [ "${#devs[@]}" -gt 0 ] || { echo "ERROR: 未找到已连接的 Android 设备" >&2; return 1; }
 
   # 斐讯 R1 等定制 adbd 会拒绝 pm 子进程，adb install 会卡死在 waiting for device；
   # 探测到该情况时改为 push + app_process 直调 Pm，行为与原厂 pm install 一致。
