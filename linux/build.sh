@@ -36,10 +36,13 @@ build_core() {
 
 build_gtk() {
   build_core
-  echo "==> 使用 Meson + Vala 编译 GTK4 原生客户端..."
+  echo "==> 使用 Meson + Vala 编译 GTK4 原生客户端 (v${VERSION})..."
   (cd "$LINUX_DIR" && \
-    (meson setup builddir --wipe -Dbuildtype=release -Dbuild_time="$BUILD_TIME" 2>/dev/null || \
-     meson setup builddir -Dbuildtype=release -Dbuild_time="$BUILD_TIME") && \
+    if [ -f builddir/build.ninja ]; then
+      meson setup builddir --reconfigure -Dbuildtype=release -Dapp_version="$VERSION" -Dbuild_time="$BUILD_TIME"
+    else
+      meson setup builddir -Dbuildtype=release -Dapp_version="$VERSION" -Dbuild_time="$BUILD_TIME"
+    fi && \
     meson compile -C builddir)
 }
 
@@ -67,14 +70,14 @@ Section: sound
 Priority: optional
 Architecture: ${arch}
 Maintainer: Yonsm
-Depends: libgtk-4-1 (>= 4.10), libcairo2, libgdk-pixbuf-2.0-0, libjson-glib-1.0-0, libsoup-3.0-0, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav, xdg-desktop-portal
+Depends: libgtk-4-1 (>= 4.10), libcairo2, libgdk-pixbuf-2.0-0, librsvg2-common, libjson-glib-1.0-0, libsoup-3.0-0, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav, xdg-desktop-portal
 Recommends: iso-codes
 Description: Muziko (众乐乐) Linux native desktop client
  Native GTK4 + GStreamer desktop player with in-process Go backend.
 EOF
 
   mkdir -p "$DIST_DIR"
-  dpkg-deb --build "$stage" "$out"
+  dpkg-deb --root-owner-group --build "$stage" "$out"
   echo "==> 已生成 .deb 安装包: $out"
 }
 

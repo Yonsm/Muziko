@@ -20,6 +20,11 @@ if muziko_lib_dir == ''
   muziko_lib_dir = join_paths(meson.current_source_dir(), 'lib')
 endif
 
+app_version = get_option('app_version')
+if app_version == ''
+  app_version = meson.project_version()
+endif
+
 build_time = get_option('build_time')
 if build_time == ''
   build_time = 'dev'
@@ -27,7 +32,7 @@ endif
 
 conf = configuration_data()
 conf.set_quoted('APP_ID', 'me.muziko.linux')
-conf.set_quoted('APP_VERSION', meson.project_version())
+conf.set_quoted('APP_VERSION', app_version)
 conf.set_quoted('APP_BUILD_TIME', build_time)
 # 构建期常量经 C 头注入：Vala 自身无法可靠生成到 meson 期望的 C 输出路径。
 configure_file(
