@@ -11,7 +11,7 @@ Vala + GTK4（≥4.10）+ GStreamer 1.0（`playbin` + `scaletempo`），应用 I
 
 ```sh
 # Ubuntu / Debian
-sudo apt-get install -y libgtk-4-1 libcairo2 libgdk-pixbuf-2.0-0 libjson-glib-1.0-0 libsoup-3.0-0 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav xdg-desktop-portal
+sudo apt-get install -y libgtk-4-1 libcairo2 libgdk-pixbuf-2.0-0 librsvg2-common libjson-glib-1.0-0 libsoup-3.0-0 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav xdg-desktop-portal
 
 # Fedora
 sudo dnf install -y gtk4 json-glib libsoup3 gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free xdg-desktop-portal
