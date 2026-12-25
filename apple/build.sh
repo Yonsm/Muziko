@@ -617,20 +617,74 @@ PLIST
       ;;
   esac
 
-  local final_app="$DIST_DIR/Muziko-iOS.app"
-  rm -rf "$final_app"
-  mv "$stage_app" "$final_app"
-
   local payload="$WORK_DIR/Payload"
-  rm -rf "$payload"
+  rm -rf "$payload" "$DIST_DIR/Muziko-iOS.app"
   mkdir -p "$payload"
-  cp -R "$final_app" "$payload/Muziko.app"
+  mv "$stage_app" "$payload/Muziko.app"
   rm -f "$DIST_DIR/$ipa_name"
   (cd "$WORK_DIR" && zip -qr "$DIST_DIR/$ipa_name" Payload)
   local sz
   sz="$(ls -lh "$DIST_DIR/$ipa_name" | awk '{print $5}')"
   echo "=== [iOS 校验] mode=$ios_export_mode | bundle=$ios_bundle_id | team=$verified_team | profile=$verified_profile | min=$IOS_MIN | arch=arm64 ==="
   BUILD_SUMMARY+=("iOS/iPadOS | mode=$ios_export_mode | arch=arm64 | min=$IOS_MIN | ipa=$sz | sign=$sign_label | artifact=$DIST_DIR/$ipa_name")
+
+  [ "${CI:-}" = "true" ] || [ "${APPLE_NO_INSTALL:-0}" = "1" ] && return 0
+
+  # 1. 自动安装到已连接的 iOS 真机（仅 device 签名模式）
+  if [ "$ios_export_mode" = "device" ] && xcrun devicectl list devices --json-output "$WORK_DIR/ios-devices.json" >/dev/null 2>&1; then
+    local dev_line dev_id dev_name
+    while IFS=$'\t' read -r dev_id dev_name; do
+      [ -z "$dev_id" ] && continue
+      echo "=== [iOS 真机安装] ${dev_name} (${dev_id}) ==="
+      xcrun devicectl device install app --device "$dev_id" "$payload/Muziko.app" || echo "WARN: 真机安装失败: ${dev_name}" >&2
+    done < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(x.get("identifier","") + "\t" + x.get("deviceProperties",{}).get("name","iOS")) for x in d.get("result",{}).get("devices",[]) if x.get("hardwareProperties",{}).get("platform")=="iOS" and x.get("hardwareProperties",{}).get("reality")=="physical" and x.get("connectionProperties",{}).get("tunnelState")=="connected"]' "$WORK_DIR/ios-devices.json" 2>/dev/null || true)
+  fi
+
+  # 2. 自动编译并安装到所有已开机的 iOS 模拟器（无开机模拟器时跳过，零额外耗时）
+  local sim_list=""
+  if command -v xcrun >/dev/null 2>&1; then
+    sim_list="$(xcrun simctl list devices booted -j 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(x["udid"] + "\t" + x["name"]) for v in d.get("devices",{}).values() for x in v if x.get("state")=="Booted"]' 2>/dev/null || true)"
+  fi
+  if [ -n "$sim_list" ]; then
+    local sim_sdk sim_arch go_arch sim_vendor sim_out sim_app
+    sim_sdk="$(resolve_sdk iphonesimulator iPhoneSimulator iPhoneSimulator)" || { echo "WARN: 未找到 iPhoneSimulator SDK，跳过模拟器安装" >&2; return 0; }
+    sim_arch="$(uname -m)"
+    go_arch="$( [ "$sim_arch" = "arm64" ] && echo arm64 || echo amd64 )"
+    sim_vendor="$WORK_DIR/vendor/ios-sim"; sim_out="$WORK_DIR/ios-sim"; sim_app="$WORK_DIR/Muziko-iOS-Sim.app"
+    mkdir -p "$sim_vendor" "$sim_out" "$sim_app"
+    echo "=== [iOS 模拟器] 编译并安装到已开机模拟器 (arch=${sim_arch}, min=${IOS_MIN}) ==="
+    (cd "$SERVER_DIR" && CGO_ENABLED=1 GOOS=ios GOARCH="$go_arch" \
+      CC="clang -isysroot $sim_sdk -arch $sim_arch -mios-simulator-version-min=$IOS_MIN" \
+      go build -tags no_svr -trimpath -buildmode=c-archive \
+      -ldflags="-s -w -buildid= -X 'muziko/config.Version=$APP_VERSION' -X 'muziko/config.BuildTime=$build_time'" \
+      -o "$sim_vendor/libmuziko.a" ./cmd/muziko-capi)
+    local sim_swift_lib
+    sim_swift_lib="$(resolve_swift_lib_dir "$sim_sdk" iphonesimulator)"
+    local sim_lib_args=()
+    [ -n "$sim_swift_lib" ] && sim_lib_args=(-L "$sim_swift_lib")
+    "$SWIFTC" -swift-version 6 -O -whole-module-optimization -sdk "$sim_sdk" -target "${sim_arch}-apple-ios${IOS_MIN}-simulator" \
+      ${plugin_args[@]+"${plugin_args[@]}"} ${sim_lib_args[@]+"${sim_lib_args[@]}"} \
+      -emit-module -emit-module-path "$sim_out/MuzikoCore.swiftmodule" \
+      -emit-library -static -module-name MuzikoCore -o "$sim_out/libMuzikoCore.a" "${CORE_SRCS[@]}"
+    "$SWIFTC" -swift-version 6 -O -whole-module-optimization -Xlinker -dead_strip -sdk "$sim_sdk" -target "${sim_arch}-apple-ios${IOS_MIN}-simulator" \
+      ${plugin_args[@]+"${plugin_args[@]}"} -I "$sim_out" -L "$sim_out" ${sim_lib_args[@]+"${sim_lib_args[@]}"} \
+      "$sim_out/libMuzikoCore.a" "$sim_vendor/libmuziko.a" \
+      -framework Security -framework CoreFoundation -framework AVFoundation -framework MediaPlayer -framework UIKit \
+      -o "$sim_app/Muziko" "${APP_SRCS[@]}"
+    for f in Info.plist Assets.car en.lproj zh-Hans.lproj; do
+      [ -e "$payload/Muziko.app/$f" ] && cp -R "$payload/Muziko.app/$f" "$sim_app/"
+    done
+    for f in "$payload/Muziko.app"/AppIcon*.png; do
+      [ -e "$f" ] && cp -R "$f" "$sim_app/"
+    done
+    codesign --force --sign - "$sim_app" >/dev/null 2>&1
+    local sim_id sim_name
+    while IFS=$'\t' read -r sim_id sim_name; do
+      [ -z "$sim_id" ] && continue
+      echo "=== [iOS 模拟器安装] ${sim_name} (${sim_id}) ==="
+      xcrun simctl install "$sim_id" "$sim_app" || echo "WARN: 模拟器安装失败: ${sim_name}" >&2
+    done <<< "$sim_list"
+  fi
 }
 
 case "${1:-all}" in
