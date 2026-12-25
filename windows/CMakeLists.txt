@@ -79,6 +79,7 @@ if(NOT MUZIKO_LIB_DIR)
 endif()
 
 target_include_directories(muziko-desktop PRIVATE
+  ${CMAKE_CURRENT_BINARY_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${MUZIKO_LIB_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/lib
@@ -113,6 +114,8 @@ while(TRUE)
   list(APPEND _MUZIKO_VER_QUADS 0)
 endwhile()
 string(JOIN "," _MUZIKO_VER_QUAD ${_MUZIKO_VER_QUADS})
+string(JOIN "." _MUZIKO_VER_DOT ${_MUZIKO_VER_QUADS})
+configure_file(resources/muziko.manifest.in "${CMAKE_CURRENT_BINARY_DIR}/muziko.manifest" @ONLY)
 
 if(MSVC)
   set(_MUZIKO_RC_OPT "/c65001")
@@ -122,6 +125,7 @@ endif()
 set_source_files_properties(resources/muziko.rc PROPERTIES
   COMPILE_OPTIONS "${_MUZIKO_RC_OPT}"
   COMPILE_DEFINITIONS "APP_VERSION_RAW=${MUZIKO_VERSION};APP_VERSION_QUAD=${_MUZIKO_VER_QUAD}"
+  OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/muziko.manifest"
 )
 
 if(MSVC)
