@@ -59,7 +59,6 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
-            zip
 
       - name: Record environment
         run: |
@@ -92,8 +91,6 @@ jobs:
           name: muziko-windows-amd64
           path: |
             dist/muziko-windows-amd64.exe
-            dist/muziko-windows-amd64.zip
-            dist/muziko-windows-amd64/SHA256SUMS.txt
             windows/build/imports.txt
 
   windows-arm64:
@@ -109,12 +106,12 @@ jobs:
           go-version-file: server/go.mod
           cache: false
 
-      - name: Install CMake, Ninja, zip & llvm-mingw toolchain
+      - name: Install CMake, Ninja & llvm-mingw toolchain
         env:
           LLVM_MINGW_VER: '20261215'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build zip xz-utils
+          sudo apt-get install -y cmake ninja-build xz-utils
           TARBALL="llvm-mingw-${LLVM_MINGW_VER}-ucrt-ubuntu-22.04-x86_64.tar.xz"
           curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VER}/${TARBALL}" \
             | sudo tar -xJ -C /opt
@@ -151,7 +148,5 @@ jobs:
           name: muziko-windows-arm64
           path: |
             dist/muziko-windows-arm64.exe
-            dist/muziko-windows-arm64.zip
-            dist/muziko-windows-arm64/SHA256SUMS.txt
             windows/build/arm64/imports.txt
           if-no-files-found: error
