@@ -14,7 +14,7 @@
 | **音源配置** | `<UserConfigDir>/Muziko/muziko.src`（`0600`，可选） | 覆盖或通过 `include`/`import` 组合内置、本地与远程音源规则，以顶层 JSON 键顺序控制全端页签排位与显隐；支持运行期热重载 | 服务端 / 内置核心生效 |
 | **设备配置（`config_store`）** | `<UserConfigDir>/Muziko/muziko.cfg`（Android 存 `SharedPreferences`） | 本地曲库目录、窗口尺寸、托盘/菜单栏行为等 | 不同步 |
 | **远程地址（`muziko.remote`）** | `<UserConfigDir>/Muziko/muziko.remote`（`0600`，原生端可选） | 记录远程 Server 地址，切回内置核心时自动清除 | 不同步 |
-| **运行缓存** | 内存 LRU（`-cache`）与 `<dataDir>/muziko.cache`；客户端内存封面缓存 | 搜索、榜单、直链、歌词、封面与曲库增量索引快照 | 内存重启清空；`muziko.cache` 可随时删除重建 |
+| **运行缓存** | 内存 LRU（`-cache`）与 `<dataDir>/muziko.cache`；封面磁盘缓存（Windows `<dataDir>/muziko.cover/`、macOS `~/Library/Caches/<bundleId>/`、Linux `~/.cache/muziko/`） | 搜索、榜单、直链、歌词、封面与曲库增量索引快照 | 内存重启清空；磁盘缓存可随时删除重建 |
 
 ### 2. 跨平台基目录
 
@@ -22,9 +22,11 @@
 | --- | --- |
 | macOS | `~/Library/Application Support/Muziko/` |
 | Linux | `$XDG_CONFIG_HOME/Muziko/` 或 `~/.config/Muziko/` |
-| Windows | `%AppData%\Muziko\`（便携模式支持 `-data`） |
+| Windows | `%AppData%\Muziko\` |
 | Android | `context.filesDir/Muziko/` |
-| 路由器 / NAS | 无用户目录时回退程序所在目录 |
+| 路由器 / NAS | 无用户目录时回退 `<bin>/` |
+
+CLI 与 Windows 桌面端支持便携探测：程序目录存在 `muziko.json` 时直接以 `<bin>/` 为数据目录，否则回退上表系统配置目录；`Music/` 与 `ssl.crt` 在 CLI 按显式参数 →（显式 `-data` 目录）→ `<bin>/` → `<dataDir>/` → 用户目录查找，`Music/` 在 Windows 按 `<exeDir>\Music` → `<dataDir>\Music` → 系统音乐目录查找；macOS / Linux 桌面与移动端直接使用系统配置目录与系统音乐目录。
 
 Web 端数据存在浏览器 `localStorage`，可通过 `/rpc/userdata_get` 和 `/rpc/userdata_put` 与服务端 `muziko.json` 手动同步，或直接导入导出同格式 JSON 文件。同浏览器内多令牌共用同一份 `localStorage`。
 
@@ -34,7 +36,7 @@ Web 端数据存在浏览器 `localStorage`，可通过 `/rpc/userdata_get` 和 
 
 | 键 | 类型 | 说明 |
 | --- | --- | --- |
-| `theme` / `tab` / `mine_tab` / `sort` | string | 主题（`auto/porcelain/obsidian/mint-auto/mint/forest/paper`）、当前页签、「我的」子页与曲库/歌单排序偏好（`""/title/title_desc/artist/artist_desc`） |
+| `theme` / `tab` / `mine_tab` / `sort` | string | 主题（`auto/porcelain/obsidian/gold-auto/paper/gold/mint-auto/mint/forest`）、当前页签、「我的」子页与曲库/歌单排序偏好（`""/title/title_desc/artist/artist_desc`） |
 | `volume` / `play_mode` / `speed_idx` / `quality` / `proxy` | mixed | 音量（`0–1`）、循环模式（`list/single/shuffle/order`）、倍速索引（`0–3`）、音质（`128k/320k/lossless`）、全局服务代理开关（`"1"`） |
 | `playlists` | object[] | **统一收藏与歌单**：内置 `id` 为 `fav`（音乐收藏）、`podcast`（播客频道与分集收藏）、`radio`（电台收藏）及自定义歌单；每项 `{id, name, updatedAt, items}` |
 | `history` | Track[] | 最近播放（上限 100） |
@@ -50,15 +52,27 @@ Web 端数据存在浏览器 `localStorage`，可通过 `/rpc/userdata_get` 和 
 - 本地曲库校验相对路径禁止 `..` 穿越，但**刻意支持目录与文件软链接**（扫描、播放、封面提取与删除均按软链接语义处理），方便 NAS / 桌面跨盘挂载。
 - `muziko.json`、`muziko.vip`、`muziko.src` 三份文件完全解耦；数据迁移按用户数据（`user`）、平台账号（`vip`）与动态音源（`sources`）三类独立执行，统一支持天书/JSON、局域网双向扫码页（`/t/{token}`，读后消费可连续传输）、原生端 `muziko://` 一键导入及曲库/我的搜索框零结果直粘导入。多令牌模式下，仅主权限（第 1 个 `-token`）可管理与迁移 `muziko.vip`/`muziko.src` 及修改本地曲库（只读成员返回 `403`），只读成员数据按 `<token>.muziko.json` 隔离。
 
+### 4. 数据清理与零残留边界
+
+Muziko 坚持不留系统痕迹：所有数据、配置、缓存与协议注册均集中收口；执行桌面端「彻底清理」后会清空全部应用产物并直接退出，**不留系统残留，且绝不触碰用户本地曲库文件**。
+
+| 平台 | 清空数据（重置个人数据，不删文件） | 彻底清理（清除全部应用数据与系统痕迹并退出） |
+| --- | --- | --- |
+| **Windows** | 重置 `muziko.json` 为初始空状态 | 白名单删除数据目录下 `muziko.json`、`*.muziko.json`、`muziko.json.corrupt.*`、`muziko.cfg`、`muziko.vip`、`muziko.src`、`muziko.cache`、`muziko.remote`、`muziko.cover/`（保留 `Music/` 与同目录其他文件；非便携目录为空时移除空目录），并删除注册表 `HKCU\Software\Classes\muziko` |
+| **macOS** | 同上（重置 `muziko.json`） | 删除 `~/Library/Application Support/Muziko/`、清除 `UserDefaults`（`~/Library/Preferences/<bundleId>.plist`）并删除 `~/Library/Caches/<bundleId>/` |
+| **Linux** | 同上（重置 `muziko.json`） | 删除 `~/.config/Muziko/`（或 `$XDG_CONFIG_HOME/Muziko/`）与 `~/.cache/muziko/` |
+| **iOS / Android** | 同上（重置 `muziko.json`） | 由系统卸载或系统应用信息页清理沙盒 |
+| **Web** | 清除浏览器 `localStorage` 用户数据键 | 清除站点数据即可（不删服务端文件） |
+
 ## 二、命令行参数与模块开关
 
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
 | `-bind` | `:8100` | 监听地址或纯端口（默认双栈；纯端口如 `8888` 自动补 `:8888`） |
-| `-music` | 自动查找 | 本地曲库目录（参数 > 当前目录 > 家目录 > 程序目录，缺失回退 `~/Music`） |
-| `-crt` / `-key` | 自动查找 | HTTPS 证书与私钥（查找顺序同上，文件名 `ssl.crt` / `ssl.key`） |
+| `-music` | 自动查找 | 本地曲库目录（显式参数 > 显式 `-data` > 程序目录 > 数据目录 > 用户目录 查找 `Music`，缺失回退 `~/Music`） |
+| `-crt` / `-key` | 自动查找 | HTTPS 证书与私钥（同 `-music` 顺序查找 `ssl.crt`；仅传其一时自动配对同目录同名/默认文件或作单文件 PEM） |
 | `-token` | 空 | 路径令牌鉴权：`admin_token[,token2,token3]`（第 1 个为主权限，其余只读，全端走 `/<token>/...`） |
-| `-data` | `<配置目录>/Muziko` | 数据目录 |
+| `-data` | 自动查找 | 数据目录（`-data` > 程序目录存在 `muziko.json` 时直接用程序目录 > `<配置目录>/Muziko`，缺失回退 `<配置目录>/Muziko`） |
 | `-clients` / `-workers` | `8` / `4` | 并发配额基数（约束下载并发 `min(2, clients-1)`）与在线源并发上限（低内存默认 `4` / `2`） |
 | `-cache` / `-index` | `16` / `20000` | 内存 LRU 上限（MB）与本地曲库索引上限（低内存默认 `6` / `10000`） |
 | `-r1` / `-mcp` | 关闭 | 按需启用斐讯 R1 兼容路由插件或 MCP 协议插件（设 `MCP_ENDPOINT` 时自动开启 MCP） |
