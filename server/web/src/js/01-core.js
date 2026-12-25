@@ -30,19 +30,20 @@
   document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', BRAND_NAME);
 
   const themeNames = IS_ZH
-    ? { auto: '绯红 · 自动', porcelain: '瓷白', 'mint-auto': '翠微 · 自动', mint: '翠微', paper: '素笺', obsidian: '暗夜', forest: '森夜' }
-    : { auto: 'Crimson · Auto', porcelain: 'Porcelain', 'mint-auto': 'Mint · Auto', mint: 'Mint', paper: 'Paper', obsidian: 'Obsidian', forest: 'Forest' };
-  const themeMetaColors = { porcelain: '#f5f5f7', mint: '#f0f7f3', paper: '#f1ebe0', obsidian: '#0a0a0c', forest: '#0a100d' };
+    ? { auto: '绯红 · 自动', porcelain: '瓷白', obsidian: '暗夜', 'gold-auto': '曜金 · 自动', paper: '素笺', gold: '曜石', 'mint-auto': '翠微 · 自动', mint: '翠微', forest: '森夜' }
+    : { auto: 'Crimson · Auto', porcelain: 'Porcelain', obsidian: 'Midnight', 'gold-auto': 'Gold · Auto', paper: 'Paper', gold: 'Obsidian', 'mint-auto': 'Mint · Auto', mint: 'Mint', forest: 'Forest' };
+  const themeMetaColors = { porcelain: '#f6f5f7', obsidian: '#0a0a0c', paper: '#f1ebe0', gold: '#0c0b09', mint: '#f2f6f3', forest: '#090f0c' };
   const themeFavPalettes = {
     porcelain: { bg: '#ffffff', bd: '#e5e5ea', fg: '#fa233b' },
-    mint:      { bg: '#ffffff', bd: '#cce6d8', fg: '#18b86a' },
-    paper:     { bg: '#faf6ee', bd: '#e2d7c5', fg: '#9a4a1a' },
     obsidian:  { bg: '#151519', bd: '#2a2a32', fg: '#fa2d48' },
+    paper:     { bg: '#faf6ee', bd: '#e2d7c5', fg: '#9a4a1a' },
+    gold:      { bg: '#161411', bd: '#2c261e', fg: '#dfb976' },
+    mint:      { bg: '#ffffff', bd: '#cce6d8', fg: '#18b86a' },
     forest:    { bg: '#121b16', bd: '#21362a', fg: '#1db954' },
   };
-  const themeFamily = (t) => (t === 'mint' || t === 'forest' || t === 'mint-auto') ? 'green' : (t === 'paper' ? 'paper' : 'red');
-  const themeMode = (t) => (t === 'porcelain' || t === 'mint') ? 'light' : ((t === 'obsidian' || t === 'forest') ? 'dark' : 'auto');
-  const composeTheme = (f, m) => f === 'paper' ? 'paper' : (f === 'green' ? (m === 'light' ? 'mint' : (m === 'dark' ? 'forest' : 'mint-auto')) : (m === 'light' ? 'porcelain' : (m === 'dark' ? 'obsidian' : 'auto')));
+  const themeFamily = (t) => (t === 'mint' || t === 'forest' || t === 'mint-auto') ? 'green' : ((t === 'paper' || t === 'gold' || t === 'gold-auto') ? 'gold' : 'red');
+  const themeMode = (t) => (t === 'paper' || t === 'porcelain' || t === 'mint') ? 'light' : ((t === 'gold' || t === 'obsidian' || t === 'forest') ? 'dark' : 'auto');
+  const composeTheme = (f, m) => f === 'green' ? (m === 'light' ? 'mint' : (m === 'dark' ? 'forest' : 'mint-auto')) : (f === 'gold' ? (m === 'light' ? 'paper' : (m === 'dark' ? 'gold' : 'gold-auto')) : (m === 'light' ? 'porcelain' : (m === 'dark' ? 'obsidian' : 'auto')));
   const systemDarkMql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   let activeThemePref = 'auto';
   function isSystemDark() {
@@ -50,12 +51,13 @@
   }
   function resolveTheme(t) {
     if (t === 'auto') return isSystemDark() ? 'obsidian' : 'porcelain';
+    if (t === 'gold-auto') return isSystemDark() ? 'gold' : 'paper';
     if (t === 'mint-auto') return isSystemDark() ? 'forest' : 'mint';
-    return themeMetaColors[t] ? t : 'porcelain';
+    return themeMetaColors[t] ? t : (isSystemDark() ? 'obsidian' : 'porcelain');
   }
   function updateFavicon(t) {
     const p = themeFavPalettes[t] || themeFavPalettes.porcelain;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="16" fill="${p.bg}" stroke="${p.bd}" stroke-width="1.8"/><g fill="${p.fg}" transform="translate(2.4 0.4)"><path d="M32.4 23.6V9.8c0-.9.8-1.5 1.7-1.2 4.1 1.2 7.3 3.6 7.8 7.5.1.7-.7 1.1-1.2.7-1.8-1.5-3.8-2.3-5.3-2.6v9.4c0 .5-.4 1-1 1h-1c-.6 0-1-.5-1-1z"/><ellipse cx="29.4" cy="23.8" rx="5.1" ry="3.8" transform="rotate(-18 29.4 23.8)"/><path d="M21.4 48.8V34.8c0-.9.6-1.6 1.5-1.8l19.8-3.3c1.1-.2 2 .7 2 1.8v14.7c0 .5-.4 1-1 1h-1.1c-.5 0-1-.5-1-1V34.7l-17 2.8v11.3c0 .5-.4 1-1 1h-1.2c-.5 0-1-.5-1-1z"/><ellipse cx="18.6" cy="49.1" rx="5.1" ry="3.8" transform="rotate(-18 18.6 49.1)"/><ellipse cx="39.8" cy="46.4" rx="5.1" ry="3.8" transform="rotate(-18 39.8 46.4)"/></g></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="15.5" fill="${p.bg}" stroke="${p.bd}" stroke-width="1.4"/><g fill="${p.fg}"><path d="M33.15 23.1V10.0c0-1.15.95-1.95 2.05-1.65 4.25 1.15 8.15 4.05 9.3 8.15.22.78-.52 1.38-1.22.96-2.15-1.32-4.65-2.32-6.93-2.66v8.3z"/><ellipse cx="31.2" cy="23.6" rx="5.3" ry="3.9" transform="rotate(-19 31.2 23.6)"/><path d="M22.55 48.9V35.9c0-1.05.75-1.95 1.78-2.12l21.25-3.15c1.18-.18 2.17.74 2.17 1.94V45.7h-3.2V36.9c0-.46-.4-.82-.86-.75l-17.24 2.55c-.4.06-.7.4-.7.81v9.39z"/><ellipse cx="20.6" cy="49.4" rx="5.3" ry="3.9" transform="rotate(-19 20.6 49.4)"/><ellipse cx="42.6" cy="46.2" rx="5.3" ry="3.9" transform="rotate(-19 42.6 46.2)"/></g></svg>`;
     const link = document.getElementById('faviconLink');
     if (link) link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
   }
@@ -68,14 +70,14 @@
     const meta = document.getElementById('metaThemeColor');
     if (meta) meta.setAttribute('content', themeMetaColors[resolved]);
     updateFavicon(resolved);
-    const fam = themeFamily(t), mode = themeMode(t), neutral = fam === 'paper';
+    const fam = themeFamily(t), mode = themeMode(t);
     document.querySelectorAll('.t-dot').forEach((d) => {
       if (d.dataset.fam) d.classList.toggle('active', d.dataset.fam === fam);
-      else if (d.dataset.mode) { d.classList.toggle('active', !neutral && d.dataset.mode === mode); d.disabled = neutral; }
+      else if (d.dataset.mode) d.classList.toggle('active', d.dataset.mode === mode);
     });
-    if (notify) showToast(tr('主题：', 'Theme: ') + ((t === 'auto' || t === 'mint-auto') ? (tr('自动 · ', 'Auto · ') + themeNames[resolved]) : themeNames[t]));
+    if (notify) showToast(tr('主题：', 'Theme: ') + ((t === 'auto' || t === 'gold-auto' || t === 'mint-auto') ? (tr('自动 · ', 'Auto · ') + themeNames[resolved]) : themeNames[t]));
   }
-  const onSystemThemeChange = () => { if (activeThemePref === 'auto' || activeThemePref === 'mint-auto') applyTheme(activeThemePref, false); };
+  const onSystemThemeChange = () => { if (activeThemePref === 'auto' || activeThemePref === 'gold-auto' || activeThemePref === 'mint-auto') applyTheme(activeThemePref, false); };
   if (systemDarkMql) {
     if (typeof systemDarkMql.addEventListener === 'function') systemDarkMql.addEventListener('change', onSystemThemeChange);
     else if (typeof systemDarkMql.addListener === 'function') systemDarkMql.addListener(onSystemThemeChange);
@@ -423,6 +425,7 @@
       const mainEl = document.querySelector('main');
       if (mainEl) mainEl.inert = locked;
       document.querySelectorAll('.modal-backdrop, .sheet-backdrop').forEach((el) => { el.inert = el !== top; });
+      document.querySelectorAll('.modal-backdrop.open').forEach((el, i) => { el.classList.toggle('is-nested', i > 0); });
     }
     if (typeof syncSheetDockActive === 'function') syncSheetDockActive();
     syncToastPos();
@@ -572,7 +575,7 @@
     if (box === $('transferModal')) { stopTransferSession(); if (tfNeedReload) { tfNeedReload = false; setTimeout(() => location.reload(), 120); } }
     const wasTop = topOverlay() === box;
     if (box.contains(document.activeElement)) document.activeElement.blur();
-    box.classList.remove('open');
+    box.classList.remove('open', 'is-nested');
     if (box.dataset.ephemeral) box.remove();
     const top = syncOverlayLock();
     const previous = overlayFocus.get(box);
@@ -604,8 +607,8 @@
   document.querySelectorAll('.t-dot').forEach((d) => {
     d.onclick = () => {
       const curFam = themeFamily(activeThemePref), curMode = themeMode(activeThemePref);
-      if (d.dataset.fam) applyTheme(composeTheme(d.dataset.fam, curFam === 'paper' ? 'auto' : curMode), true);
-      else if (d.dataset.mode && curFam !== 'paper') applyTheme(composeTheme(curFam, d.dataset.mode), true);
+      if (d.dataset.fam) applyTheme(composeTheme(d.dataset.fam, curMode), true);
+      else if (d.dataset.mode) applyTheme(composeTheme(curFam, d.dataset.mode), true);
     };
   });
 

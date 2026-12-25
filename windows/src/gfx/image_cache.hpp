@@ -37,7 +37,7 @@ class ImageCache {
   ImageCache();
   ~ImageCache();
 
-  /// 可选：设置本地磁盘缓存目录（默认自动定位到当前运行数据目录下的 cache/covers/）。
+  /// 可选：设置本地磁盘缓存目录（默认自动定位到当前运行数据目录下的 muziko.cover/）。
   void set_cache_dir(const std::wstring& dir);
   void init(HWND notify_hwnd, ID2D1DeviceContext* dc, uint64_t device_gen);
   /// 当 D2D 设备重建（device_gen 变化）时释放旧代际 GPU 位图，保留 CPU 解码数据。

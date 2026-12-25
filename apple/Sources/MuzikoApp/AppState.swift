@@ -32,7 +32,7 @@ public enum MineTabMode: Equatable, Sendable {
 
     public var emptyMessage: String {
         switch self {
-        case .favorites: return tr("暂无收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
+        case .favorites: return tr("暂无音乐收藏，在播放条或播放页点击爱心即可收藏", "No favorite music yet")
         case .localPlaylists: return tr("暂无自建歌单", "No playlists yet")
         case .cloudPlaylists: return tr("暂无云端歌单", "No cloud playlists")
         case .podcast: return tr("暂无播客收藏，订阅频道或收藏单集后会显示在这里", "No podcasts yet — follow a show or favorite an episode")
@@ -52,7 +52,6 @@ public final class AppState: ObservableObject {
     @Published public var features: ServerFeatures = .default
     @Published public var isConnected: Bool = false
     @Published public var isLoading: Bool = true
-    @Published public var isBootConnecting: Bool = false
     @Published public var localScanning: Bool = false
     @Published public var toastMessage: String? = nil
     @Published public var toastIsError: Bool = false
@@ -68,19 +67,7 @@ public final class AppState: ObservableObject {
     @Published public var localTotal: Int = 0
     @Published public var localServerDirs: [String] = []
     @Published public var localDirCounts: [String: Int] = [:]
-    @Published public var localDirsLoaded: Bool = false
-    @Published public var lastHasLocalDirs: Bool = DeviceConfig.shared.hasLocalDirs
     @Published public var libraryPushing: Bool = false
-
-    func noteLocalDirsLoaded(scanning: Bool) {
-        guard !scanning || !localDirs.isEmpty else { return }
-        localDirsLoaded = true
-        let hasDirs = !localDirs.isEmpty
-        if lastHasLocalDirs != hasDirs {
-            lastHasLocalDirs = hasDirs
-            DeviceConfig.shared.hasLocalDirs = hasDirs
-        }
-    }
     @Published public var localLoadingMore: Bool = false
     @Published public var localError: String? = nil
     @Published public var selectedLocalDir: String = ""
@@ -150,6 +137,7 @@ public final class AppState: ObservableObject {
     @Published public var playlists: [PlaylistInfo] = []
     @Published public var progressMap: [String: TimeInterval] = [:]
     @Published public var vips: [VIPStatus] = []
+    @Published public var vipsLoaded: Bool = false
     @Published public var isDownloading: Bool = false
     @Published public var downloadStatusText: String = ""
     @Published public var downloadProgress: Double = 0
@@ -181,8 +169,6 @@ public final class AppState: ObservableObject {
     let client: MuzikoClient
     let userStore: UserStore
     private var toastTask: Task<Void, Never>?
-    var slowConnectTask: Task<Void, Never>?
-    var slowConnectDepth: Int = 0
     var refreshSeq: Int = 0
     var localRefreshTask: Task<Void, Never>?
     var localScanSince: Date?
@@ -216,7 +202,7 @@ public final class AppState: ObservableObject {
         }
         self.client = MuzikoClient(store: userStore)
         self.player = PlaybackManager(store: userStore)
-        self.lastTab = userStore.tab
+        self.lastTab = Self.initialTab(for: userStore.tab).rawValue
         self.sortMode = userStore.sort
         self.searchHistory = userStore.searchHistory
         self.themeRaw = userStore.theme
@@ -232,7 +218,13 @@ public final class AppState: ObservableObject {
         self.syncStoreFavorites()
         bindPlayerCallbacks()
         installSystemAppearanceObservers()
-        (MuzikoWebTheme(rawValue: themeRaw) ?? .auto).applySystemAppearance()
+        activeTheme.applySystemAppearance()
+        #if os(macOS)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            MuzikoDockIcon.apply(for: self.activeTheme.resolved(for: self.systemColorScheme))
+        }
+        #endif
     }
 
     public var activeTheme: MuzikoWebTheme {
@@ -263,6 +255,7 @@ public final class AppState: ObservableObject {
                 if self.activeTheme.isAuto {
                     self.activeTheme.applySystemAppearance()
                 }
+                MuzikoDockIcon.apply(for: self.activeTheme.resolved(for: self.systemColorScheme))
             }
         }
         let distObs = DistributedNotificationCenter.default().addObserver(
@@ -293,6 +286,7 @@ public final class AppState: ObservableObject {
         userStore.theme = themeRaw
         #if os(macOS)
         systemColorScheme = MuzikoWebTheme.currentSystemColorScheme
+        MuzikoDockIcon.apply(for: activeTheme.resolved(for: systemColorScheme))
         #endif
         activeTheme.applySystemAppearance()
     }
@@ -300,7 +294,7 @@ public final class AppState: ObservableObject {
     public func setForceProxy(_ on: Bool) {
         guard player.forceProxy != on else { return }
         player.forceProxy = on
-        showToast(on ? tr("已开启服务端代理（所有音频经服务端转发）", "Server proxy enabled") : tr("已关闭服务端代理（恢复直连）", "Server proxy disabled"))
+        showToast(on ? tr("已开启服务端代理", "Server proxy enabled") : tr("已关闭服务端代理", "Server proxy disabled"))
     }
 
     func runTabTask(_ tab: String, _ work: @escaping @MainActor () async -> Void) async {
@@ -358,7 +352,7 @@ public final class AppState: ObservableObject {
         let has: (String) -> Bool = { id in
             if id.hasPrefix("cloud:") {
                 let src = String(id.dropFirst(6))
-                return self.features.online && cloudSrcs.contains(src)
+                return self.features.online && (!self.vipsLoaded || cloudSrcs.contains(src))
             }
             switch id {
             case "hist": return !self.history.isEmpty
@@ -536,7 +530,7 @@ public final class AppState: ObservableObject {
     public func toggleRadioSub(_ track: TrackItem) -> Bool {
         let added = userStore.toggleRadioSub(track)
         radioSubs = userStore.radioSubs
-        showToast(added ? tr("已收藏电台：\(track.title)", "Saved radio: \(track.title)") : tr("已取消收藏：\(track.title)", "Removed: \(track.title)"))
+        showToast(added ? tr("已收藏电台：\(track.title)", "Saved radio: \(track.title)") : tr("已取消收藏：\(track.title)", "Removed favorite: \(track.title)"))
         return added
     }
 
@@ -566,7 +560,7 @@ public final class AppState: ObservableObject {
             isLoading = false
             embeddedCoreError = err.localizedDescription
             connectionStatus = .unreachable(tr("服务启动失败：\(err.localizedDescription)", "Core start failed: \(err.localizedDescription)"))
-            showToast(tr("音乐服务启动失败：\(err.localizedDescription)", "Core start failed: \(err.localizedDescription)"), isError: true)
+            showToast(tr("服务启动失败：\(err.localizedDescription)", "Core start failed: \(err.localizedDescription)"), isError: true)
         }
     }
 

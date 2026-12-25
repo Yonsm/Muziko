@@ -25,6 +25,7 @@ type coreDeps struct {
 	providers *source.OnlineRegistry
 	radios    *source.RadioService
 	podcasts  *source.PodcastService
+	vips      map[string]service.VIP
 }
 
 func buildCore(cfg Config) (*coreDeps, error) {
@@ -70,7 +71,7 @@ func buildCore(cfg Config) (*coreDeps, error) {
 		}
 	}
 
-	return &coreDeps{cfg: cfg, lib: lib, providers: reg, radios: radios, podcasts: podcasts}, nil
+	return &coreDeps{cfg: cfg, lib: lib, providers: reg, radios: radios, podcasts: podcasts, vips: initVIPs}, nil
 }
 
 // OpenService 创建不带 HTTP 的服务实例，供原生 App 进程内直调。
@@ -83,7 +84,7 @@ func OpenService(cfg Config) (*service.Service, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts)
+	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts, d.vips)
 	if d.lib != nil && !cfg.SkipAutoScan && !svc.LibraryDisabled() {
 		d.lib.ScanAsync(nil)
 	}

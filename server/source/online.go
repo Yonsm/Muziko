@@ -1023,6 +1023,7 @@ type SourceMeta struct {
 	HasPlaylists      bool     `json:"hasPlaylists,omitempty"`
 	HasUserPlaylists  bool     `json:"hasUserPlaylists,omitempty"`
 	CanExportPlaylist bool     `json:"canExportPlaylist,omitempty"`
+	Proxy             bool     `json:"proxy,omitempty"`
 	PlaylistName      string   `json:"playlistName,omitempty"`
 }
 

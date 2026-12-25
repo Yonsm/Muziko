@@ -86,18 +86,24 @@ func (s *Service) StopPrefetch() {
 }
 
 // New 创建服务门面。
-func New(cfg config.Config, lib *library.Library, providers *source.OnlineRegistry, radios *source.RadioService, podcasts *source.PodcastService) *Service {
+func New(cfg config.Config, lib *library.Library, providers *source.OnlineRegistry, radios *source.RadioService, podcasts *source.PodcastService, initVIPs ...map[string]VIP) *Service {
 	// 限制同时写盘的任务，不与在线取链或搜索共享名额。
 	budget := 2
 	if cfg.MaxClients > 0 {
 		budget = min(budget, max(1, cfg.MaxClients-1))
+	}
+	var vips map[string]VIP
+	if len(initVIPs) > 0 && initVIPs[0] != nil {
+		vips = initVIPs[0]
+	} else {
+		vips = LoadVIPs(cfg.DataFile)
 	}
 	s := &Service{
 		Cfg: cfg, Library: lib, UserStore: store.New(cfg.DataFile),
 		Providers: providers, Radios: radios, Podcasts: podcasts,
 		Cache: NewByteLRU(int64(cfg.CacheMB) << 20), downloads: make(chan struct{}, budget),
 		Updater:    update.NewChecker(update.CheckerConfig{}),
-		vipMeta:    LoadVIPs(cfg.DataFile),
+		vipMeta:    vips,
 		vipProbing: make(map[string]chan struct{}),
 	}
 	s.VerifyUntestedVIPsAsync()

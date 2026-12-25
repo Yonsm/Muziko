@@ -86,7 +86,7 @@ namespace Muziko {
             list_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
             card.append (list_box);
 
-            btn_load_more = new Gtk.Button.with_label (tr ("加载更多", "Load More"));
+            btn_load_more = new Gtk.Button.with_label (tr ("加载更多", "Load more"));
             btn_load_more.add_css_class ("mz-btn-soft");
             btn_load_more.halign = Gtk.Align.CENTER;
             btn_load_more.margin_top = 8;
@@ -162,7 +162,16 @@ namespace Muziko {
             render_tracks ();
         }
 
+        private bool loaded = false;
+
+        public void reset_loaded () { loaded = false; }
+
+        public void ensure_loaded (bool force = false) {
+            if (force || !loaded) refresh (true);
+        }
+
         public void refresh (bool include_dirs) {
+            loaded = true;
             req_seq++;
             btn_load_more.sensitive = true;
             uint seq = req_seq;
@@ -190,6 +199,7 @@ namespace Muziko {
                         local_offset = (int) page.tracks.length;
                         total_count = page.total;
                         is_scanning = page.scanning;
+                        loaded = !page.scanning;
                         sync_scan_bar (page.scanning);
                         if (include_dirs) rebuild_dir_dropdown (page);
                         update_load_more ();
@@ -211,6 +221,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         is_scanning = false;
                         sync_scan_bar (false);
+                        loaded = false;
                         show_error (err, () => refresh (include_dirs));
                         return Source.REMOVE;
                     });
@@ -264,7 +275,7 @@ namespace Muziko {
                         if (!alive || seq != req_seq) return Source.REMOVE;
                         btn_load_more.sensitive = true;
                         update_load_more ();
-                        controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Load failed"), true);
                         return Source.REMOVE;
                     });
                 }
@@ -274,8 +285,6 @@ namespace Muziko {
         private void rebuild_dir_dropdown (LocalLibraryPage page) {
             all_dirs = page.dirs;
             dir_counts = page.dir_counts;
-            bool has_dirs = page.dirs.length > 0;
-            if (!page.scanning || has_dirs) ConfigStore.set_has_local_dirs (has_dirs);
             bool dir_missing = false;
             if (active_dir.length > 0) {
                 bool found = false;
@@ -312,7 +321,7 @@ namespace Muziko {
             int rem = total_count - local_offset;
             btn_load_more.visible = rem > 0;
             if (rem > 0) {
-                btn_load_more.label = tr (@"加载更多（剩余 $rem 首）", @"Load More ($rem left)");
+                btn_load_more.label = tr (@"加载更多（剩余 $rem 首）", @"Load more ($rem left)");
             }
         }
 
@@ -386,7 +395,7 @@ namespace Muziko {
                     var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
                     box.halign = Gtk.Align.CENTER;
                     box.margin_top = 25; box.margin_bottom = 25;
-                    var lbl = new Gtk.Label (tr ("暂无本地音频", "No local audio files"));
+                    var lbl = new Gtk.Label (tr ("暂无本地音频", "No local audio"));
                     lbl.add_css_class ("mz-muted");
                     var btn = new Gtk.Button.with_label (tr ("选择目录", "Choose Folder"));
                     btn.add_css_class ("mz-btn-primary");
@@ -395,7 +404,7 @@ namespace Muziko {
                     box.append (lbl); box.append (btn);
                     list_box.append (box);
                 } else {
-                    show_empty (remote_mode ? tr ("远程曲库暂无音频", "No audio files in remote library") : tr ("没有匹配的曲目", "No matching tracks"));
+                    show_empty (remote_mode ? tr ("远程曲库暂无音频", "No tracks in remote library") : tr ("没有匹配的曲目", "No matching tracks"));
                 }
                 return;
             }

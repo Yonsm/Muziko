@@ -77,7 +77,7 @@
 | V22 | P0 | 原生端 C-ABI（`MuzikoInvoke`）与 HTTP `/rpc/{op}` 字段名、错误码及语义完全对齐，无静默漂移 | 自动 + AI 巡检 | `cmd/muziko-capi/main_test.go`, `service/remote_test.go` |
 | V23 | P0 | 全端交互一致（Web / Android / Apple / Linux / Windows 入口位置、菜单结构、文案术语与功能完整度对齐） | AI 巡检 | — |
 | V24 | P1 | 会员授权（扫码/WebView/Cookie）与 `login.refresh` 单飞自动续期增量原子写回 `muziko.vip` | 自动 + AI 巡检 | `source/qr_test.go`, `source/refresh_test.go`, `service/vip_refresh_test.go` |
-| V25 | P1 | 全端检查更新（`/api/update`）：`latest.json` + GitHub Releases 双源容错与平台/架构/包形态产物精确匹配 | 自动 + AI 巡检 | `internal/update/update_test.go` |
+| V25 | P1 | 全端检查更新（`/api/update`）与 Go 统一无状态下载校验（`download_update`）：`latest.json` + GitHub Releases 双源容错、产物精确匹配与原地更新（Android `.apk` / macOS `.zip` / Linux `AppImage` / Windows 单 `.exe`） | 自动 + AI 巡检 | `internal/update/update_test.go` |
 | V26 | P1 | 系统媒体控制（锁屏/媒体键/MPRIS2/SMTC）、Android TV 遥控器全路径、远程 Server 与内置核心切换（`muziko.remote` 清理与离线降级） | AI 巡检 + 人工 | `service/remote_test.go` |
 
 ## 三、全端全自动 AI 巡检细则（视觉 · 点击 · 对话框 · TV，18 项）
@@ -88,7 +88,7 @@
 
 | 编号 | 级别 | AI 巡检要点（源码 + 截屏多模态核验） |
 | --- | --- | --- |
-| U01 | P0 | **五套主题与双组圆点选择器**：切换 `porcelain` / `mint` / `paper` / `obsidian` / `forest` 及 `auto` / `mint-auto`；素笺单态禁用右侧外观圆点；浅/暗色无硬编码色值漏网、对比度清晰 |
+| U01 | P0 | **三系六态主题与双组圆点选择器**：切换 `porcelain` / `obsidian` / `paper` / `gold` / `mint` / `forest` 及 `auto` / `gold-auto` / `mint-auto`；三系均支持浅/深/自动，浅/暗色无硬编码色值漏网、对比度清晰 |
 | U02 | P0 | **三档响应式断点与 Dock 溢出**：`>=1120` 宽屏（Tab `66px`）、`720..1120` 紧凑宽屏（Tab `58px` 单行微缩无折行）、`<720` 窄屏（Dock 上下双条、单列列表）；按钮按 `音量 → 定时 → 倍速 → 循环 → 收藏 → 歌词` 有序收起，无同时在 Dock 与播放页消失的断层 |
 | U03 | P0 | **播放页三档自适应与歌词排版**：`>=1000` 三栏（封面｜歌词｜队列）、`>=720` 双栏、`<720` 单栏；空队列可进入播放页且空文案垂直居中；歌词当前/非当前 `21/19` 与 `1.0/0.7/0.4` 透明度梯度；电台直播下进度条切 `LIVE` 徽标且倍速键置灰不抖动 |
 | U04 | P1 | **空态、图标与更新红点**：主列表空态单行顶对齐卡片；24×24 图标清晰对齐无裁切；有可用更新时左上角品牌标右上角显示 `danger` 红点；长歌名/歌手正确省略无撑破容器 |

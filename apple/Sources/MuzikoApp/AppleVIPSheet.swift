@@ -90,18 +90,12 @@ public struct AppleVIPSheet: View {
         stopQrPoll()
         selectedID = pf.id
         let nextMode: Mode
-        if initial {
-            let v = vipMap[pf.id]
-            let needsLogin = !(v?.loggedIn ?? false) || v?.tokenState == .invalid
-            nextMode = (needsLogin && pf.supportsQr) ? .qr : .manual
-        } else {
-            switch mode {
-            case .qr: nextMode = pf.supportsQr ? .qr : .manual
-            #if os(iOS)
-            case .web: nextMode = pf.supportsWebLogin ? .web : .manual
-            #endif
-            case .manual: nextMode = .manual
-            }
+        switch mode {
+        case .qr: nextMode = pf.supportsQr ? .qr : .manual
+        #if os(iOS)
+        case .web: nextMode = pf.supportsWebLogin ? .web : .manual
+        #endif
+        case .manual: nextMode = .manual
         }
         applyMode(nextMode, for: pf)
     }
@@ -293,7 +287,7 @@ public struct AppleVIPSheet: View {
     private func authStage(pf: SourceMeta, hPad: CGFloat) -> some View {
         switch mode {
         case .qr:
-            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, cardSize: min(224, max(140, tabHeight - 140)), pal: pal) { startQrLogin(for: pf) }
+            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, pal: pal) { startQrLogin(for: pf) }
                 .padding(.horizontal, hPad).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         #if os(iOS)
         case .web:

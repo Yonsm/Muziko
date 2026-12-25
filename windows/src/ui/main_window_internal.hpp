@@ -36,13 +36,15 @@ inline constexpr WORD kCmdTrayNext = 5003;
 inline constexpr WORD kCmdTrayQuit = 5004;
 inline constexpr WORD kCmdTrayPrev = 5005;
 
-inline constexpr WORD kCmdThemeAuto = 5100;
-inline constexpr WORD kCmdThemePorcelain = 5101;
-inline constexpr WORD kCmdThemeMint = 5102;
-inline constexpr WORD kCmdThemePaper = 5103;
-inline constexpr WORD kCmdThemeObsidian = 5104;
-inline constexpr WORD kCmdThemeForest = 5105;
+inline constexpr WORD kCmdThemeGoldAuto = 5100;
+inline constexpr WORD kCmdThemePaper = 5101;
+inline constexpr WORD kCmdThemeGold = 5102;
+inline constexpr WORD kCmdThemeAuto = 5103;
+inline constexpr WORD kCmdThemePorcelain = 5104;
+inline constexpr WORD kCmdThemeObsidian = 5105;
 inline constexpr WORD kCmdThemeMintAuto = 5106;
+inline constexpr WORD kCmdThemeMint = 5107;
+inline constexpr WORD kCmdThemeForest = 5108;
 
 inline constexpr WORD kCmdQualStandard = 5150;
 inline constexpr WORD kCmdQualHigh = 5151;
@@ -93,7 +95,7 @@ inline TrackItem feed_to_row(const PodcastFeed& f) {
   row.kind = "podcast_feed";
   row.rid = f.id;
   row.title = f.name;
-  row.artist = f.category.empty() ? tr_u8("播客频道", "Podcast") : f.category;
+  row.artist = f.category.empty() ? tr_u8("播客频道", "Podcast channel") : f.category;
   row.category = f.category;
   row.url = f.url;
   row.pic = f.pic;

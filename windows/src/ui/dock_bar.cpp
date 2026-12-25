@@ -259,7 +259,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     dc->FillRoundedRectangle(D2D1::RoundedRect(sh_near, 22.0f, 22.0f), brush);
 
     D2D1_COLOR_F glass_bg = theme.surface;
-    glass_bg.a = 0.97f;
+    glass_bg.a = 0.90f;
     brush->SetColor(glass_bg);
     dc->FillRoundedRectangle(D2D1::RoundedRect(card_rc, 22.0f, 22.0f), brush);
 
@@ -520,7 +520,7 @@ void DockBar::render(ID2D1DeviceContext* dc, IDWriteFactory1* dwrite,
     brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f));
     dc->FillRoundedRectangle(D2D1::RoundedRect(L.play_rc, L.pw * 0.5f, L.pw * 0.5f), brush);
   }
-  brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+  brush->SetColor(theme.accent_fg);
   icons_.draw(dc, brush, L.play_rc, (player.is_playing() || player.is_buffering()) ? IconKind::Pause : IconKind::Play, L.is_narrow ? 18.0f : 20.0f);
 
 }

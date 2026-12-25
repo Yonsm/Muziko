@@ -30,5 +30,5 @@ adb install -r dist/muziko-android-arm64-v8a.apk
 adb install -r dist/muziko-server-android-arm64-v8a.apk
 ```
 
-- 数据目录：`context.filesDir/Muziko/`，设备本地设置存 `SharedPreferences`。
+- 数据目录：`context.filesDir/Muziko/`（守护版同目录放 `ssl.crt` / `ssl.key` 自动启用 HTTPS），设备本地设置存 `SharedPreferences`。
 - CI：[`.github/workflows/build-android.yml`](../.github/workflows/build-android.yml)

@@ -93,7 +93,7 @@ func (r *OnlineRegistry) StartQRLogin(ctx context.Context, platform string) (*QR
 		id:        randomUUID(),
 		platform:  p.src.ID(),
 		jar:       jar,
-		vars:      p.makeVars(""),
+		vars:      p.qrInitVars(),
 		cookies:   map[string]string{},
 		expiresAt: time.Now().Add(5 * time.Minute),
 	}
@@ -106,12 +106,7 @@ func (r *OnlineRegistry) StartQRLogin(ctx context.Context, platform string) (*QR
 				return err
 			}
 			if req.Response != nil {
-				for _, c := range req.Response.Cookies() {
-					if c.Name != "" && c.Value != "" {
-						sess.cookies[c.Name] = c.Value
-						sess.vars[c.Name] = c.Value
-					}
-				}
+				recordQRCookies(sess, req.Response.Cookies())
 			}
 			if len(via) >= 10 {
 				return errors.New("too many redirects")
@@ -236,8 +231,15 @@ func (r *OnlineRegistry) PollQRLogin(ctx context.Context, platform, sessionID st
 			saveQRVars(sess.vars, step.Save, sd)
 		}
 		var extra []string
-		if strings.TrimSpace(poll.Cookie) != "" {
-			bc := EvalField(poll.Cookie, sess.vars, data)
+		if spec := strings.TrimSpace(poll.Cookie); spec != "" {
+			var bc string
+			if strings.ContainsAny(spec, "{|") {
+				bc = EvalField(spec, sess.vars, data)
+			} else if s := strings.TrimSpace(valStr(QueryPath(data, spec))); s != "" {
+				bc = s
+			} else if v, ok := sess.vars[spec]; ok {
+				bc = strings.TrimSpace(valStr(v))
+			}
 			if decoded, err := url.QueryUnescape(bc); err == nil {
 				bc = decoded
 			}
@@ -286,11 +288,19 @@ func matchAnyValue(actual any, list []any) bool {
 	return false
 }
 
+func recordQRCookies(sess *qrSession, cookies []*http.Cookie) {
+	now := time.Now()
+	for _, c := range cookies {
+		if c.Name == "" || c.Value == "" || c.MaxAge < 0 || (!c.Expires.IsZero() && c.Expires.Before(now)) {
+			continue
+		}
+		sess.cookies[c.Name] = c.Value
+		sess.vars[c.Name] = c.Value
+	}
+}
+
 func collectSessionCookie(p *OnlineProvider, sess *qrSession, bodyCookie string) string {
 	var parts []string
-	for k, v := range sess.cookies {
-		parts = append(parts, k+"="+v)
-	}
 	for _, rawURL := range []string{p.src.Login.URL, p.src.Login.QR.Create.URL, p.src.Login.QR.Poll.URL} {
 		if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
 			for _, c := range sess.jar.Cookies(u) {
@@ -300,6 +310,9 @@ func collectSessionCookie(p *OnlineProvider, sess *qrSession, bodyCookie string)
 			}
 		}
 	}
+	for k, v := range sess.cookies {
+		parts = append(parts, k+"="+v)
+	}
 	if bodyCookie = strings.TrimSpace(bodyCookie); bodyCookie != "" {
 		parts = append(parts, bodyCookie)
 	}
@@ -308,6 +321,18 @@ func collectSessionCookie(p *OnlineProvider, sess *qrSession, bodyCookie string)
 		return ""
 	}
 	return norm
+}
+
+// qrInitVars 为全新扫码登录会话构造初始变量，仅保留基础变量与音源 initVars，不继承旧 Cookie / UID。
+func (p *OnlineProvider) qrInitVars() map[string]any {
+	vars := baseVars("")
+	delete(vars, "cookie")
+	p.mu.RLock()
+	for k, v := range p.initVars {
+		vars[k] = v
+	}
+	p.mu.RUnlock()
+	return vars
 }
 
 func saveQRVars(vars map[string]any, rules map[string]string, data any) {
@@ -422,12 +447,7 @@ func qrDoRequest(ctx context.Context, sess *qrSession, method, rawURL string, qu
 	defer resp.Body.Close()
 
 	sess.vars["_location"] = resp.Header.Get("Location")
-	for _, c := range resp.Cookies() {
-		if c.Name != "" && c.Value != "" {
-			sess.cookies[c.Name] = c.Value
-			sess.vars[c.Name] = c.Value
-		}
-	}
+	recordQRCookies(sess, resp.Cookies())
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
 		return nil, nil, err

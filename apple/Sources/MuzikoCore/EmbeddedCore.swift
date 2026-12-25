@@ -67,8 +67,8 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
     public static func defaultMusicDir() -> String {
         let fm = FileManager.default
         #if os(macOS)
-        if let music = fm.urls(for: .musicDirectory, in: .userDomainMask).first,
-           fm.fileExists(atPath: music.path) {
+        if let music = fm.urls(for: .musicDirectory, in: .userDomainMask).first {
+            try? fm.createDirectory(at: music, withIntermediateDirectories: true)
             return music.path
         }
         #endif
@@ -83,9 +83,9 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
     public func open(musicDir: String = "") -> Result<Void, Error> {
         openLock.lock()
         defer { openLock.unlock() }
-        let trimmed = musicDir
-        let resolved = (!trimmed.isEmpty && FileManager.default.fileExists(atPath: trimmed))
-            ? trimmed
+        var isDir: ObjCBool = false
+        let resolved = (!musicDir.isEmpty && FileManager.default.fileExists(atPath: musicDir, isDirectory: &isDir) && isDir.boolValue)
+            ? musicDir
             : Self.defaultMusicDir()
 
         let oldHandle: String = lock.withLock {
@@ -140,7 +140,7 @@ public final class EmbeddedCoreManager: @unchecked Sendable {
         let current = handle
         lock.unlock()
         guard !current.isEmpty else {
-            throw MuzikoAPIError.core(tr("内置核心尚未启动", "Built-in core not started"))
+            throw MuzikoAPIError.core(tr("内置核心未启动", "Built-in core not started"))
         }
         var body = args
         if op != "userdata_put", !op.hasPrefix("store_"), body["lang"] == nil {

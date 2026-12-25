@@ -9,7 +9,7 @@ import UIKit
 public final class UserStore: @unchecked Sendable {
     public static let shared = UserStore()
 
-    public static let themes = ["auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper"]
+    public static let themes = ["auto", "porcelain", "obsidian", "gold-auto", "paper", "gold", "mint-auto", "mint", "forest"]
     public static let tabs = ["online", "library", "podcast", "radio", "mine"]
     public static let sortModes = ["", "title", "title_desc", "artist", "artist_desc"]
     public static let speedSteps: [Float] = [1.0, 1.25, 1.5, 2.0]
@@ -462,7 +462,7 @@ public final class UserStore: @unchecked Sendable {
     public func renamePlaylist(id: String, name: String) throws {
         guard !Self.isBuiltinPlaylist(id) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw MuzikoAPIError.core(tr("歌单名称不能为空", "Playlist name cannot be empty")) }
+        guard !trimmed.isEmpty else { throw MuzikoAPIError.core(tr("歌单名称不能为空", "Playlist name is required")) }
         if EmbeddedCoreManager.shared.isRunning {
             let res = try EmbeddedCoreManager.shared.invoke("store_mutate", ["action": "rename_playlist", "id": id, "name": trimmed])
             lock.withLock { if let pls = res["playlists"] { root["playlists"] = pls } }
@@ -701,7 +701,6 @@ public final class DeviceConfig: @unchecked Sendable {
     private struct Store: Codable {
         var musicDir: String?
         var showMenuBar: Bool?
-        var hasLocalDirs: Bool?
         var cachedFeatures: ServerFeatures?
         var lastUpdateCheckAt: Double?
         var windowX: Double?
@@ -733,11 +732,6 @@ public final class DeviceConfig: @unchecked Sendable {
     public var showMenuBar: Bool {
         get { read { $0.showMenuBar ?? true } }
         set { update { $0.showMenuBar = newValue ? nil : false } }
-    }
-
-    public var hasLocalDirs: Bool {
-        get { read { $0.hasLocalDirs ?? false } }
-        set { update { $0.hasLocalDirs = newValue ? true : nil } }
     }
 
     public var cachedFeatures: ServerFeatures? {

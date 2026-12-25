@@ -36,6 +36,6 @@ MUZIKO_VERSION=1.0.0 CODESIGN_IDENTITY="Apple Development: ..." bash apple/build
 
 ## 数据路径
 
-- 数据目录：`~/Library/Application Support/Muziko/`，设备本地配置统一收口至同目录 `muziko.cfg`（按编码字节去重写盘，不再写入 `UserDefaults`）；网络封面缓存上限 `128MB`，列表封面降采样 `160px`、锁屏封面 `512px`。
+- 数据目录：`~/Library/Application Support/Muziko/`，设备本地配置统一收口至同目录 `muziko.cfg`（按编码字节去重写盘，不再写入 `UserDefaults`）；默认曲库 macOS 为 `~/Music`、iOS 为沙箱 `Documents/Music`；网络封面缓存上限 `128MB`，列表封面降采样 `160px`、锁屏封面 `512px`。
 - 工程清单：统一双端 Xcode 工程 `Muziko.xcodeproj` 与 SwiftPM 清单 `Package.swift`。
 - CI：[`.github/workflows/build-apple.yml`](../.github/workflows/build-apple.yml)

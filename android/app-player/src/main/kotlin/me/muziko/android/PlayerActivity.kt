@@ -35,8 +35,8 @@ import java.util.concurrent.Executors
 
 /**
  * 众乐乐 Android 纯原生 Kotlin 播放器主界面（全面对标 Web Player 与 Apple 端）：
- * - 5 套 Web 主题（瓷白 / 翠微 / 素笺 / 暗夜 / 森夜）全域实时切换
- * - 顶栏品牌点击打开「关于」弹窗（含 5 色主题切换与「使用概览」实时运行时长）；按当前页展示「会员 / 重扫 / 数据」入口
+ * - 三系六态主题（绯红：瓷白 / 暗夜、曜金：素笺 / 曜石、翠微：翠微 / 森夜）全域实时切换
+ * - 顶栏品牌点击打开「偏好设置」弹窗（含主题切换与「应用信息」）；按当前页展示「会员 / 重扫 / 数据」入口
  * - 完整功能：发现（音源与榜单胶囊 + 失败重试 + 批量下载）、曲库（全部合集筛选 + 重扫）、播客、电台、我的（胶囊切换 + 内联曲目列表）
  * - 保留 Android TV 遥控器 D-pad 焦点框、菜单键与媒体快捷键
  */
@@ -136,8 +136,6 @@ class PlayerActivity : Activity() {
     internal var localRawOffset = 0
     internal var localDirs: List<String> = emptyList()
     internal var localDirCounts: Map<String, Int> = emptyMap()
-    internal var localDirsLoaded = false
-    internal var lastHasLocalDirs = false
     internal var localScanPollRunnable: Runnable? = null
     internal var localLoadingMore = false
     internal var localReqRev = 0
@@ -193,6 +191,7 @@ class PlayerActivity : Activity() {
     internal var progressMap: Map<String, Double> = emptyMap()
     internal var playedKeys: Set<String> = emptySet()
     internal var vips: List<VIPStatus> = emptyList()
+    internal var vipsLoaded = false
 
     internal val downloadQueue = ArrayDeque<TrackItem>()
     internal var activeDownloadKey: String? = null
@@ -417,7 +416,6 @@ class PlayerActivity : Activity() {
         currentThemePref = MuzikoTheme.loadPref(this)
         currentTheme = MuzikoTheme.resolve(this, currentThemePref)
         activeTab = userStore.getTab()
-        lastHasLocalDirs = getSharedPreferences("muziko_ui", MODE_PRIVATE).getBoolean("has_local_dirs", false)
         mineMode = userStore.getMineTab()
         selectedSource = userStore.getOnlineSource()
         podcastSourceMode = userStore.getPodcastSource()
@@ -439,14 +437,17 @@ class PlayerActivity : Activity() {
             selectedRadioCat = b.getString("selected_radio_cat", selectedRadioCat)
             lastFocusedListPos = b.getInt("last_focused_pos", -1)
         }
+        cachedTabOrder().let { cached ->
+            if (activeTab !in cached) activeTab = cached.first()
+        }
         setContentView(buildMainLayout())
         if (!rootLayout.isInTouchMode || isTv) {
             restoreListFocusPending = true
             rootLayout.post { if (isUiAlive()) focusActiveTabButton() }
         }
+        refreshPersonalStateFromStore()
         applyTheme()
         applyCompactLayoutForOrientation()
-        refreshPersonalStateFromStore()
         userStore.lastLoadWarning?.let { toast(it, isError = true) }
 
         val svcIntent = Intent(this, PlayerService::class.java)
@@ -473,6 +474,11 @@ class PlayerActivity : Activity() {
             pendingInstallApkFile = null
             if (pendingApk.isFile) installDownloadedApk(pendingApk)
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        syncSearchFieldBorder(windowFocused = hasFocus)
     }
 
     override fun onStop() {
@@ -974,7 +980,7 @@ class PlayerActivity : Activity() {
                 if (reopened) userStore.reloadFromCore()
                 main.post { connectAndLoad() }
             } catch (e: Throwable) {
-                main.post { toast(tr("音频服务启动失败：${e.message}", "Core start failed: ${e.message}"), isError = true) }
+                main.post { toast(tr("服务启动失败：${e.message}", "Core start failed: ${e.message}"), isError = true) }
             }
         }
     }
@@ -998,26 +1004,42 @@ class PlayerActivity : Activity() {
         return out
     }
 
+    internal fun cachedTabOrder(): List<String> {
+        val raw = getSharedPreferences("muziko_ui", MODE_PRIVATE).getString("tab_order", null).orEmpty()
+        val parsed = raw.split(',').filter { it in setOf("library", "online", "podcast", "radio", "mine") }.distinct()
+        if (parsed.isEmpty()) return listOf("library", "online", "podcast", "radio", "mine")
+        return if ("mine" in parsed) parsed else parsed + "mine"
+    }
+
     internal fun applyFeatureVisibility() {
         val visible = orderedTabs(features)
-        preserveFocusInContainer(bottomNav) {
-            bottomNav.removeAllViews()
-            visible.forEachIndexed { idx, k ->
-                val holder = tabButtons[k] ?: return@forEachIndexed
-                holder.container.visibility = View.VISIBLE
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    if (idx > 0) leftMargin = dp(4)
+        val sameOrder = bottomNav.childCount == visible.size &&
+            visible.indices.all { i -> bottomNav.getChildAt(i) === tabButtons[visible[i]]?.container }
+        if (!sameOrder) {
+            preserveFocusInContainer(bottomNav) {
+                bottomNav.removeAllViews()
+                visible.forEachIndexed { idx, k ->
+                    val holder = tabButtons[k] ?: return@forEachIndexed
+                    holder.container.visibility = View.VISIBLE
+                    val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                        if (idx > 0) leftMargin = dp(4)
+                    }
+                    bottomNav.addView(holder.container, lp)
                 }
-                bottomNav.addView(holder.container, lp)
+            }
+            syncDockLayout()
+        }
+        if (features.remoteError.isEmpty()) {
+            val serialized = visible.joinToString(",")
+            val prefs = getSharedPreferences("muziko_ui", MODE_PRIVATE)
+            if (prefs.getString("tab_order", null) != serialized) {
+                prefs.edit().putString("tab_order", serialized).apply()
             }
         }
         if (!visible.contains(activeTab)) {
-            val fallback = visible.firstOrNull() ?: "mine"
-            activeTab = fallback
-            userStore.setTab(fallback)
+            activeTab = visible.firstOrNull() ?: "mine"
             updateTabStyles()
         }
-        syncDockLayout()
     }
 
     internal fun applySourcesReload(feat: ServerFeatures, fetchedVips: List<VIPStatus>): Boolean {
@@ -1028,6 +1050,7 @@ class PlayerActivity : Activity() {
         localQueryText = ""
         features = feat
         vips = fetchedVips
+        vipsLoaded = true
         boards = emptyList(); activeBoardId = ""; onlineTracks = emptyList(); boardHasMore = false; onlineSearchMode = false; boardError = null
         cloudPlaylists.clear(); cloudPlLoading.clear(); cloudPlErrors.clear()
         podcastFeeds = emptyList(); selectedPodcastCat = ""; podcastBoards = emptyList(); podcastListFeeds = emptyList(); activePodcastBoardId = ""; podcastSearchMode = false; podcastSearchResults = emptyList(); loadingPodcastUrl = null; podcastError = null
@@ -1071,6 +1094,7 @@ class PlayerActivity : Activity() {
 
     internal fun connectAndLoad() {
         val gen = ++bootGen
+        vipsLoaded = false
         loadedTabs.clear()
         beginBootConnect()
         runIo {
@@ -1082,6 +1106,7 @@ class PlayerActivity : Activity() {
                     features = feat
                     if (feat.remoteError.isNotEmpty()) {
                         connected = false
+                        vipsLoaded = true
                         applyFeatureVisibility()
                         updateHeaderActions()
                         refreshPersonalStateFromStore()
@@ -1123,6 +1148,8 @@ class PlayerActivity : Activity() {
                     if (gen != bootGen) return@post
                     endBootConnect()
                     connected = false
+                    vipsLoaded = true
+                    if (activeTab == "mine") renderMineTab()
                     toast(tr("音频服务连接异常：${e.message}", "Core connection error: ${e.message}"), isError = true)
                 }
             }
@@ -1199,69 +1226,77 @@ class PlayerActivity : Activity() {
                 if (activeTab == "library") renderActiveTab()
             }
             "podcast" -> {
-                val req = beginPodcastRequest("init", "", podcastSourceMode, activePodcastBoardId)
-                podcastLoading = true
-                podcastError = null
-                if (activeTab == "podcast") renderActiveTab()
-                runIo {
-                    try {
-                        val feeds = client.fetchPodcastFeeds()
-                        main.post {
-                            if (!isPodcastRequestActive(req)) return@post
-                            podcastFeeds = feeds
-                            podcastLoading = false
-
-                            podcastSearchMode = false
-                            loadedTabs.add("podcast")
-                            if (features.feedIsRemote("podcast", podcastSourceMode) && (force || podcastListFeeds.isEmpty())) {
-                                loadPodcastBoard(activePodcastBoardId)
-                            } else if (activeTab == "podcast") {
-                                renderActiveTab()
-                            }
-                        }
-                    } catch (e: Throwable) {
-                        main.post {
-                            if (!isPodcastRequestActive(req)) return@post
-                            podcastLoading = false
-                            podcastError = e.message ?: tr("网络请求失败", "Network request failed")
-                            if (activeTab == "podcast") renderActiveTab()
-                        }
-                    }
+                if (features.feedIsRemote("podcast", podcastSourceMode)) {
+                    podcastSearchMode = false
+                    loadPodcastBoard(activePodcastBoardId)
+                } else {
+                    loadBuiltinPodcastFeeds()
                 }
             }
             "radio" -> {
-                val req = beginRadioRequest("init", "", radioSourceMode, activeRadioBoardId)
-                radioLoading = true
-                radioError = null
-                if (activeTab == "radio") renderActiveTab()
-                runIo {
-                    try {
-                        val list = client.fetchRadios()
-                        main.post {
-                            if (!isRadioRequestActive(req)) return@post
-                            radioLoading = false
-                            radios = list
-                            loadedTabs.add("radio")
-                            if (features.feedIsRemote("radio", radioSourceMode) && (force || radioPublicStations.isEmpty())) {
-                                val regionId = features.feedRegionId("radio")
-                                loadRadioBoard(if (regionId.isNotEmpty() && radioSourceMode == regionId) activeRadioBoardId else "")
-                            } else if (activeTab == "radio") {
-                                renderActiveTab()
-                            }
-                        }
-                    } catch (e: Throwable) {
-                        main.post {
-                            if (!isRadioRequestActive(req)) return@post
-                            radioLoading = false
-                            radioError = e.message ?: tr("网络请求失败", "Network request failed")
-                            if (activeTab == "radio") renderActiveTab()
-                        }
-                    }
+                if (features.feedIsRemote("radio", radioSourceMode)) {
+                    val regionId = features.feedRegionId("radio")
+                    loadRadioBoard(if (regionId.isNotEmpty() && radioSourceMode == regionId) activeRadioBoardId else "")
+                } else {
+                    loadBuiltinRadios()
                 }
             }
             "mine" -> {
                 loadedTabs.add("mine")
                 renderActiveTab()
+            }
+        }
+    }
+
+    internal fun loadBuiltinPodcastFeeds() {
+        val req = beginPodcastRequest("init", "", podcastSourceMode, activePodcastBoardId)
+        podcastLoading = true
+        podcastError = null
+        if (activeTab == "podcast") renderActiveTab()
+        runIo {
+            try {
+                val feeds = client.fetchPodcastFeeds()
+                main.post {
+                    if (!isPodcastRequestActive(req)) return@post
+                    podcastFeeds = feeds
+                    podcastLoading = false
+                    podcastSearchMode = false
+                    loadedTabs.add("podcast")
+                    if (activeTab == "podcast") renderActiveTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isPodcastRequestActive(req)) return@post
+                    podcastLoading = false
+                    podcastError = e.message ?: tr("网络请求失败", "Network request failed")
+                    if (activeTab == "podcast") renderActiveTab()
+                }
+            }
+        }
+    }
+
+    internal fun loadBuiltinRadios() {
+        val req = beginRadioRequest("init", "", radioSourceMode, activeRadioBoardId)
+        radioLoading = true
+        radioError = null
+        if (activeTab == "radio") renderActiveTab()
+        runIo {
+            try {
+                val list = client.fetchRadios()
+                main.post {
+                    if (!isRadioRequestActive(req)) return@post
+                    radioLoading = false
+                    radios = list
+                    loadedTabs.add("radio")
+                    if (activeTab == "radio") renderActiveTab()
+                }
+            } catch (e: Throwable) {
+                main.post {
+                    if (!isRadioRequestActive(req)) return@post
+                    radioLoading = false
+                    radioError = e.message ?: tr("网络请求失败", "Network request failed")
+                    if (activeTab == "radio") renderActiveTab()
+                }
             }
         }
     }

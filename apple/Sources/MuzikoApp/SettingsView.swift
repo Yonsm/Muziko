@@ -169,7 +169,7 @@ public struct SettingsView: View {
             }
         }
         #if os(iOS)
-        .fullScreenCover(isPresented: $showSwitchCoreSheet) {
+        .sheet(isPresented: $showSwitchCoreSheet) {
             SwitchRemoteCoreSheet(
                 initialURL: state.features.remoteURL,
                 onSuccess: {
@@ -179,20 +179,20 @@ public struct SettingsView: View {
             )
             .environmentObject(state)
         }
-        .fullScreenCover(item: $sourcesSheetPayload) { payload in
+        .sheet(item: $sourcesSheetPayload) { payload in
             SourcesManageSheet(initial: payload.result) { sourcesSheetPayload = nil }
                 .environmentObject(state)
         }
-        .fullScreenCover(isPresented: $showVIPSheet) {
+        .sheet(isPresented: $showVIPSheet) {
             AppleVIPSheet(onClose: { showVIPSheet = false })
                 .environmentObject(state)
                 .environmentObject(player)
         }
-        .fullScreenCover(item: $transferTarget) { target in
+        .sheet(item: $transferTarget) { target in
             DataTransferSheet(kind: target.kind, initialTab: .qr) { transferTarget = nil }
                 .environmentObject(state)
         }
-        .fullScreenCover(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
+        .sheet(item: $updateSheetResult) { res in UpdateSheet(result: res) { updateSheetResult = nil }.environmentObject(state) }
         #endif
         .alert(tr("清除数据", "Clear Data"), isPresented: $showClearDataConfirm) {
             Button(tr("清空数据", "Clear Data"), role: .destructive) {
@@ -495,16 +495,93 @@ public struct SettingsView: View {
 
 struct UpdateSheet: View {
     @EnvironmentObject private var state: AppState; @Environment(\.colorScheme) private var colorScheme; @Environment(\.openURL) private var openURL
-    let result: UpdateCheckResult; var maxNotesHeight: CGFloat? = nil; let onClose: () -> Void; private var pal: WebPalette { state.palette(for: colorScheme) }
+    let result: UpdateCheckResult; var maxNotesHeight: CGFloat? = nil; var onBusyChange: ((Bool) -> Void)? = nil; let onClose: () -> Void; private var pal: WebPalette { state.palette(for: colorScheme) }
+    #if os(macOS)
+    @State private var isUpdating = false
+    @State private var isError = false
+    @State private var statusText = ""
+
+    private static func writableAppBundleURL() -> URL? {
+        let appURL = Bundle.main.bundleURL.resolvingSymlinksInPath(), path = appURL.path, fm = FileManager.default
+        let readOnlyVol = (try? appURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
+        let isBundle = fm.fileExists(atPath: appURL.appendingPathComponent("Contents/Info.plist").path)
+        let parentDir = appURL.deletingLastPathComponent().path
+        guard isBundle, !readOnlyVol, !path.contains("/AppTranslocation/"),
+              fm.isWritableFile(atPath: parentDir), fm.isWritableFile(atPath: path) else { return nil }
+        return appURL
+    }
+
+    nonisolated private static func findExtractedAppBundle(in root: URL, preferName: String) -> URL? {
+        let fm = FileManager.default
+        var found: [URL] = []
+        guard let it = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return nil }
+        for case let url as URL in it {
+            guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+            if fm.fileExists(atPath: url.appendingPathComponent("Contents/Info.plist").path) {
+                found.append(url)
+                it.skipDescendants()
+            }
+        }
+        return found.first(where: { $0.lastPathComponent.lowercased() == preferName.lowercased() }) ?? found.first
+    }
+
+    private func canInPlaceUpdate(dlURL: URL?) -> Bool {
+        guard let dlURL, Self.writableAppBundleURL() != nil else { return false }
+        return result.assetName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(".zip") || dlURL.path.lowercased().hasSuffix(".zip")
+    }
+
+    private func startInPlaceUpdate(dlURL: URL) {
+        guard !isUpdating, let appURL = Self.writableAppBundleURL() else { return }
+        isUpdating = true; isError = false; statusText = tr("正在下载并校验更新…", "Downloading and verifying update…"); onBusyChange?(true)
+        let sha = result.sha256
+        Task { @MainActor in
+            let pid = ProcessInfo.processInfo.processIdentifier
+            let parentURL = appURL.deletingLastPathComponent()
+            let workDir = parentURL.appendingPathComponent(".muziko_upd_\(pid)", isDirectory: true)
+            let zipURL = workDir.appendingPathComponent("update.zip"), extractDir = workDir.appendingPathComponent("extract", isDirectory: true)
+            let fm = FileManager.default
+            try? fm.removeItem(at: workDir); try? fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+            do {
+                try await MuzikoClient().downloadUpdate(url: dlURL.absoluteString, destPath: zipURL.path, sha256: sha)
+                statusText = tr("正在解压并重启应用…", "Extracting and restarting…")
+                let extractedApp: URL = try await Task.detached(priority: .userInitiated) {
+                    let dfm = FileManager.default
+                    try dfm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+                    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto"); p.arguments = ["-xk", zipURL.path, extractDir.path]
+                    try p.run(); p.waitUntilExit()
+                    guard p.terminationStatus == 0 else { throw MuzikoAPIError.core(tr("解压更新包失败", "Failed to extract update archive")) }
+                    guard let found = Self.findExtractedAppBundle(in: extractDir, preferName: appURL.lastPathComponent) else {
+                        throw MuzikoAPIError.core(tr("更新包中未找到应用程序", "Application bundle not found in update archive"))
+                    }
+                    return found
+                }.value
+                let script = #"pid="$1"; old="$2"; new="$3"; tmp="$4"; dir="$(dirname "$old")"; base="$(basename "$old")"; bak="$dir/.${base}.bak.$$"; i=0; while kill -0 "$pid" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; xattr -dr com.apple.quarantine "$new" 2>/dev/null || true; rm -rf "$bak"; if mv "$old" "$bak" && mv "$new" "$old"; then rm -rf "$bak" "$tmp"; open -n "$old"; else [ -d "$bak" ] && [ ! -e "$old" ] && mv "$bak" "$old"; rm -rf "$tmp"; fi"#
+                let sh = Process(); sh.executableURL = URL(fileURLWithPath: "/bin/sh"); sh.arguments = ["-c", script, "muziko-updater", "\(pid)", appURL.path, extractedApp.path, workDir.path]
+                sh.standardInput = FileHandle.nullDevice; sh.standardOutput = FileHandle.nullDevice; sh.standardError = FileHandle.nullDevice
+                try sh.run()
+                isUpdating = false; onBusyChange?(false); EmbeddedCoreManager.shared.close(timeout: 1.0); NSApp.terminate(nil)
+            } catch {
+                try? fm.removeItem(at: workDir)
+                isUpdating = false; isError = true; statusText = error.localizedDescription; onBusyChange?(false)
+            }
+        }
+    }
+    #endif
+
+    private static let downloadPageURL = URL(string: "https://muziko.me/#download")!
 
     var body: some View {
         let t: (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let cur = result.currentVersion, latest = result.latestVersion
         let date = String(t(result.publishedAt).prefix(10)), notes = t(result.releaseNotes), pageURL = URL(string: t(result.releaseUrl)), dlURL = URL(string: t(result.downloadUrl))
         #if os(macOS)
-        let primaryURL = dlURL ?? pageURL, primaryTitle = tr("下载更新", "Download Update"), primaryIcon = "arrow.down.circle", assetMeta = [result.assetName, result.assetSize > 0 ? ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let inPlace = canInPlaceUpdate(dlURL: dlURL)
+        let primaryTitle = isUpdating ? tr("正在更新…", "Updating…") : (inPlace ? tr("立即更新", "Update Now") : tr("前往下载", "Download"))
+        let primaryIcon = inPlace ? "arrow.down.circle" : "arrow.up.right.square"
+        let primaryDisabled = isUpdating
+        let assetMeta = [result.assetName, result.assetSize > 0 ? ByteCountFormatter.string(fromByteCount: result.assetSize, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
         #else
-        let primaryURL = pageURL ?? dlURL, primaryTitle = tr("前往下载", "Go to Download"), primaryIcon = "arrow.up.right.square"
+        let primaryTitle = tr("前往下载", "Download"), primaryIcon = "arrow.up.right.square", primaryDisabled = false
         #endif
         VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
@@ -523,17 +600,35 @@ struct UpdateSheet: View {
                 #endif
             }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).muzikoInsetCard(pal: pal)
             VStack(alignment: .leading, spacing: 6) {
-                Text(tr("更新内容", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
+                Text(tr("更新说明", "Release Notes")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(pal.text3)
                 MuzikoAutoScroll {
-                    Group { if notes.isEmpty { Text(tr("暂无更新说明", "No release notes provided.")).font(.system(size: 13)).foregroundStyle(pal.text3) } else { releaseNotesView(notes) } }
+                    Group { if notes.isEmpty { Text(tr("暂无更新说明", "No release notes")).font(.system(size: 13)).foregroundStyle(pal.text3) } else { releaseNotesView(notes) } }
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(14)
                 }.frame(maxHeight: maxNotesHeight).muzikoInsetCard(pal: pal).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            #if os(macOS)
+            if isUpdating || !statusText.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    if isUpdating { ProgressView().progressViewStyle(.linear).tint(pal.accent) }
+                    Text(statusText).font(.system(size: 12)).foregroundStyle(isError ? pal.danger : pal.text2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            #endif
             HStack(spacing: 8) {
+                #if os(macOS)
+                MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }.disabled(isUpdating)
+                #else
                 MuzikoBtn(tr("忽略此版本", "Ignore"), pal: pal, variant: .secondary, size: .md) { state.ignoreUpdateVersion(result.latestVersion); onClose() }
+                #endif
                 Spacer(minLength: 4)
-                if let pageURL, pageURL != primaryURL { MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(pageURL) } }
-                MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) { if let primaryURL { openURL(primaryURL) } }.disabled(primaryURL == nil)
+                if let pageURL { MuzikoBtn(tr("查看发布页", "Release Page"), pal: pal, variant: .secondary, size: .md, icon: "safari") { openURL(pageURL) } }
+                MuzikoBtn(primaryTitle, pal: pal, variant: .primary, size: .md, icon: primaryIcon) {
+                    #if os(macOS)
+                    if inPlace, let dlURL { startInPlaceUpdate(dlURL: dlURL) } else { openURL(Self.downloadPageURL) }
+                    #else
+                    openURL(Self.downloadPageURL)
+                    #endif
+                }.disabled(primaryDisabled)
             }.padding(.top, 2)
         }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 22)
         .muzikoModalCard(pal: pal, state: state, fillHeight: false)
@@ -980,6 +1075,7 @@ struct DataTransferSheet: View {
 
     let kind: String
     let tabHeight: CGFloat
+    var onBusyChange: ((Bool) -> Void)? = nil
     let onImported: (() -> Void)?
     let onClose: () -> Void
 
@@ -1002,9 +1098,10 @@ struct DataTransferSheet: View {
     @State private var safariItem: IdentifiableURL? = nil
     #endif
 
-    init(kind: String, initialTab: Tab = .qr, tabHeight: CGFloat = 388, onImported: (() -> Void)? = nil, onClose: @escaping () -> Void) {
+    init(kind: String, initialTab: Tab = .qr, tabHeight: CGFloat = 388, onBusyChange: ((Bool) -> Void)? = nil, onImported: (() -> Void)? = nil, onClose: @escaping () -> Void) {
         self.kind = kind
         self.tabHeight = tabHeight
+        self.onBusyChange = onBusyChange
         self.onImported = onImported
         self.onClose = onClose
         _tab = State(initialValue: initialTab)
@@ -1030,7 +1127,7 @@ struct DataTransferSheet: View {
     private var textHint: String {
         switch kind {
         case "vip":
-            return tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste Tianshu / JSON below (contains login credentials)")
+            return tr("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste Tianshu / JSON below (contains credentials)")
         case "sources":
             return tr("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入", "Copy sources Tianshu to another device, or paste Tianshu / JSON / URL below")
         default:
@@ -1120,7 +1217,9 @@ struct DataTransferSheet: View {
             pal: pal,
             state: state,
             tabHeight: tabHeight,
-            onClose: onClose
+            tabsDisabled: isImporting,
+            closeDisabled: isImporting,
+            onClose: { if !isImporting { onClose() } }
         ) {
             if tab == .text {
                 textBody
@@ -1128,12 +1227,14 @@ struct DataTransferSheet: View {
                 qrBody
             }
         }
+        .interactiveDismissDisabled(isImporting)
+        .onValueChange(of: isImporting) { onBusyChange?($0) }
         .onAppear {
             if tab == .qr { startQR() }
         }
         .onDisappear { stopQR() }
         #if os(iOS)
-        .fullScreenCover(item: $safariItem) { item in
+        .sheet(item: $safariItem) { item in
             SafariSheetView(url: item.url)
                 .ignoresSafeArea()
         }
@@ -1147,7 +1248,7 @@ struct DataTransferSheet: View {
                 .foregroundStyle(pal.text2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            MuzikoTextEditorCard(text: $inputText, placeholder: tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"), pal: pal, minHeight: 64)
+            MuzikoTextEditorCard(text: $inputText, placeholder: tr("粘贴天书或 JSON 导入", "Paste Tianshu or JSON to import"), pal: pal, minHeight: 64, disabled: isImporting)
                 .onValueChange(of: inputText) { _ in textError = nil }
 
             if let textError, !textError.isEmpty {
@@ -1158,7 +1259,7 @@ struct DataTransferSheet: View {
 
             HStack(spacing: 8) {
                 MuzikoBtn(tr("复制天书", "Copy Tianshu"), pal: pal, variant: .secondary, size: .md, icon: "doc.on.doc", loading: isCopying) {
-                    guard !isCopying else { return }
+                    guard !isCopying, !isImporting else { return }
                     isCopying = true
                     textError = nil
                     Task {
@@ -1176,6 +1277,7 @@ struct DataTransferSheet: View {
                         }
                     }
                 }
+                .disabled(isImporting)
                 Spacer(minLength: 4)
                 MuzikoBtn(tr("导入", "Import"), pal: pal, variant: .primary, size: .md, loading: isImporting) {
                     let raw = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1204,9 +1306,7 @@ struct DataTransferSheet: View {
 
     private var qrBody: some View {
         VStack(spacing: 12) {
-            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, showStage: hasLan, cardSize: min(264, max(160, tabHeight - 110)), pal: pal) { startQR() }
-
-            Spacer(minLength: 4)
+            MuzikoQRStageView(imageData: qrImageData, refreshing: qrRefreshing, statusText: qrStatusText, failed: qrFailed, expired: qrExpired, showStage: hasLan, pal: pal) { startQR() }
 
             HStack(spacing: 8) {
                 if let url = URL(string: localUrl), !localUrl.isEmpty {
@@ -1228,20 +1328,18 @@ struct DataTransferSheet: View {
     }
 }
 
-/// 账号登录与数据迁移共用的二维码展示区与状态条（统一尺寸、点击刷新、加载/过期/悬停反馈与报错样式）。
+/// 账号登录与数据迁移共用的二维码展示区与状态条（统一尽力而为尺寸、点击刷新、加载/过期反馈与报错样式）。
 struct MuzikoQRStageView: View {
+    private static let maxCardSize: CGFloat = 264
+
     let imageData: Data?
     let refreshing: Bool
     let statusText: String
     let failed: Bool
     var expired: Bool = false
     var showStage: Bool = true
-    var cardSize: CGFloat = 264
     let pal: WebPalette
     let onRefresh: () -> Void
-    #if os(macOS)
-    @State private var hovered: Bool = false
-    #endif
 
     var body: some View {
         let hasImage = !(imageData?.isEmpty ?? true)
@@ -1251,7 +1349,7 @@ struct MuzikoQRStageView: View {
             if showStage {
                 let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
                 GeometryReader { geo in
-                    let side = max(0, min(cardSize, geo.size.width, geo.size.height))
+                    let side = max(0, min(Self.maxCardSize, geo.size.width, geo.size.height))
                     let imgSize = max(0, side - min(24, side * 0.2))
                     ZStack {
                         card.fill(Color.white)
@@ -1274,26 +1372,6 @@ struct MuzikoQRStageView: View {
                         if isLoading {
                             ProgressView()
                                 .tint(Color(white: 0.25))
-                        } else if needPrompt {
-                            Label(tr("点击刷新", "Tap to refresh"), systemImage: "arrow.clockwise")
-                                .font(.system(size: 13, weight: .semibold))
-                                .lineLimit(1).minimumScaleFactor(0.75)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 14).padding(.vertical, 8)
-                                .background(Color.black.opacity(0.76), in: Capsule())
-                        } else {
-                            #if os(macOS)
-                            if hovered {
-                                Label(tr("点击刷新", "Click to refresh"), systemImage: "arrow.clockwise")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 11).padding(.vertical, 5)
-                                    .background(Color.black.opacity(0.72), in: Capsule())
-                                    .frame(maxHeight: .infinity, alignment: .bottom)
-                                    .padding(.bottom, 12)
-                                    .transition(.opacity)
-                            }
-                            #endif
                         }
                     }
                     .frame(width: side, height: side)
@@ -1301,12 +1379,14 @@ struct MuzikoQRStageView: View {
                     .contentShape(card)
                     .onTapGesture { if !isLoading { onRefresh() } }
                     #if os(macOS)
-                    .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovered = h } }
                     .help(tr("点击刷新二维码", "Click to refresh QR"))
+                    #else
+                    .accessibilityLabel(tr("点击刷新二维码", "Tap to refresh QR"))
+                    .accessibilityAddTraits(.isButton)
                     #endif
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: cardSize)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Spacer(minLength: 16)
             }

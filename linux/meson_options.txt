@@ -1,2 +1,3 @@
 option('muziko_lib_dir', type: 'string', value: '', description: 'Directory containing libmuziko.a and libmuziko.h')
+option('app_version', type: 'string', value: '', description: 'Application version string injected by build script')
 option('build_time', type: 'string', value: '', description: 'Build timestamp displayed in About dialog')

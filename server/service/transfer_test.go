@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"muziko/netx"
+	"muziko/source"
 	"muziko/store"
 )
 
@@ -134,4 +136,41 @@ func (r *expiringReader) Read(p []byte) (int, error) {
 		return n, nil
 	}
 	return n, nil
+}
+
+func TestUTF8BOMCompatAcrossReadAndTransfer(t *testing.T) {
+	dir := t.TempDir()
+	bom := []byte{0xEF, 0xBB, 0xBF}
+	dataFile := filepath.Join(dir, "muziko.json")
+	if err := os.WriteFile(dataFile, append(append([]byte(nil), bom...), `{"theme":"obsidian"}`...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vipFile := filepath.Join(dir, "muziko.vip")
+	if err := os.WriteFile(vipFile, append(append([]byte(nil), bom...), `{"NTES":{"cookie":"k=v"}}`...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{UserStore: store.New(dataFile)}
+	exp, err := s.ExportTransfer(context.Background(), "user", "", dataFile, "zh", false)
+	if err != nil || strings.HasPrefix(exp.JSON, "\ufeff") || !strings.Contains(exp.JSON, `"obsidian"`) {
+		t.Fatalf("ExportTransfer BOM failed: exp=%+v err=%v", exp, err)
+	}
+	dstFile := filepath.Join(dir, "dst.json")
+	if _, err := s.ImportTransfer(context.Background(), "user", "\ufeff"+`{"theme":"paper"}`, dstFile, "zh", false, false); err != nil {
+		t.Fatalf("ImportTransfer BOM failed: %v", err)
+	}
+	if disk, err := os.ReadFile(dstFile); err != nil || bytes.HasPrefix(disk, bom) {
+		t.Fatalf("ImportTransfer wrote BOM or failed: err=%v disk=%q", err, disk)
+	}
+	if _, err := s.UserStore.Import("\ufeff" + `{"theme":"mint"}`); err != nil {
+		t.Fatalf("store.Import BOM failed: %v", err)
+	}
+	if vips := LoadVIPs(dataFile); vips["NTES"].Cookie != "k=v" {
+		t.Fatalf("LoadVIPs BOM failed: %+v", vips)
+	}
+	if rc, err := ParseRemoteConfig("\ufeff127.0.0.1:8100/tok"); err != nil || !strings.HasSuffix(rc.BaseURL, "127.0.0.1:8100/tok") {
+		t.Fatalf("ParseRemoteConfig BOM failed: rc=%+v err=%v", rc, err)
+	}
+	if cfg, err := source.Parse(append(append([]byte(nil), bom...), `{"online":[{"en":"DEMO","name":"Demo"}]}`...)); err != nil || len(cfg.Online) != 1 {
+		t.Fatalf("source.Parse BOM failed: cfg=%+v err=%v", cfg, err)
+	}
 }

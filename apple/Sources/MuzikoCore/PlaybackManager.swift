@@ -585,7 +585,7 @@ public final class PlaybackManager: ObservableObject {
                     self?.pause()
                     self?.sleepTimerMinutes = 0
                     self?.sleepTimerEndDate = nil
-                    self?.emitToast(tr("睡眠定时已到达，已自动暂停", "Sleep timer ended — paused"))
+                    self?.emitToast(tr("睡眠定时已到，已自动暂停", "Sleep timer ended, playback paused"))
                 }
             }
         } else {
@@ -807,7 +807,7 @@ public final class PlaybackManager: ObservableObject {
         if !track.localFile.isEmpty { args["file"] = track.localFile }
         let obj = try await EmbeddedCoreManager.shared.invokeAsync("url", args)
         guard let raw = obj["url"] as? String, !raw.isEmpty else {
-            throw MuzikoAPIError.core(tr("未获取到播放地址", "No playable URL returned"))
+            throw MuzikoAPIError.core(tr("未获取到播放地址", "Failed to resolve playback URL"))
         }
         return raw
     }
@@ -976,7 +976,7 @@ public final class PlaybackManager: ObservableObject {
                     guard let self else { return }
                     self.offlineDebounceTask = nil
                     guard self.playSessionID == seq, !self.isNetworkSatisfied, self.canStartPlaybackNow, self.player.timeControlStatus != .playing else { return }
-                    self.pauseForOffline(tr("网络连接已断开，恢复后将自动续播", "Network disconnected, will resume when back online"))
+                    self.pauseForOffline(tr("网络已断开，恢复后自动续播", "Network offline — will resume when back online"))
                 }
             }
             return
@@ -999,7 +999,7 @@ public final class PlaybackManager: ObservableObject {
     private func handlePlaybackFailure(_ reason: String, sessionID: Int) {
         guard playSessionID == sessionID, canStartPlaybackNow, let track = currentTrack else { return }
         if !isNetworkSatisfied && isNetworkTrack(track) {
-            pauseForOffline(tr("网络连接已断开，恢复后将自动续播", "Network disconnected, will resume when back online"))
+            pauseForOffline(tr("网络已断开，恢复后自动续播", "Network offline — will resume when back online"))
             return
         }
         if track.kind != "library" {

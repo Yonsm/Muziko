@@ -948,9 +948,9 @@ internal class NowPlayingDialog(
                 when {
                     cur == null -> { lyricEmptyTitle.text = tr("未在播放", "Not Playing"); lyricEmptySub.text = tr("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start") }
                     cur.kind == "radio" -> { lyricEmptyTitle.text = tr("网络电台直播中", "Live Radio Stream"); lyricEmptySub.text = if (cur.category.isNotEmpty()) tr("${cur.category} · 实时音频流，无需歌词同步", "${cur.category} · Live audio stream") else tr("实时音频流，无需歌词同步", "Live audio stream") }
-                    cur.kind == "podcast" -> { lyricEmptyTitle.text = tr("播客收听中", "Listening to Podcast"); lyricEmptySub.text = tr("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resuming") }
+                    cur.kind == "podcast" -> { lyricEmptyTitle.text = tr("播客收听中", "Listening to Podcast"); lyricEmptySub.text = tr("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resume") }
                     cur.album.isNotEmpty() -> { lyricEmptyTitle.text = tr("暂无同步歌词", "No Synced Lyrics"); lyricEmptySub.text = tr("专辑：${cur.album}", "Album: ${cur.album}") }
-                    else -> { lyricEmptyTitle.text = tr("暂无同步歌词", "No Synced Lyrics"); lyricEmptySub.text = tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or no lyrics available") }
+                    else -> { lyricEmptyTitle.text = tr("暂无同步歌词", "No Synced Lyrics"); lyricEmptySub.text = tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable") }
                 }
             }
         }

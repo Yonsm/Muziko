@@ -13,6 +13,22 @@ import (
 	"testing"
 )
 
+func TestStoreLoadUTF8BOM(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "muziko.json")
+	raw := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`{"theme":"obsidian"}`)...)
+	if err := os.WriteFile(p, raw, 0o600); err != nil {
+		t.Fatalf("write bom json: %v", err)
+	}
+	st := New(p)
+	if rawTheme, ok := st.Get()["theme"].(json.RawMessage); !ok || string(rawTheme) != `"obsidian"` {
+		t.Fatalf("expected theme obsidian, got %#v", st.Get()["theme"])
+	}
+	if matches, _ := filepath.Glob(p + ".corrupt.*.bak"); len(matches) != 0 {
+		t.Fatalf("unexpected corrupt backup: %v", matches)
+	}
+}
+
 func TestStoreInvariants(t *testing.T) {
 	dir := t.TempDir()
 	st := New(filepath.Join(dir, "muziko.json"))

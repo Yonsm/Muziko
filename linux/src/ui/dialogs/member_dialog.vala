@@ -1,5 +1,49 @@
 namespace Muziko {
 
+    private class QrStage : Gtk.Widget {
+        private Gtk.Widget? card;
+
+        public QrStage (Gtk.Widget card) {
+            Object (hexpand: true, vexpand: true, overflow: Gtk.Overflow.HIDDEN);
+            this.card = card;
+            card.halign = Gtk.Align.FILL;
+            card.valign = Gtk.Align.FILL;
+            card.set_parent (this);
+        }
+
+        public override void dispose () {
+            if (card != null) {
+                card.unparent ();
+                card = null;
+            }
+            base.dispose ();
+        }
+
+        public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural, out int minimum_baseline, out int natural_baseline) {
+            if (card != null && card.should_layout ()) {
+                int cmin, cnat, mb, nb;
+                card.measure (orientation, -1, out cmin, out cnat, out mb, out nb);
+            }
+            minimum = 0;
+            natural = 264;
+            minimum_baseline = -1;
+            natural_baseline = -1;
+        }
+
+        public override void size_allocate (int width, int height, int baseline) {
+            if (card == null || !card.should_layout ()) return;
+            int side = int.max (0, int.min (264, int.min (width, height)));
+            int cmin_w, cnat_w, cmin_h, cnat_h, mb, nb;
+            card.measure (Gtk.Orientation.HORIZONTAL, -1, out cmin_w, out cnat_w, out mb, out nb);
+            int aw = int.max (side, cmin_w);
+            card.measure (Gtk.Orientation.VERTICAL, aw, out cmin_h, out cnat_h, out mb, out nb);
+            int ah = int.max (side, cmin_h);
+            var pt = Graphene.Point () { x = (float) ((width - aw) / 2), y = (float) ((height - ah) / 2) };
+            var tr = new Gsk.Transform ().translate (pt);
+            card.allocate (aw, ah, -1, (owned) tr);
+        }
+    }
+
     /**
      * 平台账号管理弹窗（对标 macOS 一级扁平弹窗 500×524；只读模式保留概览列表）。
      */
@@ -82,7 +126,7 @@ namespace Muziko {
             root.vexpand = true;
             root.margin_top = 4; root.margin_bottom = 18; root.margin_start = 22; root.margin_end = 22;
 
-            var list_hint = new Gtk.Label (tr ("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account credentials are managed by the primary user (view only)"));
+            var list_hint = new Gtk.Label (tr ("平台账号凭据由主用户统一管理，当前可查看登录状态", "Account cookies are managed by the primary user; view status here"));
             list_hint.xalign = 0.0f; list_hint.wrap = true; list_hint.add_css_class ("mz-row-sub");
             root.append (list_hint);
 
@@ -100,6 +144,7 @@ namespace Muziko {
                 plat_seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 2);
                 plat_seg.add_css_class ("mz-modal-seg");
                 plat_seg.halign = Gtk.Align.CENTER;
+                plat_seg.valign = Gtk.Align.CENTER;
                 for (int i = 0; i < vip_platforms.length; i++) {
                     var sm = vip_platforms[i];
                     string pid = sm.id;
@@ -134,10 +179,10 @@ namespace Muziko {
             bar.valign = Gtk.Align.CENTER;
             status_dot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { valign = Gtk.Align.CENTER };
             status_dot.add_css_class ("mz-plat-dot");
-            status_lbl = new Gtk.Label (tr ("正在加载…", "Loading…")) { xalign = 0.0f, hexpand = true, ellipsize = Pango.EllipsizeMode.END, valign = Gtk.Align.CENTER };
+            status_lbl = new Gtk.Label (tr ("加载中…", "Loading…")) { xalign = 0.0f, hexpand = true, ellipsize = Pango.EllipsizeMode.END, valign = Gtk.Align.CENTER };
             status_lbl.add_css_class ("mz-row-sub");
 
-            btn_logout = new Gtk.Button.with_label (tr ("退出", "Sign Out")) { valign = Gtk.Align.CENTER, visible = false };
+            btn_logout = new Gtk.Button.with_label (tr ("退出", "Sign out")) { valign = Gtk.Align.CENTER, visible = false };
             btn_logout.add_css_class ("mz-btn-soft"); btn_logout.add_css_class ("mz-btn-sm"); btn_logout.add_css_class ("mz-btn-danger");
             btn_logout.clicked.connect (on_logout_clicked);
 
@@ -156,25 +201,21 @@ namespace Muziko {
             qr_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12) { vexpand = true, hexpand = true, visible = false };
             qr_top_hint = new Gtk.Label ("") { halign = Gtk.Align.CENTER, justify = Gtk.Justification.CENTER, wrap = true };
             qr_top_hint.add_css_class ("mz-row-sub");
-            int card_sz = int.min (248, int.max (140, this.default_height - 256));
-            int pic_sz = card_sz - 24;
-            qr_picture = new Gtk.Picture () { can_shrink = true };
-            qr_picture.set_size_request (pic_sz, pic_sz);
+            qr_picture = new Gtk.Picture () { can_shrink = true, hexpand = true, vexpand = true };
             qr_spinner = new Gtk.Spinner () { spinning = false, visible = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
             qr_spinner.set_size_request (28, 28); qr_spinner.add_css_class ("mz-accent-spinner");
-            var qr_ov = new Gtk.Overlay ();
+            var qr_ov = new Gtk.Overlay () { hexpand = true, vexpand = true };
             qr_ov.child = qr_picture; qr_ov.add_overlay (qr_spinner);
-            var qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, vexpand = true };
+            var qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             qr_card.add_css_class ("mz-qr-card");
-            qr_card.set_size_request (card_sz, card_sz);
-            qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR code");
+            qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR");
             qr_card.append (qr_ov);
             var qr_click = new Gtk.GestureClick ();
             qr_click.released.connect (() => { if (!qr_loading) show_qr_view (true); });
             qr_card.add_controller (qr_click);
             qr_status = new Gtk.Label ("") { halign = Gtk.Align.CENTER, wrap = true };
             qr_status.add_css_class ("mz-row-sub"); qr_status.add_css_class ("mz-qr-status");
-            qr_box.append (qr_top_hint); qr_box.append (qr_card); qr_box.append (qr_status);
+            qr_box.append (qr_top_hint); qr_box.append (new QrStage (qr_card)); qr_box.append (qr_status);
             root.append (qr_box);
 
             manual_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10) { vexpand = true, hexpand = true, visible = false };
@@ -185,7 +226,7 @@ namespace Muziko {
             cookie_view.add_css_class ("mz-mono");
             cookie_view.buffer.changed.connect (sync_cookie_input_ui);
             var cookie_sc = new Gtk.ScrolledWindow () { hscrollbar_policy = Gtk.PolicyType.NEVER, vscrollbar_policy = Gtk.PolicyType.AUTOMATIC, vexpand = true, child = cookie_view };
-            cookie_placeholder = new Gtk.Label (tr ("粘贴整段 Cookie 或 Copy as cURL", "Paste Cookie or Copy as cURL")) { xalign = 0.0f, halign = Gtk.Align.START, valign = Gtk.Align.START, can_target = false };
+            cookie_placeholder = new Gtk.Label (tr ("粘贴整段 Cookie 或 Copy as cURL", "Paste full Cookie or Copy as cURL")) { xalign = 0.0f, halign = Gtk.Align.START, valign = Gtk.Align.START, can_target = false };
             cookie_placeholder.add_css_class ("mz-cookie-placeholder");
             var cookie_ov = new Gtk.Overlay () { vexpand = true, child = cookie_sc };
             cookie_ov.add_overlay (cookie_placeholder);
@@ -270,14 +311,14 @@ namespace Muziko {
                         if (!alive) return Source.REMOVE;
                         if (list_box != null) {
                             TrackRow.clear_box (list_box);
-                            var lbl = new Gtk.Label (err.length > 0 ? err : tr ("加载失败", "Failed to load"));
+                            var lbl = new Gtk.Label (err.length > 0 ? err : tr ("加载失败", "Load failed"));
                             lbl.add_css_class ("mz-muted");
                             list_box.append (lbl);
                         } else {
                             if (!initial_selected && vip_platforms.length > 0) {
                                 select_platform (active_platform, true);
                             }
-                            if (status_lbl != null) status_lbl.label = err.length > 0 ? err : tr ("加载失败", "Failed to load");
+                            if (status_lbl != null) status_lbl.label = err.length > 0 ? err : tr ("加载失败", "Load failed");
                         }
                         return Source.REMOVE;
                     });
@@ -389,10 +430,7 @@ namespace Muziko {
             sync_cookie_input_ui ();
             refresh_active_status_bar ();
 
-            bool want_qr = force
-                ? (found == null || !found.logged_in || found.token_state == "invalid")
-                : qr_mode;
-            if (active_supports_qr && want_qr) show_qr_view (false);
+            if (active_supports_qr && qr_mode) show_qr_view (false);
             else show_manual_view ();
         }
 
@@ -430,12 +468,13 @@ namespace Muziko {
             int my_gen = ++qr_gen;
             qr_loading = true;
             set_auth_tab (true);
-            if (!is_refresh) {
+            bool has_prev = is_refresh && qr_picture.paintable != null;
+            if (!has_prev) {
                 qr_picture.set_paintable (null);
                 qr_picture.opacity = 1.0;
                 qr_status.label = tr ("正在获取二维码…", "Loading QR code…");
             } else {
-                qr_picture.opacity = 0.35;
+                qr_picture.opacity = 0.25;
             }
             qr_spinner.visible = true;
             qr_spinner.spinning = true;
@@ -456,7 +495,7 @@ namespace Muziko {
                             try { qr_picture.set_paintable (Gdk.Texture.from_bytes (new Bytes (res.image_bytes))); } catch (Error e) {}
                         }
                         qr_picture.opacity = 1.0;
-                        if (is_refresh) controller.toast_requested (tr ("二维码已刷新", "QR code refreshed"), false);
+                        if (has_prev) controller.toast_requested (tr ("二维码已刷新", "QR refreshed"), false);
                         qr_status.label = tr (@"使用 $disp App 扫码并确认登录", @"Scan with the $disp app and confirm");
                         qr_poll_source = Timeout.add_seconds (2, () => {
                             if (!alive || qr_gen != my_gen || !qr_mode || qr_session_id.length == 0) {
@@ -473,7 +512,7 @@ namespace Muziko {
                                         qr_polling = false;
                                         if (!alive || qr_gen != my_gen || qr_session_id != sid) return Source.REMOVE;
                                         if (pr.status == "scanned") {
-                                            qr_status.label = tr ("已扫码，请在其他设备上确认登录", "Scanned — confirm sign-in on your device");
+                                            qr_status.label = tr ("已扫码，请在其他设备上确认登录", "Scanned — confirm on your device");
                                         } else if (pr.status == "expired" || pr.status == "failed") {
                                             stop_qr_poll ();
                                             qr_picture.opacity = 0.2;
@@ -506,7 +545,7 @@ namespace Muziko {
                         qr_loading = false;
                         qr_spinner.spinning = false;
                         qr_spinner.visible = false;
-                        qr_picture.opacity = 1.0;
+                        if (qr_picture.paintable != null) qr_picture.opacity = 0.2;
                         qr_status.add_css_class ("error");
                         qr_status.label = err.length > 0 ? err : tr ("获取二维码失败", "Failed to load QR code");
                         return Source.REMOVE;
@@ -554,7 +593,7 @@ namespace Muziko {
                         is_saving = false;
                         btn_save.label = tr ("保存", "Save");
                         sync_cookie_input_ui ();
-                        controller.toast_requested (err.length > 0 ? err : tr ("保存失败", "Failed to save"), true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("保存失败", "Save failed"), true);
                         return Source.REMOVE;
                     });
                 }
@@ -583,7 +622,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive) return Source.REMOVE;
                         if (btn_logout != null) btn_logout.sensitive = true;
-                        controller.toast_requested (err.length > 0 ? err : tr ("退出失败", "Failed to sign out"), true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("退出失败", "Sign out failed"), true);
                         return Source.REMOVE;
                     });
                 }
@@ -607,7 +646,7 @@ namespace Muziko {
         private Gtk.Button btn_tab_qr;
         private Gtk.Button btn_tab_text;
         private Gtk.Box qr_box;
-        private Gtk.Box qr_card;
+        private QrStage qr_stage;
         private Gtk.Picture qr_picture;
         private Gtk.Spinner qr_spinner;
         private Gtk.Label qr_status;
@@ -638,7 +677,7 @@ namespace Muziko {
 
             var header = modal_header;
             var seg = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 4);
-            seg.add_css_class ("mz-modal-seg"); seg.halign = Gtk.Align.CENTER;
+            seg.add_css_class ("mz-modal-seg"); seg.halign = Gtk.Align.CENTER; seg.valign = Gtk.Align.CENTER;
             btn_tab_qr = new Gtk.Button.with_label (tr ("扫码", "Scan")); btn_tab_qr.add_css_class ("mz-chip");
             btn_tab_text = new Gtk.Button.with_label (tr ("天书", "Tianshu")); btn_tab_text.add_css_class ("mz-chip");
             btn_tab_qr.clicked.connect (() => switch_tab (true));
@@ -654,22 +693,20 @@ namespace Muziko {
 
             qr_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
             qr_box.vexpand = true; qr_box.hexpand = true;
-            int card_sz = int.min (264, int.max (140, this.default_height - 208));
-            int pic_sz = card_sz - 24;
-            qr_picture = new Gtk.Picture (); qr_picture.set_size_request (pic_sz, pic_sz); qr_picture.can_shrink = true;
+            qr_picture = new Gtk.Picture () { can_shrink = true, hexpand = true, vexpand = true };
             qr_spinner = new Gtk.Spinner () { spinning = false, visible = false, halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER };
             qr_spinner.set_size_request (28, 28);
             qr_spinner.add_css_class ("mz-accent-spinner");
-            var qr_ov = new Gtk.Overlay ();
+            var qr_ov = new Gtk.Overlay () { hexpand = true, vexpand = true };
             qr_ov.child = qr_picture;
             qr_ov.add_overlay (qr_spinner);
-            qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-            qr_card.add_css_class ("mz-qr-card"); qr_card.halign = Gtk.Align.CENTER; qr_card.valign = Gtk.Align.CENTER; qr_card.vexpand = true;
-            qr_card.set_size_request (card_sz, card_sz); qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR code");
+            var qr_card = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            qr_card.add_css_class ("mz-qr-card"); qr_card.tooltip_text = tr ("点击刷新二维码", "Click to refresh QR");
             qr_card.append (qr_ov);
             var qr_click = new Gtk.GestureClick ();
             qr_click.released.connect (() => { if (!qr_loading) start_qr (); });
             qr_card.add_controller (qr_click);
+            qr_stage = new QrStage (qr_card);
             qr_status = new Gtk.Label (""); qr_status.halign = Gtk.Align.CENTER; qr_status.wrap = true; qr_status.add_css_class ("mz-row-sub"); qr_status.add_css_class ("mz-qr-status");
             btn_open = new Gtk.Button ();
             var open_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 5);
@@ -678,12 +715,12 @@ namespace Muziko {
             btn_open.child = open_box;
             btn_open.add_css_class ("mz-btn-soft"); btn_open.halign = Gtk.Align.CENTER; btn_open.visible = false;
             btn_open.clicked.connect (() => { if (local_url.length > 0) open_external_uri (this, local_url); });
-            qr_box.append (qr_card); qr_box.append (qr_status); qr_box.append (btn_open);
+            qr_box.append (qr_stage); qr_box.append (qr_status); qr_box.append (btn_open);
             root.append (qr_box);
 
             text_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
             text_box.vexpand = true; text_box.visible = false;
-            var hint = new Gtk.Label (kind == "vip" ? tr ("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste Tianshu / JSON below (contains credentials, keep private)") : (kind == "sources" ? tr ("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入", "Copy source Tianshu to another device, or paste Tianshu / JSON / URL below") : tr ("复制用户数据天书到其他设备，或在下方粘贴天书 / JSON 导入", "Copy user data Tianshu to another device, or paste Tianshu / JSON below")));
+            var hint = new Gtk.Label (kind == "vip" ? tr ("复制平台账号天书到其他设备，或在下方粘贴天书 / JSON 导入（含登录凭据，请勿泄露）", "Copy account Tianshu to another device, or paste Tianshu / JSON below (contains credentials)") : (kind == "sources" ? tr ("复制动态音源天书到其他设备，或在下方粘贴天书 / JSON / 链接导入", "Copy sources Tianshu to another device, or paste Tianshu / JSON / URL below") : tr ("复制用户数据天书到其他设备，或在下方粘贴天书 / JSON 导入", "Copy user data Tianshu to another device, or paste Tianshu / JSON below")));
             hint.xalign = 0.0f; hint.wrap = true; hint.add_css_class ("mz-row-sub");
             text_view = new Gtk.TextView ();
             text_view.wrap_mode = Gtk.WrapMode.WORD_CHAR;
@@ -758,8 +795,8 @@ namespace Muziko {
             int my_gen = ++gen;
             qr_loading = true;
             qr_status.remove_css_class ("error");
-            if (!is_refresh) { qr_status.label = tr ("正在准备局域网传输…", "Preparing LAN transfer…"); btn_open.visible = false; }
-            else { qr_picture.opacity = 0.35; }
+            if (!is_refresh) { qr_status.label = tr ("正在准备局域网传输…", "Starting local transfer…"); btn_open.visible = false; }
+            else { qr_picture.opacity = 0.25; }
             qr_spinner.visible = true; qr_spinner.spinning = true;
             new Thread<void> ("muziko-tf-start", () => {
                 try {
@@ -770,11 +807,11 @@ namespace Muziko {
                         qr_loading = false;
                         qr_spinner.spinning = false; qr_spinner.visible = false; qr_picture.opacity = 1.0;
                         session_id = res.id; local_url = res.local_url;
-                        qr_card.visible = res.has_lan && res.qr_bytes.length > 0;
+                        qr_stage.visible = res.has_lan && res.qr_bytes.length > 0;
                         if (res.qr_bytes.length > 0) { try { qr_picture.set_paintable (Gdk.Texture.from_bytes (new Bytes (res.qr_bytes))); } catch (Error e) {} }
                         btn_open.visible = local_url.length > 0;
-                        if (is_refresh) controller.toast_requested (tr ("二维码已刷新", "QR code refreshed"), false);
-                        qr_status.label = res.has_lan ? tr (@"其他设备扫码，可导出或导入「$kind_label」", @"Scan from another device to export or import $kind_label") : tr ("未检测到局域网，可点击下方打开迁移页", "No LAN detected; click below to open transfer page");
+                        if (is_refresh) controller.toast_requested (tr ("二维码已刷新", "QR refreshed"), false);
+                        qr_status.label = res.has_lan ? tr (@"其他设备扫码，可导出或导入「$kind_label」", @"Scan from another device to export or import $kind_label") : tr ("未检测到局域网，可点击下方打开迁移页", "No LAN detected — open transfer page below");
                         poll_source = Timeout.add (1500, () => {
                             if (!alive || gen != my_gen || !qr_box.visible || session_id.length == 0) { poll_source = 0; return Source.REMOVE; }
                             if (polling) return Source.CONTINUE;
@@ -786,11 +823,12 @@ namespace Muziko {
                                         polling = false;
                                         if (!alive || gen != my_gen || session_id != sid) return Source.REMOVE;
                                         if (pr.received) {
-                                            qr_status.label = tr ("已接收数据，可继续传输或关闭窗口", "Data received; continue transferring or close");
+                                            qr_status.label = tr ("已接收数据，可继续传输或关闭窗口", "Data received — continue transferring or close");
                                             imported (pr.kind.length > 0 ? pr.kind : kind, pr.health, pr.vips);
                                         } else if (pr.status == "expired") {
                                             stop_session ();
-                                            qr_status.label = tr ("二维码已过期，点击二维码刷新", "QR code expired, click to refresh");
+                                            qr_picture.opacity = 0.2;
+                                            qr_status.label = tr ("二维码已过期，点击二维码刷新", "QR expired — tap QR to refresh");
                                         }
                                         return Source.REMOVE;
                                     });
@@ -802,7 +840,7 @@ namespace Muziko {
                     });
                 } catch (ServiceError e) {
                     var err = e.message;
-                    Idle.add (() => { if (alive && gen == my_gen) { qr_loading = false; qr_spinner.spinning = false; qr_picture.opacity = 1.0; qr_spinner.visible = false; qr_status.add_css_class ("error"); qr_status.label = err; } return Source.REMOVE; });
+                    Idle.add (() => { if (alive && gen == my_gen) { qr_loading = false; qr_spinner.spinning = false; if (qr_picture.paintable != null) qr_picture.opacity = 0.2; qr_spinner.visible = false; qr_status.add_css_class ("error"); qr_status.label = err; } return Source.REMOVE; });
                 }
             });
         }

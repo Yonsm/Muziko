@@ -16,154 +16,103 @@
 <p align="center">
   <a href="https://muziko.me">产品主页</a>
   · <a href="https://github.com/Yonsm/Muziko/releases/latest">版本下载</a>
-  · <a href="#快速开始">快速开始</a>
-  · <a href="#启动参数">启动参数</a>
-  · <a href="#访问鉴权">访问鉴权</a>
   · <a href="#多端应用">多端应用</a>
+  · <a href="#核心特性">核心特性</a>
+  · <a href="#快速上手">快速上手</a>
   · <a href="#远程服务">远程服务</a>
+  · <a href="#数据迁移">数据迁移</a>
+  · <a href="#源码构建">源码构建</a>
   · <a href="#相关文档">相关文档</a>
   · <a href="https://github.com/Yonsm/Muziko/issues">问题反馈</a>
 </p>
 
-Muziko（源自世界语 *muziko*「音乐」，寄托「世界大同，音律相融」的愿景与初心；中文名「众乐乐」化用自《孟子·梁惠王下》「独乐(yuè)乐(lè)，不如众乐(yuè)乐(lè)」）是纯 Go 编写的自托管个人音乐服务，内嵌单页 Web PWA；同时通过 `server/cmd/muziko-capi` 向 Apple、Android、Linux、Windows 原生客户端提供进程内共享内核，并支持原生客户端随时切换连接远程 Muziko Server（CLI 服务或 Android Daemon）。
+Muziko · 众乐乐（世界语 *muziko*「音乐」，世界大同，音律相融；独乐乐，不如众乐乐）是一款**全平台原生个人音乐播放器**，支持本地曲库、在线音乐、播客与网络电台，提供统一、轻快的原生体验。
 
-## 重要声明
-
-Muziko 不提供、不托管、不分发任何音视频内容：在线地址由各平台在运行时返回，内置清单仅为公开流与 RSS 的可选入口。账号与会员权益由用户自行提供，无会员则无法播放会员内容，本项目不含任何绕过付费的实现。详见[免责声明](DISCLAIMER.md)。
-
-## 特性
-
-- **单二进制服务**：`CGO_ENABLED=0` 静态编译，启动按内存和 CPU 自动适配常规 / 低内存档位（Linux ≤768 MB 或单核自动降档）。
-- **内置核心 + 远程服务双模**：四端原生 App 默认通过进程内 FFI/JNI 运行内置核心（零端口、离线可用），也支持在「关于 → 核心服务」一键切换连接远程 Server，共享远端曲库、会员与下载能力，并可直达远程 Web 页面。
-- **本地曲库**：支持 `mp3/flac/m4a/aac/ogg/opus/wav/ape` 与软链接，纯 Go 读取内嵌标签、封面及同目录 `.lrc` 歌词，支持手动重扫、下载去重入库与曲库文件删除（修改曲库仅主用户 `/` 可用）。
-- **动态音源引擎（`sources.json`）**：在线音乐、电台与播客统一由声明式 `sources.json` 驱动（支持 `-tags no_sources` 剔除内置源），默认按 `library → online → podcast → radio` 排列并由顶层 JSON 键顺序决定页签顺序；支持节点级 `disabled` 开关、草稿预览与排序删除、一键默认重置、直编与天书脱敏导出、`include`/`import` 组合继承，并可在「曲库」或「我的」搜索框粘贴配置链接、JSON 或天书（裸 Base16384 压缩串）实时热重载。
-- **在线音乐、歌单、播客与电台**：支持官方榜单、声明式在线/云端歌单浏览与跨平台单向推送（自定义歌单、曲库目录/全库及源歌单直推）、聚合搜索、跨源兜底、扫码 / WebView / Cookie 会员授权、播客单集与频道离线下载，以及粘贴 RSS / 音频流 / 清单链接解析收藏与断点续播。
-- **三类统一数据迁移**：用户数据（`muziko.json`）、平台账号（`muziko.vip`）与动态音源（`muziko.src`）彻底解耦独立收口，统一支持天书/JSON、局域网三合一双向扫码页（`/t/{token}`）、原生端 `muziko://` 一键拉起自动导入，以及在「曲库」或「我的」搜索框直接粘贴三类数据或链接导入。
-- **直连优先 + 自动代理**：音频和封面默认客户端直连，失败自动回退服务端流式转发。
-- **Web PWA 与协议插件**：双色系自动外观 + 5 套主题（瓷白 / 暗夜 / 翠微 / 森夜 / 素笺）、中英双语、离线外壳与键盘快捷键（`Space`、`←/→`、`Shift+←/→`、`Ctrl/⌘+↑/↓`、`M`、`L/Q`、`F`、`/`、`Esc`）；内置按需启用的 [R1](https://github.com/shj4588/Phicomm_R1_XiaoZhi_Client) 音箱兼容插件（`-r1`）与 MCP 协议插件（`-mcp`）。
-- **全端检查更新**：服务端提供 `GET /api/update` 与 C-ABI `check_update`（`latest.json` 与 GitHub Releases 双源容错，按平台/架构/包形态匹配产物）；Web、Android（含 TV）、Apple、Linux、Windows 均有静默红点提示与更新弹窗，Android 支持 APK 校验安装，Windows 支持单文件 `.exe` 经 SHA-256 校验原地替换。
-- **多端统一交互**：
-  - **点击曲目行**：榜单、曲库、歌单、收藏、历史与播客单集直接替换队列从第 N 首连播；在线搜索结果单曲插播（保原队列，插到下一位立即播放）；电台仅播放当前单台；点击正在播放的行进入播放页，暂停态直接恢复播放。
-  - **顶栏三横菜单与行尾 `…`**：顶栏与队列收口为三横（`☰`）菜单（刷新列表、播客/电台随机播放、中英文拼音升降序），内容行统一行尾 `…` 更多菜单与双层叠卡样式。
-  - **播客频道 `▶`**：进入频道并优先从上次播放且未听完的单集续播，否则播放最新未听一集。
-  - **底部播放条**：按钮顺序固定为 `歌词 | 队列 | ⏮ | ▶ | ⏭ | ♡ | 循环 | 倍速 | 定时 | 静音 | 音量`（仅桌面端显示静音与音量），按可用宽度依次收起 `音量 → 定时 → 倍速 → 循环 → 收藏 → 歌词`，保底保留 `队列 + 3 键主播控`；空队列时点击 `▶` 自动播放当前页内容（电台播首台，播客频道页进入首频道续播），仅列表为空时置灰禁用。
-
-## 快速开始
-
-在 **[最新版下载页](https://github.com/Yonsm/Muziko/releases/latest)** 的 **Assets** 中可直接下载各端安装包或服务端单二进制（附 `SHA256SUMS.txt` 校验），服务端二进制包括：
-
-- Linux：`muziko-server-linux-amd64`、`muziko-server-linux-arm64`、`muziko-server-linux-armv7`、`muziko-server-linux-mipsle`（OpenWrt / 小米路由器等软浮点 MIPS）
-- macOS / Windows：`muziko-server-macos-arm64`、`muziko-server-macos-amd64`、`muziko-server-windows-amd64.exe`、`muziko-server-windows-arm64.exe`
-
-或从源码编译运行（多端统一构建入口为根目录 `bash build.sh`）：
-
-```sh
-make -C server build
-./server/muziko -music /path/to/Music
-
-# 启用路径令牌鉴权（单令牌 / 多令牌，第 1 个为主权限 admin，其余为只读成员）
-./server/muziko -music /path/to/Music -token mySecret
-./server/muziko -music /path/to/Music -token adminSecret,friend1Secret,friend2Secret
-
-# 交叉编译多架构（dist/）
-make -C server cross
-```
-
-默认监听 `:8100`。若当前目录、家目录或程序目录存在 `ssl.crt` 与 `ssl.key`（或通过 `-crt`/`-key` 指定），自动以 HTTPS 启动。未配置 `-token` 且监听非本机回环地址时，启动日志会打印安全提醒。
-
-## 启动参数
-
-支持单横线或双横线参数，`./muziko -h` 查看当前版本与默认值：
-
-| 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| `-bind` | `:8100` | 监听地址或纯端口（如 `8888` 自动补为 `:8888`），支持 IPv4/IPv6 |
-| `-crt` / `-key` | 自动查找 | HTTPS 证书与私钥（`ssl.crt` / `ssl.key`） |
-| `-token` | 空 | 路径令牌鉴权：`adminTok[,tok2,tok3]`（第 1 个为主权限，其余只读，全端走 `/<token>/...`） |
-| `-data` | `<配置目录>/Muziko` | 数据目录 |
-| `-music` | 自动查找 | 本地曲库目录（未找到则创建 `~/Music`） |
-| `-cache` | `16`（低内存 `6`） | 内存 LRU 上限（MB） |
-| `-clients` | `8`（低内存 `4`） | 并发配额基数（当前用于约束下载并发上限 `min(2, clients-1)`） |
-| `-index` | `20000`（低内存 `10000`） | 本地曲库最大索引数 |
-| `-workers` | `4`（低内存 `2`） | 在线音源并发上限 |
-| `-r1` | 关闭 | 启用斐讯 R1 音箱兼容路由插件 |
-| `-mcp` | 关闭 | 启用 MCP 协议服务插件（设置 `MCP_ENDPOINT` 环境变量时自动启用） |
-| `--encode` | — | 将 `sources.json` 文件或 JSON 字符串编码为裸 Base16384 天书并退出 |
-| `--decode` | — | 将裸 Base16384 天书解码并格式化输出 JSON 后退出 |
-
-### 编译裁剪（`-tags`）
-
-默认编入内置 `sources.json` 与全部核心模块，可通过反向标签按需剔除：
-
-- `no_sources`：剔除内置默认 `sources.json`（仅保留本地曲库与热重载能力，运行期仍可通过 `<dataDir>/muziko.src` 或粘贴链接加载音源）
-- `no_store`：剔除进程内用户存储 `store`（CLI 与 `app-daemon` 默认启用）
-- `no_svr`：剔除 HTTP 服务，自动排除依赖它的 `web`、`r1` 与 `mcp`（四端原生 App 默认启用）
-- `no_web` / `no_r1` / `no_mcp`：分别剔除内嵌 Web PWA、R1 兼容接口或 MCP 协议插件
-- `no_tls`：默认忽略上游 HTTPS 证书校验（用于根证书过期的老旧 32 位 Android TV 等环境）
-
-```sh
-(cd server && go generate ./web && go build -tags "no_store,no_sources,no_r1" -o muziko ./cmd/muziko)
-```
-
-## 目录数据
-
-- **查找顺序**：`-music` / `-crt` / `-key` 按「参数 → 当前目录 → 家目录 → 程序目录」查找；数据目录按「`-data` → 系统配置目录 `Muziko/` → 程序目录 → 当前目录」解析。
-- **`muziko.json`**：全端通用的扁平个人数据（歌单、收藏、历史、队列、进度、偏好）；多令牌模式下非主令牌存为 `<token>.muziko.json`。Web 端默认存 `localStorage`，可在设置中通过 `/rpc/userdata_get` 与 `/rpc/userdata_put` 同步或导入导出。
-- **`muziko.cfg`**（原生端可选）：各端设备本地配置（本地曲库目录、窗口尺寸、菜单栏图标等，不同步；Android 使用系统 `SharedPreferences`）。
-- **`muziko.vip`**：与 `muziko.json` 同目录（`0600`），由 Go 内核单独存放平台会员凭据，不随个人数据导出。
-- **`muziko.remote`**（原生端可选）：记录远程服务连接地址（`0600`），切换回内置核心时自动清除。
-- **`muziko.src`**（可选）：放在配置目录中（`0600`），覆盖或通过 `include`/`import` 组合内置、本地与远程在线音乐、电台和播客配置；支持在「曲库」或「我的」搜索框粘贴 `http(s)://` 链接、JSON 或天书实时热更新（未声明 `include`/`import` 时默认追加合并）。
-- **`muziko.cache`**（自动生成）：本地曲库增量索引缓存，可随时删除重建。
-
-## 访问鉴权与接口
-
-配置 `-token` 后启用纯无状态**路径前缀鉴权**（彻底摆脱 HTTP Basic Auth 在 iOS PWA 中的兼容问题，无登录页、无 Cookie、无 302）：
-
-- **配置语法**：`-token adminTok,friend1Tok,friend2Tok`（逗号分隔，禁止含 `/` 或 `.`）。
-  - **全端统一前缀**：开启 `-token` 时，所有请求均以 `/<token>` 开头（Web / iOS PWA 直接访问 `https://host/<token>`，服务端动态生成对应 `start_url` 的 `manifest.webmanifest`；R1 音箱填 `http://host:8100/<token>/index.json`）；未携带有效令牌直接返回 `401`。
-  - **权限边界**：**第 1 个令牌为 admin（主权限）**，可管理共享会员凭据（`muziko.vip`）、热更新音源配置及修改本地曲库（重扫、下载、删除），个人数据读写 `muziko.json`；**其余令牌为只读成员**，共享已解锁的播放能力，写操作返回 `403`，个人数据按 `<token>.muziko.json` 隔离。
-- **核心端点**（剥离 `/<token>` 前缀后核心单层端点 + 更新接口 + 静态外壳）：
-  - `GET/POST /rpc/{op}`：Web 与原生远程核心共用的统一控制/数据口；
-  - `GET /api/update`：全端统一检查更新接口（`latest.json` + GitHub Releases 双源容错与产物匹配）；
-  - `GET/POST /t/{token}`：局域网双向数据迁移临时页（5 分钟有效，不暴露永久令牌）；
-  - `GET /pic?file=<rel>`：本地音频内嵌封面图；
-  - `GET /lib/<rel>`：本地曲库音频流（支持 Range）；
-  - `GET /net/<...>`：远程流代理（单段为电台/播客流，两段 `/net/<src>/<rid>` 为在线曲目直链/代理）；
-  - 可选协议插件：R1 音箱兼容路由（`api/r1.go`，`-r1` 开启、`-tags no_r1` 剔除）与 MCP 协议服务（`api/mcp.go`，`-mcp` 或 `MCP_ENDPOINT` 开启、`-tags no_mcp` 剔除）。
-- **公网提醒**：所有响应附带 `Referrer-Policy: no-referrer` 防止令牌外泄；远端流代理校验 `http/https` 协议、拦截本机回环与云元数据。对外网暴露时请务必配置 `-token` 与 HTTPS。
-
-## 部署
-
-内置脚本支持自动探测 `systemd` / `OpenWrt` / `miwifi`，也支持经 ADB 部署 Android 与 R1 守护服务：
-
-```sh
-bash server/deploy.sh root@host 密码 [音乐目录]
-```
+**下载即用，无需搭建服务器**：macOS、iOS、Windows、Linux、Android（含 TV）客户端均内置同一套纯 Go 核心，安装打开就能直接听本地与在线音乐。仅当你希望用浏览器访问（Web PWA）或在 NAS、路由器、旧手机上集中托管曲库供多设备共享时，才需要按需选用自托管服务端。
 
 ## 多端应用
 
-各原生播放器均通过 `server/cmd/muziko-capi`（`-tags no_svr`）进程内调用 Go 内核，同时支持切换连接远程 Server；Android 另提供独立 `app-daemon` 在手机/盒子端运行完整 HTTP 服务。平台说明见各自子目录：
+各平台均采用系统原生框架构建，零 Electron、零外部数据库，**只需下载你所用设备对应的单个安装包即可独立运行**：
 
-| 平台 | 状态 | 形态与技术栈 | 核心运行模式 | 文档 |
-| --- | --- | --- | --- | --- |
-| Server | 已验收 | 纯 Go 静态单二进制（CLI + 内嵌 Web PWA） | 独立 HTTP(S) 服务端（`-tags no_store`） | [server/README.md](server/README.md) |
-| Android | 已验收 | `app-daemon`（众乐源 / Muzikon 内嵌服务）+ `app-player`（纯 Kotlin，含 TV） | Daemon 提供 HTTP 服务；Player 内置 JNI + 可连远程 Server | [android/README.md](android/README.md) |
-| Apple | 已验收 | macOS 14+ / iOS 16+ / iPadOS 16+（Swift 6 + SwiftUI） | 内置 FFI 核心 + 可连远程 Server | [apple/README.md](apple/README.md) |
-| Linux | 已验收 | GTK4 + Vala + GStreamer + MPRIS2（`.deb` / AppImage） | 内置 C-ABI 核心 + 可连远程 Server | [linux/README.md](linux/README.md) |
-| Windows | 已验收 | Win32 + Direct2D + Media Foundation + SMTC（x64 / ARM64 便携版，全面对齐 macOS 交互/主题并支持单文件原地更新） | 内置 C-ABI 核心 + 可连远程 Server | [windows/README.md](windows/README.md) |
+| 平台 | 形态与技术栈 | 发行产物 | 平台文档 |
+| --- | --- | --- | --- |
+| **Apple**（macOS 14+ / iOS 16+ / iPadOS 16+） | Swift 6 + SwiftUI + AVFoundation，零第三方依赖 | `muziko-macos-*.zip`、`muziko-ios-*.ipa` | [apple/README.md](apple/README.md) |
+| **Windows**（Win10 1809+ / Win11，x64 & ARM64） | C++20 + Win32 + Direct2D + Media Foundation + SMTC，单文件免安装 | `muziko-windows-{amd64,arm64}.exe` | [windows/README.md](windows/README.md) |
+| **Linux**（x64） | Vala + GTK4 + GStreamer + MPRIS2，静态链接单二进制 | `muziko-linux-amd64.{deb,AppImage}` | [linux/README.md](linux/README.md) |
+| **Android**（手机 / 平板 / Android TV） | 纯 Kotlin 原生播放器，支持手机触控与 TV 遥控焦点导航 | `muziko-android-*.apk` | [android/README.md](android/README.md) |
+
+> **如果你还需要网页版（Web PWA）或家庭共享曲库（可选）**：
+> - **独立服务端（Server）**：纯 Go 单二进制（`muziko-server-*`，支持 Linux / OpenWrt / NAS / macOS / Windows），内置 Web PWA、路径令牌鉴权及 R1 / MCP 插件，详见 [server/README.md](server/README.md)。
+> - **Android 守护端（众乐源 / Muzikon）**：在旧手机或电视盒子上运行同一套 HTTP 服务与 Web PWA（`muziko-server-android-*.apk`），详见 [android/README.md](android/README.md)。
+
+## 核心特性
+
+- **全端原生、轻量开箱即用**：各端直接采用平台原生框架（SwiftUI / Win32 Direct2D / GTK4 / Kotlin），静态链接或内嵌同一套 Go 核心，无需额外运行环境或后端服务。
+- **本地曲库**：支持 `mp3/flac/m4a/aac/ogg/opus/wav/ape` 与软链接，纯 Go 读取内嵌标签、封面及同目录 `.lrc` 歌词，支持按目录筛选、手动重扫、下载去重入库与曲库管理。
+- **动态音源引擎（`sources.json`）**：在线音乐、播客与网络电台统一由声明式配置驱动，支持节点级开关、顶层键排位、草稿预览与排序删除、一键重置、`include`/`import` 组合继承，以及在「曲库」或「我的」搜索框粘贴配置链接、JSON 或天书（裸 Base16384 压缩串）实时热重载。
+- **在线音乐、歌单、播客与电台**：支持官方榜单、在线/云端歌单浏览与跨平台单向推送（自定义歌单、曲库目录/全库及源歌单直推）、多源聚合搜索与跨源并发兜底、扫码 / WebView / Cookie 会员授权与声明式凭据自动续期、播客单集与频道离线下载，以及粘贴 RSS / 音频流 / 清单链接解析收藏与断点续播。
+- **直连优先 + 自动代理 + 弱网续播**：音频与封面默认直连 CDN，直连失败自动回退流式代理，配合音质逐级降档、断网恢复自动续播与播放失败自动切歌，保证复杂网络下的稳定起播。
+- **统一设计语言与全端交互**：三系六态主题（绯红：瓷白 / 暗夜、翠微：翠微 / 森夜、曜金：素笺 / 曜石，均支持自动跟随系统外观）、中英双语、统一底部悬浮 Dock 与沉浸三栏播放页；跨端保持一致的列表连播、搜索单曲插播、播客智能续播、中英文拼音升降序排序、顶栏三横菜单与行尾 `…` 菜单。
+
+## 快速上手
+
+前往 **[最新版下载页](https://github.com/Yonsm/Muziko/releases/latest)** 的 **Assets**，直接下载你当前设备的安装包即可（附 `latest.json` SHA-256 校验）：
+
+- **macOS / iOS / iPadOS**：解压运行或自签安装，首次打开 `xattr` 解除隔离说明见 [apple/README.md](apple/README.md)。
+- **Windows**：下载单文件 `muziko-windows-amd64.exe`（或 ARM64 版）双击即用，详见 [windows/README.md](windows/README.md)。
+- **Linux**：安装 `.deb` 或直接运行 `.AppImage`，依赖说明见 [linux/README.md](linux/README.md)。
+- **Android / Android TV**：按设备架构安装 `muziko-android-arm64-v8a.apk` 或 `armeabi-v7a.apk`，详见 [android/README.md](android/README.md)。
 
 ## 远程服务
 
-Apple、Android（`app-player`）、Linux、Windows 四端原生 App 默认运行**内置核心**（无需启动服务端），也支持随时切换连接到任意远程 Muziko Server（包括电脑/NAS/路由器上的 CLI Server，或旧手机/盒子上运行的 Android `app-daemon`）：
+> 大多数用户直接安装上面的客户端即可完整使用，**无需部署服务端**。以下仅适用于希望用 NAS / 路由器 / 服务器 / 旧手机集中存放曲库、在浏览器使用 Web PWA 或让家人共享会员的可选进阶场景。
 
-1. **切换入口**：打开应用内 **「关于 / 应用信息」→「核心服务」→ 点击「切换」**。
-2. **输入地址**（支持 `[http://]host:port[/<token>]` 格式，省略协议默认补全 `http://`，留空确定即切回内置核心）：
-   - 无鉴权：`http://host:8100`（可省略协议写成 `host:8100`）
-   - 令牌鉴权：`http://host:8100/<token>`
-3. **运行机制与体验**：
-   - **透明转发**：原生 App 自身不开启监听端口，由 Go CAPI 统一将业务请求通过 `GET/POST /rpc/{op}` 与 `GET /pic` 转发至远端 Server，自动共享远端曲库、已登录会员与下载入库能力（权限遵循远端主/只读令牌边界）。
-   - **状态与直达**：远程模式下「应用信息」展示当前连接模式、远端运行时长与可点击的 **「远程网页 ↗」** 链接（自动携带对应账号路径）；同时隐藏本机曲库目录切换入口，避免误操作。
-   - **持久化与离线容错**：连接地址以 `0600` 权限保存在本地配置目录 `muziko.remote`，重启自动恢复；远端离线或慢连时提供超时降级、重试与一键切回内置核心。收藏、歌单、历史与播放进度保留在本机，切回内置核心不丢失。
+1. **部署服务端**：在目标设备运行 `muziko-server-*`（启动参数、`-token` 鉴权、自动 HTTPS 与一键部署见 [server/README.md](server/README.md)），或在旧手机 / 盒子上安装 **众乐源**（`muziko-server-android-*.apk`）。
+2. **浏览器直接访问**：打开 `http://host:8100`（开启鉴权为 `http://host:8100/<token>`）即可使用内嵌 Web PWA 并安装到主屏。
+3. **原生客户端按需切换**：在任意桌面/移动 App 内打开 **「关于 / 应用信息」→「核心服务」→「切换」**，输入 `[http://]host:port[/<token>]` 即可透明共享远端曲库、会员与下载能力（留空确定随时切回内置核心）；连接地址保存在本地 `muziko.remote`（`0600`），本地收藏、歌单与播放进度不受影响。
+
+## 数据迁移
+
+全端将个人数据、平台凭据与动态音源彻底解耦，并统一支持 **天书 / JSON 导入导出**、**局域网三合一双向扫码（`/t/{token}`）**、原生端 **`muziko://` 一键拉起导入**，以及在「曲库」或「我的」搜索框直接粘贴数据或链接导入：
+
+| 文件 | 作用 | 说明 |
+| --- | --- | --- |
+| `muziko.json` | 个人数据 | 全端通用的扁平 JSON（歌单、收藏、历史、队列、进度、偏好） |
+| `muziko.vip` | 平台凭据 | `0600` 独立存放会员凭据，不随个人数据导出 |
+| `muziko.src` | 动态音源 | `0600` 覆盖或组合内置、本地与远程在线音乐/播客/电台配置，支持热重载 |
+| `muziko.cfg` | 设备配置 | 各端本地偏好（曲库目录、窗口尺寸、托盘/菜单栏等，不同步；Android 存 `SharedPreferences`） |
+| `muziko.remote` | 远程地址 | `0600` 仅在连接自托管服务端时记录地址，切回内置核心自动清除 |
+| `muziko.cache` | 曲库索引 | 自动生成的本地音频增量索引缓存，可随时删除重建 |
+
+各平台具体数据目录路径见对应子目录 README；服务端目录查找优先级与多令牌成员隔离见 [server/README.md](server/README.md)。
+
+## 源码构建
+
+```text
+Muziko/
+├── server/     # 纯 Go 共享核心（C-ABI / JNI）、独立 HTTP(S) Server 与内嵌 Web PWA
+├── apple/      # macOS / iOS / iPadOS 原生 SwiftUI 客户端
+├── windows/    # Windows x64 / ARM64 原生 Win32 + Direct2D 客户端
+├── linux/      # Linux GTK4 + Vala 原生客户端（.deb / AppImage）
+├── android/    # Android 手机/平板/TV 播放器（app-player）与可选守护端（app-daemon）
+├── docs/       # 产品、架构、数据契约、视觉设计、音源与安全规范文档
+├── build.sh    # 全端统一本地构建入口
+└── verify.sh   # 提交边界、卫生扫描与发版预检脚本
+```
+
+根目录 `build.sh` 提供统一本地构建入口（产物默认输出至 `dist/`，版本号由 `version.sh` 自动解析）：
+
+```sh
+# 构建当前系统支持的全部端
+bash build.sh
+
+# 按需指定目标（支持 macos | ios | apple | windows | linux | android | server | server-cross）
+bash build.sh macos
+bash build.sh windows
+bash build.sh server
+```
+
+各平台详细编译环境、签名配置与校验流程请查阅对应子目录 README。
 
 ## 第三方组件
 
@@ -171,7 +120,7 @@ Apple、Android（`app-player`）、Linux、Windows 四端原生 App 默认运�
 | --- | --- | --- |
 | [hls.js](https://github.com/video-dev/hls.js) | Web 端 HLS 播放（运行时按需加载） | Apache-2.0 |
 
-客户端使用各平台系统框架（GTK4 / GStreamer / SwiftUI / Win32 / Android Framework），随系统分发，不随本项目再分发。
+各原生客户端均使用系统自带框架（SwiftUI / Win32 / GTK4 / GStreamer / Android Framework），随系统分发，不随本项目再分发。
 
 ## 相关文档
 
@@ -182,8 +131,13 @@ Apple、Android（`app-player`）、Linux、Windows 四端原生 App 默认运�
 - [音源配置](docs/SOURCE.md)：声明式 `sources.json` 语法、热重载与天书编解码
 - [插件扩展](docs/PLUGIN.md)：外部签名/远程适配、HTTP 路由插件与编译期裁剪
 - [安全说明](docs/SECURITY.md)：音源信任边界、公网部署与软链接注意事项
-- [更新日志](CHANGELOG.md)：各模块核心变更记录
+- [验收清单](docs/VERIFY.md)：全端功能与发布前人工/自动化核对清单
+- [更新日志](CHANGELOG.md)：各版本全端变更记录
+
+## 重要声明
+
+Muziko 不提供、不托管、不分发任何音视频内容：在线地址由各平台在运行时返回，内置清单仅为公开流与 RSS 的可选入口。账号与会员权益由用户自行提供，无会员则无法播放会员内容，本项目不含任何绕过付费的实现。详见[免责声明](DISCLAIMER.md)。
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 Yonsm，使用前请阅读[免责声明](DISCLAIMER.md)。
+[MIT](LICENSE) © 2026 Yonsm。

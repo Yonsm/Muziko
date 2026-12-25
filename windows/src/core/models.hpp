@@ -250,7 +250,7 @@ struct TrackItem {
   std::string source_badge() const {
     if (kind == "radio") return source.empty() ? tr_u8("电台", "Radio") : lookup_source_name(source, "radio");
     if (kind == "podcast") return source.empty() ? tr_u8("播客", "Podcast") : lookup_source_name(source, "podcast");
-    if (kind == "library") return tr_u8("曲库", "Lib");
+    if (kind == "library") return tr_u8("曲库", "Library");
     return provider_short_name(source);
   }
 
@@ -266,7 +266,7 @@ struct TrackItem {
       }
       if (!country.empty()) parts.push_back(country);
       if (!tags.empty()) parts.push_back(tags);
-      if (parts.empty()) parts.push_back(tr_u8("网络电台", "Internet Radio"));
+      if (parts.empty()) parts.push_back(tr_u8("网络电台", "Radio"));
     } else if (kind == "podcast") {
       if (!artist.empty()) parts.push_back(artist);
       if (!pub_date.empty()) parts.push_back(pub_date);
@@ -675,11 +675,15 @@ struct UpdateInfo {
   std::string current_version, latest_version, published_at, release_notes, release_url, download_url, asset_name, sha256;
 
   bool can_in_place_exe_update() const {
-    auto path = download_url.substr(0, download_url.find_first_of("?#"));
-    if (path.size() < 4) return false;
-    auto tail = path.substr(path.size() - 4);
-    for (char& c : tail) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return tail == ".exe";
+    if (download_url.empty()) return false;
+    auto ends_exe = [](const std::string& raw) {
+      auto path = raw.substr(0, raw.find_first_of("?#"));
+      if (path.size() < 4) return false;
+      auto tail = path.substr(path.size() - 4);
+      for (char& c : tail) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      return tail == ".exe";
+    };
+    return ends_exe(asset_name) || ends_exe(download_url);
   }
 };
 

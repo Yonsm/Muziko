@@ -94,6 +94,9 @@ class MuzikoClient {
   };
   bool manage_sources(const SourcesRequest& req, SourcesResult& out, std::string& err);
   bool check_update(bool force, UpdateInfo& out, std::string& err);
+
+  bool download_update(const std::string& url, const std::string& dest_path,
+                       const std::string& sha256, std::string& err);
 };
 
 }  // namespace muziko

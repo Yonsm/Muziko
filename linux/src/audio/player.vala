@@ -24,6 +24,7 @@ namespace Muziko {
         public uint play_generation { get { return play_seq; } }
         public double volume { get { return user_store.volume; } }
         public GenericArray<VIPStatus> vips { get; private set; default = new GenericArray<VIPStatus> (); }
+        public bool vips_loaded { get; private set; default = false; }
         public string active_playlist_key { get; set; default = ""; }
         public string loading_playlist_key { get; set; default = ""; }
         public string queue_sort_mode = "";
@@ -48,6 +49,7 @@ namespace Muziko {
         private double last_non_zero_vol = 0.85;
         private uint progress_timer_id = 0;
         private uint sleep_timer_id = 0;
+        private uint gst_init_timer_id = 0;
         private ulong bus_msg_handler_id = 0;
         private ulong source_setup_handler_id = 0;
         private uint stall_timer_id = 0;
@@ -93,7 +95,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (loading_playlist_key == pl_key) { loading_playlist_key = ""; playlist_loading_changed (); }
                         if (is_shutdown || seq != play_seq) return Source.REMOVE;
-                        if (tracks.length == 0) { toast_requested (source == "_libdir" ? tr ("该目录暂无曲目", "No tracks in this folder") : tr ("该歌单暂无曲目", "No tracks in this playlist"), false); return Source.REMOVE; }
+                        if (tracks.length == 0) { toast_requested (source == "_libdir" ? tr ("该目录暂无曲目", "No tracks in this folder") : tr ("该歌单暂无曲目", "Playlist is empty"), false); return Source.REMOVE; }
                         tracks = UserStore.sort_tracks (tracks, sort);
                         play_list (tracks, 0);
                         active_playlist_key = pl_key;
@@ -107,7 +109,7 @@ namespace Muziko {
                     Idle.add (() => {
                         if (loading_playlist_key == pl_key) { loading_playlist_key = ""; playlist_loading_changed (); }
                         if (is_shutdown || seq != play_seq) return Source.REMOVE;
-                        toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
+                        toast_requested (err.length > 0 ? err : tr ("加载失败", "Load failed"), true);
                         return Source.REMOVE;
                     });
                 }
@@ -116,6 +118,7 @@ namespace Muziko {
 
         public void update_vips (GenericArray<VIPStatus> list) {
             vips = list;
+            vips_loaded = true;
             vips_changed ();
         }
 
@@ -139,7 +142,11 @@ namespace Muziko {
             this.speed_idx = AppConfig.speed_index (cfg.playback_rate);
             this.last_non_zero_vol = store.volume > 0.01 ? store.volume : 0.85;
 
-            init_gstreamer ();
+            gst_init_timer_id = Timeout.add (300, () => {
+                gst_init_timer_id = 0;
+                if (!is_shutdown) ensure_gstreamer ();
+                return Source.REMOVE;
+            });
             progress_timer_id = Timeout.add (250, on_progress_tick);
             net_handler_id = NetworkMonitor.get_default ().network_changed.connect ((avail) => {
                 if (avail && waiting_network_resume && wants_play && user_store.queue_index >= 0) {
@@ -159,7 +166,7 @@ namespace Muziko {
             uint timeout = (cur != null && (cur.kind == "podcast" || cur.kind == "radio")) ? 30 : 12;
             stall_timer_id = Timeout.add_seconds (timeout, () => {
                 stall_timer_id = 0;
-                if (seq == play_seq && wants_play && is_buffering) handle_playback_failure (seq, tr ("缓冲超时", "Buffering timeout"));
+                if (seq == play_seq && wants_play && is_buffering) handle_playback_failure (seq, tr ("缓冲超时", "Buffering timed out"));
                 return Source.REMOVE;
             });
         }
@@ -186,6 +193,7 @@ namespace Muziko {
             }
             if (progress_timer_id > 0) { Source.remove (progress_timer_id); progress_timer_id = 0; }
             if (sleep_timer_id > 0) { Source.remove (sleep_timer_id); sleep_timer_id = 0; }
+            if (gst_init_timer_id > 0) { Source.remove (gst_init_timer_id); gst_init_timer_id = 0; }
             if (playbin != null) {
                 if (source_setup_handler_id > 0) {
                     SignalHandler.disconnect (playbin, source_setup_handler_id);
@@ -207,7 +215,11 @@ namespace Muziko {
             shutdown ();
         }
 
-        private void init_gstreamer () {
+        private void ensure_gstreamer () {
+            if (gst_init_timer_id > 0) { Source.remove (gst_init_timer_id); gst_init_timer_id = 0; }
+            if (playbin != null || is_shutdown) return;
+            unowned string[]? argv = null;
+            Gst.init (ref argv);
             playbin = Gst.ElementFactory.make ("playbin", "muziko-playbin");
             if (playbin == null) {
                 warning ("无法创建 GStreamer playbin");
@@ -531,7 +543,7 @@ namespace Muziko {
             queue_sort_mode = "";
             user_store.save_queue ();
             queue_updated ();
-            toast_requested (tr ("已随机打乱播放队列", "Queue shuffled"), false);
+            toast_requested (tr ("已随机打乱待播队列", "Queue shuffled"), false);
         }
 
         public void sort_queue (string mode) {
@@ -583,6 +595,7 @@ namespace Muziko {
         }
 
         public void play_index (int idx) {
+            ensure_gstreamer ();
             waiting_network_resume = false;
             if (idx < 0 || idx >= user_store.queue.length) return;
             save_current_progress (true);
@@ -644,7 +657,7 @@ namespace Muziko {
                     if (uri != null && uri.length > 0) {
                         start_playbin_uri (seq, uri, headers);
                     } else {
-                        handle_playback_failure (seq, err_msg ?? tr ("播放地址解析失败", "Failed to resolve stream URL"));
+                        handle_playback_failure (seq, err_msg ?? tr ("未获取到播放地址", "Failed to resolve playback URL"));
                     }
                     return Source.REMOVE;
                 });
@@ -700,6 +713,7 @@ namespace Muziko {
         }
 
         private void start_playbin_uri (uint seq, string uri, HashTable<string, string>? headers = null) {
+            ensure_gstreamer ();
             if (playbin == null || seq != play_seq || !wants_play || current_track () == null) return;
 
             reset_pipeline ();
@@ -730,6 +744,7 @@ namespace Muziko {
                 if (user_store.queue.length > 0) play_index (0);
                 return;
             }
+            ensure_gstreamer ();
             if (playbin == null) return;
             wants_play = true;
             if (active_uri.length == 0 || active_bus_gen != play_seq) {
@@ -861,6 +876,8 @@ namespace Muziko {
         }
 
         public void set_speed (double spd) {
+            var cur = current_track ();
+            if (cur != null && cur.kind == "radio") return;
             speed_idx = AppConfig.speed_index (spd);
             double resolved = current_speed ();
             config.playback_rate = resolved;
@@ -908,7 +925,7 @@ namespace Muziko {
             config.audio_quality = q;
             ConfigStore.save (config);
             track_changed ();
-            toast_requested (tr (@"音质已切换：$(q.label ())", @"Audio quality: $(q.label ())"), false);
+            toast_requested (tr (@"音质已切换：$(q.label ())", @"Quality: $(q.label ())"), false);
         }
 
         public void reload_settings () {
@@ -973,7 +990,7 @@ namespace Muziko {
             }
             if (sleep_minutes > 0) {
                 sleep_end_unix = new DateTime.now_utc ().to_unix () + sleep_minutes * 60;
-                toast_requested (tr (@"$sleep_minutes 分钟后自动暂停", @"Sleep timer set for $sleep_minutes min"), false);
+                toast_requested (tr (@"$sleep_minutes 分钟后自动暂停", @"Pause in $sleep_minutes min"), false);
                 sleep_timer_id = Timeout.add_seconds (1, () => {
                     if (sleep_remaining_secs () <= 0) {
                         sleep_minutes = 0;
@@ -1156,7 +1173,7 @@ namespace Muziko {
                     clear_stall_timer ();
                     var eos_t = current_track ();
                     if (eos_t != null && (eos_t.kind == "radio" || (duration > 20.0 && position > 1.0 && position < duration - 10.0 && position < duration * 0.95))) {
-                        handle_playback_failure (gen, eos_t.kind == "radio" ? tr ("直播流中断", "Live stream interrupted") : tr ("音频流提前中断", "Audio stream ended unexpectedly"));
+                        handle_playback_failure (gen, eos_t.kind == "radio" ? tr ("直播流中断", "Live stream interrupted") : tr ("音频流提前中断", "Stream ended prematurely"));
                         break;
                     }
                     save_current_progress (true);
@@ -1192,7 +1209,7 @@ namespace Muziko {
                 waiting_network_resume = true;
                 is_buffering = false;
                 playback_state_changed ();
-                toast_requested (tr ("网络已断开，恢复后自动续播", "Network disconnected, will resume when back online"), true);
+                toast_requested (tr ("网络已断开，恢复后自动续播", "Network offline — will resume when back online"), true);
                 return;
             }
 
@@ -1210,7 +1227,7 @@ namespace Muziko {
                 if (retry_stage < 2 && !user_store.force_proxy) {
                     retry_stage = 2;
                     var q = (track.kind == "online" && config.audio_quality == AudioQuality.LOSSLESS) ? AudioQuality.HIGH : config.audio_quality;
-                    toast_requested (q != config.audio_quality ? tr ("直连失败，正在切换代理并临时降为高品…", "Direct stream failed, switching to proxy (High)…") : tr ("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"), false);
+                    toast_requested (q != config.audio_quality ? tr ("直连失败，正在切换代理并临时降为高品…", "Direct failed, falling back to proxy (High)…") : tr ("直连失败，正在切换代理回退…", "Direct stream failed, falling back to proxy…"), false);
                     dispatch_retry (track, q, true, true, tr ("代理回退失败", "Proxy fallback failed"));
                     return;
                 }

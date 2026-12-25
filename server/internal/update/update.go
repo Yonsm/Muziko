@@ -25,14 +25,15 @@ import (
 const (
 	EnvUpdateURL      = "MUZIKO_UPDATE_URL"
 	DefaultCacheTTL   = 6 * time.Hour
-	LatestJSONTimeout = 6 * time.Second
-	GitHubAPITimeout  = 8 * time.Second
+	LatestJSONTimeout = 7 * time.Second
+	GitHubAPITimeout  = 7 * time.Second
 	maxResponseBytes  = 2 << 20
 )
 
 var (
 	DefaultLatestJSONURL   = config.RepoURL + "/releases/latest/download/latest.json"
 	DefaultGitHubLatestAPI = "https://api.github.com/repos/" + config.RepoSlug + "/releases/latest"
+	DefaultGitHubProxy     = "https://gh-proxy.com/"
 	ErrRateLimited         = errors.New("版本检查请求过于频繁，请稍后重试")
 
 	platformAliases = map[string]string{
@@ -47,15 +48,15 @@ var (
 		"armv7": "armv7", "arm": "armv7", "armeabi": "armv7", "armeabi-v7a": "armv7", "armhf": "armv7",
 		"mipsle": "mipsle", "mipsel": "mipsle", "universal": "universal", "fat": "universal", "all": "universal",
 	}
-	pkgSuffixes     = []string{".tar.gz", ".tgz", ".appimage", ".deb", ".apk", ".dmg", ".exe", ".zip", ".ipa", ".msi", ".pkg"}
+	pkgSuffixes     = []string{".appimage", ".deb", ".apk", ".dmg", ".exe", ".zip", ".ipa"}
 	ignoredSuffixes = []string{".txt", ".sha256", ".sha256sum", ".sig", ".asc", ".json", ".md", ".yml", ".yaml"}
-	pkgOSHint       = map[string]string{"exe": "windows", "msi": "windows", "dmg": "macos", "pkg": "macos", "ipa": "ios", "apk": "android", "deb": "linux", "appimage": "linux"}
+	pkgOSHint       = map[string]string{"exe": "windows", "dmg": "macos", "ipa": "ios", "apk": "android", "deb": "linux", "appimage": "linux"}
 	noArchScore     = map[string]int{"universal": 40, "arm64": 20, "amd64": 15}
 	iosBonus        = []struct{ k string; s int }{{"distribution", 15}, {"device", 10}, {"unsigned", 1}}
 	pkgPrefs        = map[string]map[string]int{
-		"windows": {"exe": 30, "msi": 25, "zip": 10}, "macos": {"dmg": 30, "zip": 20, "pkg": 10},
-		"linux": {"appimage": 30, "deb": 25, "tar.gz": 10}, "android": {"apk": 30}, "ios": {"ipa": 30},
-		"server": {"": 30, "tar.gz": 20, "zip": 15, "exe": 10, "apk": 5},
+		"windows": {"exe": 30}, "macos": {"zip": 30, "dmg": 20},
+		"linux": {"appimage": 30, "deb": 25}, "android": {"apk": 30}, "ios": {"ipa": 30},
+		"server": {"": 30, "exe": 10, "apk": 5},
 	}
 )
 
@@ -171,6 +172,11 @@ func (c *Checker) getRelease(ctx context.Context, force bool) (ReleaseInfo, erro
 			latestURL := cmp.Or(strings.TrimSpace(c.cfg.LatestJSONURL), strings.TrimSpace(os.Getenv(EnvUpdateURL)), DefaultLatestJSONURL)
 			rel, err := c.fetchAndParse(fetchCtx, c.latestClient, c.cfg.LatestTimeout, latestURL, "application/json", false)
 			if err != nil {
+				if proxyURL := githubProxyURL(latestURL); proxyURL != "" {
+					rel, err = c.fetchAndParse(fetchCtx, c.latestClient, c.cfg.LatestTimeout, proxyURL, "application/json", false)
+				}
+			}
+			if err != nil {
 				ghURL := cmp.Or(strings.TrimSpace(c.cfg.GitHubAPIURL), DefaultGitHubLatestAPI)
 				rel, err = c.fetchAndParse(fetchCtx, c.githubClient, c.cfg.GitHubTimeout, ghURL, "application/vnd.github+json", true)
 			}
@@ -214,6 +220,13 @@ func (c *Checker) fetchAndParse(ctx context.Context, cli *http.Client, timeout t
 	if err != nil { return ReleaseInfo{}, err }
 	if isGH { rawURL = "" }
 	return parseRelease(body, rawURL, isGH)
+}
+func githubProxyURL(rawURL string) string {
+	raw := strings.TrimSpace(rawURL)
+	if len(raw) > 19 && strings.EqualFold(raw[:19], "https://github.com/") {
+		return DefaultGitHubProxy + raw
+	}
+	return ""
 }
 func strOf(m map[string]any, keys ...string) string {
 	for _, k := range keys { if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" { return strings.TrimSpace(s) } }
@@ -334,8 +347,9 @@ func matchAsset(assets []Asset, platform, arch, packageType, hostPlat, normHostA
 		if low == "" || a.DownloadURL == "" || slices.ContainsFunc(ignoredSuffixes, func(s string) bool { return strings.HasSuffix(low, s) }) { continue }
 		toks := strings.FieldsFunc(low, func(r rune) bool { return strings.ContainsRune("-_./", r) })
 		aPlat, aOS, aArch, aPkg := classifyAsset(a, low, toks)
-		if aPlat != targetPlat || (targetPkg != "" && aPkg != targetPkg) || (targetPlat == "server" && targetServerOS != "" && aOS != "" && aOS != targetServerOS) { continue }
+		if aPlat != targetPlat || (targetPlat == "server" && targetServerOS != "" && aOS != "" && aOS != targetServerOS) { continue }
 		score := 100 + pkgPrefs[targetPlat][aPkg]
+		if targetPkg != "" && aPkg == targetPkg { score += 80 }
 		if targetArch != "" {
 			if aArch == targetArch { score += 100 } else if aArch == "universal" { score += 60 } else if targetArch == "universal" && aArch != "" { score += 20 } else if aArch == "" && (targetPlat == "ios" || targetPlat == "web") { score += 50 } else { continue }
 		} else if aArch == "universal" { score += 40 } else if targetPlat == hostPlat && normHostArch != "" && aArch == normHostArch { score += 35 } else if s := noArchScore[aArch]; s > 0 { score += s } else if aArch != "" { score += 10 }
@@ -353,9 +367,7 @@ func normalizePlatform(raw string) (string, string) {
 	for _, pfx := range []string{"server-", "server_"} { if rest, ok := strings.CutPrefix(low, pfx); ok { return "server", platformAliases[rest] } }
 	return "", ""
 }
-func normalizePkg(raw string) string {
-	if low := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), "."); low == "tgz" { return "tar.gz" } else { return low }
-}
+func normalizePkg(raw string) string { return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), ".") }
 func classifyAsset(a Asset, low string, toks []string) (plat, osHint, arch, pkg string) {
 	if pkg = normalizePkg(a.PackageType); pkg == "" { for _, s := range pkgSuffixes { if strings.HasSuffix(low, s) { pkg = normalizePkg(s); break } } }
 	arch = archAliases[strings.ToLower(strings.TrimSpace(a.Arch))]

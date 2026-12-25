@@ -2,10 +2,11 @@
 <gresources>
   <gresource prefix="/me/muziko/linux">
     <file>themes/base.css</file>
-    <file>themes/porcelain.css</file>
-    <file>themes/mint.css</file>
     <file>themes/paper.css</file>
+    <file>themes/gold.css</file>
+    <file>themes/porcelain.css</file>
     <file>themes/obsidian.css</file>
+    <file>themes/mint.css</file>
     <file>themes/forest.css</file>
     <file>icons/scalable/actions/mz-music-symbolic.svg</file>
     <file>icons/scalable/actions/mz-globe-symbolic.svg</file>

@@ -516,7 +516,7 @@ public struct NowPlayingSheetView: View {
             toolTileButton(symbol: "gauge.with.needle", label: speedLabel, active: speedActive, disabled: isLive, height: tileHeight, helpText: isLive ? tr("直播流不支持倍速", "Speed unavailable for live stream") : tr("切换播放倍速", "Switch playback speed")) {
                 guard !isLive else { return }
                 let r = player.cyclePlaybackRate()
-                state.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
+                state.showToast(tr("倍速 \(DockPlayerConsole.speedText(rate: r, isLive: false))", "Speed \(DockPlayerConsole.speedText(rate: r, isLive: false))"))
             }
         }
         if missSleep {
@@ -622,7 +622,7 @@ public struct NowPlayingSheetView: View {
     private func sleepTimerTile(label: String, active: Bool, height: CGFloat) -> some View {
         toolTileButton(symbol: "moon.zzz", label: label, active: active, height: height, helpText: tr("设置睡眠定时", "Sleep timer")) {
             let mins = player.cycleSleepTimer()
-            state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+            state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Pause in \(mins) min"))
         }
     }
 
@@ -1075,9 +1075,9 @@ private struct NowPlayingLyricsPanel: View {
                 return ("mic", tr("播客收听中", "Listening to Podcast"), tr("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resume"))
             }
             if !cur.album.isEmpty {
-                return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("专辑：\(cur.album)", "Album: \(cur.album)"))
+                return ("muziko.music", tr("暂无同步歌词", "No Synced Lyrics"), tr("专辑：\(cur.album)", "Album: \(cur.album)"))
             }
-            return ("muziko.music", tr("暂无同步歌词", "No lyrics"), tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable"))
+            return ("muziko.music", tr("暂无同步歌词", "No Synced Lyrics"), tr("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable"))
         }()
 
         return VStack(spacing: 10) {
@@ -1289,11 +1289,11 @@ private struct MuzikoTrackModalsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(item: $addToPlaylistTrack) { track in
+            .sheet(item: $addToPlaylistTrack) { track in
                 AddToPlaylistModal(pal: pal, track: track, onClose: { addToPlaylistTrack = nil })
                     .environmentObject(state)
             }
-            .fullScreenCover(item: $trackInfoTarget) { track in
+            .sheet(item: $trackInfoTarget) { track in
                 TrackInfoSheet(
                     pal: pal,
                     track: track,
@@ -1318,6 +1318,7 @@ struct AddToPlaylistModal: View {
 
     let pal: WebPalette
     let track: TrackItem?
+    var onBusyChange: ((Bool) -> Void)? = nil
     var onCreated: ((PlaylistInfo) -> Void)? = nil
     let onClose: () -> Void
 
@@ -1340,7 +1341,7 @@ struct AddToPlaylistModal: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             #if os(iOS)
-            MuzikoModalHeader(title: track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), pal: pal, onClose: onClose)
+            MuzikoModalHeader(title: track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), pal: pal, closeDisabled: isSubmitting, onClose: { if !isSubmitting { onClose() } })
             #endif
 
             Text(promptText)
@@ -1412,13 +1413,17 @@ struct AddToPlaylistModal: View {
                 .background(pal.bg, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(pal.lineStrong, lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .simultaneousGesture(TapGesture().onEnded { isNameFocused = true })
+                .allowsHitTesting(!isSubmitting)
+                .simultaneousGesture(TapGesture().onEnded { if !isSubmitting { isNameFocused = true } })
                 .focused($isNameFocused)
                 .onSubmit { createAndAdd() }
 
             HStack(spacing: 8) {
                 Spacer()
-                MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .md, action: onClose)
+                MuzikoBtn(tr("取消", "Cancel"), pal: pal, variant: .secondary, size: .md) {
+                    if !isSubmitting { onClose() }
+                }
+                .disabled(isSubmitting)
                 MuzikoBtn(track == nil ? tr("创建", "Create") : tr("新建并加入", "Create & Add"), pal: pal, variant: .primary, size: .md) { createAndAdd() }
                     .disabled(!canCreate)
             }
@@ -1427,6 +1432,8 @@ struct AddToPlaylistModal: View {
         .padding(.top, 18)
         .padding(.bottom, 22)
         .muzikoModalCard(pal: pal, state: state)
+        .interactiveDismissDisabled(isSubmitting)
+        .onValueChange(of: isSubmitting) { onBusyChange?($0) }
         .onAppear {
             #if os(macOS)
             DispatchQueue.main.async { isNameFocused = true }

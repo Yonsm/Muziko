@@ -72,7 +72,6 @@ namespace Muziko {
         private bool podcast_unheard_only = false;
         private int drag_from_idx = -1;
         private bool updating_vol = false;
-        private uint close_timer_id = 0;
         private bool sheet_open = false;
 
         public signal void add_to_playlist_requested (TrackItem track);
@@ -148,7 +147,6 @@ namespace Muziko {
         }
 
         public override void dispose () {
-            if (close_timer_id > 0) { Source.remove (close_timer_id); close_timer_id = 0; }
             toast_host.detach ();
             foreach (ulong id in sig_ids) {
                 if (id > 0) controller.disconnect (id);
@@ -170,7 +168,6 @@ namespace Muziko {
         }
 
         public void open_sheet (string target_pane = "cover") {
-            if (close_timer_id > 0) { Source.remove (close_timer_id); close_timer_id = 0; }
             sheet_open = true;
             can_target = true;
             visible = true;
@@ -180,8 +177,8 @@ namespace Muziko {
             sync_volume ();
             sync_sleep ();
             switch_pane (target_pane, true);
+            add_css_class ("open");
             open_state_changed (true);
-            Idle.add (() => { if (sheet_open) add_css_class ("open"); return Source.REMOVE; });
         }
 
         public void close_sheet () {
@@ -190,11 +187,8 @@ namespace Muziko {
             can_target = false;
             toast_host.set_active (false);
             remove_css_class ("open");
+            visible = false;
             open_state_changed (false);
-            var s = Gtk.Settings.get_default ();
-            if (s != null && !s.gtk_enable_animations) { visible = false; return; }
-            if (close_timer_id > 0) Source.remove (close_timer_id);
-            close_timer_id = Timeout.add (180, () => { close_timer_id = 0; if (!sheet_open) visible = false; return Source.REMOVE; });
         }
 
         public void set_layout_width (int w, int h) {
@@ -206,6 +200,7 @@ namespace Muziko {
             int ch = h > 0 ? int.max (360, h) : 620;
             cur_cw = cw;
             cur_ch = int.max (240, ch - (w < 720 ? 228 : 156));
+            np_columns.margin_bottom = w < 720 ? 192 : 108;
             toast_host.overlay.margin_start = 0;
             toast_host.overlay.margin_end = 0;
             toast_host.overlay.margin_top = 0;
@@ -382,7 +377,7 @@ namespace Muziko {
             lbl_title.ellipsize = Pango.EllipsizeMode.END;
             lbl_title.add_css_class ("mz-brand-title");
 
-            lbl_sub = new Gtk.Label (tr ("选择曲目、播客或电台开始聆听", "Pick a song, podcast, or radio station to start"));
+            lbl_sub = new Gtk.Label (tr ("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station"));
             lbl_sub.xalign = 0.5f;
             lbl_sub.halign = Gtk.Align.CENTER;
             lbl_sub.justify = Gtk.Justification.CENTER;
@@ -558,7 +553,7 @@ namespace Muziko {
         private void on_playlist_current () {
             var cur = controller.current_track ();
             if (cur != null && cur.kind != "radio") add_to_playlist_requested (cur.copy ());
-            else if (cur == null) controller.toast_requested (tr ("当前未在播放", "Nothing is playing"), false);
+            else if (cur == null) controller.toast_requested (tr ("当前未在播放", "Nothing playing"), false);
         }
 
         private Gtk.Button make_tool_card (string icon_name, string text, out Gtk.Label out_lbl, out Gtk.Image out_ico) {
@@ -635,7 +630,7 @@ namespace Muziko {
             TrackRow.clear_box (meta_tags);
             if (cur == null) {
                 lbl_title.label = tr ("未在播放", "Not Playing");
-                lbl_sub.label = tr ("选择曲目、播客或电台开始聆听", "Pick a song, podcast, or radio station to start");
+                lbl_sub.label = tr ("选择曲目、播客或电台开始聆听", "Pick a track, podcast, or radio station");
                 big_cover.set_cover_url ("", "");
                 ed_btn_dl.visible = false;
                 ed_btn_del.visible = false;
@@ -666,7 +661,7 @@ namespace Muziko {
                 add_meta_tag (controller.config.audio_quality.label ());
                 if (cur.vip_tag.length > 0) add_meta_tag (cur.vip_tag);
             } else if (cur.kind == "radio") {
-                add_meta_tag (tr ("实时直播", "LIVE"));
+                add_meta_tag (tr ("实时直播", "Live"));
             } else if (cur.kind == "library" && cur.dir.length > 0) {
                 add_meta_tag (cur.dir);
             }
@@ -772,17 +767,17 @@ namespace Muziko {
                 lrc_scroller.vscrollbar_policy = Gtk.PolicyType.NEVER;
                 lrc_scroller.vadjustment.value = 0.0;
                 var cur = controller.current_track ();
-                string title = tr ("暂无同步歌词", "No Lyrics");
-                string sub = tr ("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics not available");
+                string title = tr ("暂无同步歌词", "No Synced Lyrics");
+                string sub = tr ("纯音乐或当前曲目暂未收录歌词", "Instrumental or lyrics unavailable");
                 if (cur == null) {
                     title = tr ("未在播放", "Not Playing");
-                    sub = tr ("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track from Library, Discover, Podcast, or Radio");
+                    sub = tr ("从曲库、发现、播客或电台挑选内容开始聆听", "Pick a track, podcast, or radio station to start");
                 } else if (cur.kind == "radio") {
-                    title = tr ("网络电台直播中", "Live Radio");
-                    sub = tr ("实时音频流，无需歌词同步", "Live audio stream — no lyrics");
+                    title = tr ("网络电台直播中", "Live Radio Stream");
+                    sub = tr ("实时音频流，无需歌词同步", "Live audio stream");
                 } else if (cur.kind == "podcast") {
-                    title = tr ("播客收听中", "Playing Podcast");
-                    sub = tr ("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resuming");
+                    title = tr ("播客收听中", "Listening to Podcast");
+                    sub = tr ("自动记录收听进度，下次打开可断点续播", "Progress is saved automatically for resume");
                 } else if (cur.album.length > 0) {
                     sub = tr (@"专辑：$(cur.album)", @"Album: $(cur.album)");
                 }

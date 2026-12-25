@@ -75,7 +75,16 @@ namespace Muziko {
             info.current_version = json_str (obj, "currentVersion", ver); info.has_update = json_bool (obj, "hasUpdate"); info.latest_version = json_str (obj, "latestVersion");
             info.published_at = json_str (obj, "publishedAt"); info.release_notes = json_str (obj, "releaseNotes"); info.release_url = json_str (obj, "releaseUrl");
             info.download_url = json_str (obj, "downloadUrl"); info.asset_name = json_str (obj, "assetName"); info.asset_size = json_int (obj, "assetSize");
+            info.sha256 = json_str (obj, "sha256");
             return info;
+        }
+
+        public void download_update (string url, string dest_path, string sha256 = "") throws ServiceError {
+            var args = new Json.Object ();
+            args.set_string_member ("url", url);
+            args.set_string_member ("destPath", dest_path);
+            if (sha256.length > 0) args.set_string_member ("sha256", sha256);
+            invoke ("update_download", args);
         }
 
         private ServiceSummary parse_summary (Json.Object obj) {
@@ -400,7 +409,7 @@ namespace Muziko {
             }
             var obj = invoke ("url", args);
             var u = json_str (obj, "url");
-            if (u.length == 0) throw new ServiceError.FAILED (tr ("未获取到播放地址", "Playback URL not available"));
+            if (u.length == 0) throw new ServiceError.FAILED (tr ("未获取到播放地址", "Failed to resolve playback URL"));
             if (obj.has_member ("headers") && obj.get_member ("headers").get_node_type () == Json.NodeType.OBJECT) {
                 var h_obj = obj.get_object_member ("headers");
                 var tbl = new HashTable<string, string> (str_hash, str_equal);
@@ -778,7 +787,7 @@ namespace Muziko {
 
         public bool download_track (TrackItem track, AudioQuality quality, string dir = "") throws ServiceError {
             if (!track.is_downloadable ()) {
-                throw new ServiceError.FAILED (tr ("该曲目不支持下载入库", "This track does not support downloading"));
+                throw new ServiceError.FAILED (tr ("该曲目不支持下载入库", "This track cannot be downloaded"));
             }
             var args = new Json.Object ();
             args.set_string_member ("kind", track.kind);

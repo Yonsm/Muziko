@@ -163,11 +163,17 @@ PlaybackController::PlaybackController(UserStore& store)
 
 PlaybackController::~PlaybackController() { shutdown(); }
 
-bool PlaybackController::init(HWND hwnd, StateChangedCb on_change, ToastCb on_toast) {
+void PlaybackController::configure(HWND hwnd, StateChangedCb on_change, ToastCb on_toast) {
   hwnd_ = hwnd;
   gate_->alive.store(true); gate_->hwnd.store(hwnd);
   on_change_ = std::move(on_change); on_toast_ = std::move(on_toast);
   last_non_zero_vol_ = user_store_.volume > 0.01 ? user_store_.volume : 0.85;
+}
+
+bool PlaybackController::ensure_init() {
+  if (engine_) return true;
+  if (!hwnd_) return false;
+  HWND hwnd = hwnd_;
   if (!mf_started_) { if (FAILED(MFStartup(MF_VERSION))) return false; mf_started_ = true; }
 
   Microsoft::WRL::ComPtr<IMFMediaEngineClassFactory> factory;
@@ -337,7 +343,7 @@ void PlaybackController::shuffle_queue() {
   }
   if (has_cur) { user_store_.queue.insert(user_store_.queue.begin(), std::move(cur)); user_store_.queue_index = 0; }
   user_store_.save_queue();
-  if (on_toast_) on_toast_(tr_u8("已随机打乱播放队列", "Queue shuffled"), false);
+  if (on_toast_) on_toast_(tr_u8("已随机打乱待播队列", "Queue shuffled"), false);
   if (on_change_) on_change_();
 }
 
@@ -392,7 +398,7 @@ void PlaybackController::play_index(int idx, bool allow_queue_resume) {
     if (on_toast_) on_toast_(msg, true);
     if (on_change_) on_change_();
   };
-  if (!engine_) { fail_early(std::string(tr_u8("音频引擎未就绪，无法播放：", "Audio engine not ready: ")) + track.title); return; }
+  if (!ensure_init()) { fail_early(std::string(tr_u8("音频引擎未就绪，无法播放：", "Audio engine not ready: ")) + track.title); return; }
   if (track.is_ape()) {
     fail_early(std::string(tr_u8("Windows 系统媒体引擎暂不支持 APE 格式：", "Windows Media Foundation does not support APE: ")) + track.title);
     return;
@@ -510,7 +516,7 @@ void PlaybackController::play() {
     play_index(user_store_.queue_index, true);
     return;
   }
-  if (engine_) {
+  if (ensure_init()) {
     engine_->Play(); is_playing_ = true;
     smtc_.update_playback_state(true); sync_smtc_timeline(true);
     if (on_change_) on_change_();
@@ -595,7 +601,7 @@ double PlaybackController::cycle_speed() {
   user_store_.speed_idx = (user_store_.speed_idx + 1) % 4;
   double spd = current_speed();
   user_store_.save();
-  if (engine_ && playing_track_kind_ != "radio") { engine_->SetDefaultPlaybackRate(spd); engine_->SetPlaybackRate(spd); }
+  if (engine_ && playing_track_kind_ != "radio") { engine_->SetDefaultPlaybackRate(spd); if (is_playing_) engine_->SetPlaybackRate(spd); }
   if (on_toast_) on_toast_(std::string(tr_u8("倍速 ", "Speed ")) + format_speed_label(spd), false);
   if (on_change_) on_change_();
   return spd;
@@ -631,7 +637,8 @@ void PlaybackController::cycle_sleep_timer() {
   sleep_minutes_ = kSleepSteps[(cur_idx + 1) % 4];
   sleep_end_unix_ = sleep_minutes_ > 0 ? unix_now() + static_cast<int64_t>(sleep_minutes_) * 60 : 0;
   if (on_toast_) {
-    on_toast_(sleep_minutes_ > 0 ? (std::to_string(sleep_minutes_) + tr_u8(" 分钟后自动暂停", " min sleep timer"))
+    on_toast_(sleep_minutes_ > 0 ? (is_zh() ? (std::to_string(sleep_minutes_) + " 分钟后自动暂停")
+                                            : ("Pause in " + std::to_string(sleep_minutes_) + " min"))
                                  : std::string(tr_u8("已关闭睡眠定时", "Sleep timer off")), false);
   }
   if (on_change_) on_change_();
@@ -673,7 +680,7 @@ void PlaybackController::tick() {
   if (volume_dirty_since_ > 0 && unix_now() - volume_dirty_since_ >= 1) { volume_dirty_since_ = 0; user_store_.save(); }
   if (sleep_minutes_ > 0 && sleep_remaining_secs() <= 0) {
     sleep_minutes_ = 0; sleep_end_unix_ = 0; pause();
-    if (on_toast_) on_toast_(tr_u8("睡眠定时已到，已自动暂停", "Sleep timer ended, paused"), false);
+    if (on_toast_) on_toast_(tr_u8("睡眠定时已到，已自动暂停", "Sleep timer ended, playback paused"), false);
   }
   uint64_t now_ms = GetTickCount64();
   if (pending_resolve_seq_ != 0 && now_ms >= pending_resolve_until_ms_) {
@@ -782,7 +789,7 @@ void PlaybackController::on_media_event(DWORD mf_event, uint32_t source_gen) {
       buffering_since_ = 0;
       if (playing_track_kind_ == "radio") { handle_failure(play_seq_, tr_u8("直播流中断", "Live stream interrupted")); break; }
       if (duration_ > 20.0 && position_ > 1.0 && position_ < duration_ - 10.0 && position_ < duration_ * 0.95) {
-        handle_failure(play_seq_, tr_u8("音频流提前中断", "Audio stream ended early")); break;
+        handle_failure(play_seq_, tr_u8("音频流提前中断", "Stream ended prematurely")); break;
       }
       save_current_progress(true); user_store_.queue_time = 0.0; play_next(true);
       break;
@@ -801,7 +808,7 @@ void PlaybackController::on_resolve_result(uint32_t seq, bool ok, const std::str
   auto cur = current_track();
   if (!cur) return;
   if (ok && !uri.empty()) start_engine_uri(uri, *cur);
-  else handle_failure(seq, err.empty() ? std::string(tr_u8("播放地址解析失败", "Failed to resolve playback URL")) : err);
+  else handle_failure(seq, err.empty() ? std::string(tr_u8("未获取到播放地址", "Failed to resolve playback URL")) : err);
 }
 
 void PlaybackController::on_lyric_result(uint32_t seq, std::vector<LyricLine> lines) {

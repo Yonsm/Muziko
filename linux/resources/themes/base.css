@@ -81,8 +81,8 @@ window.mz-modal-window .mz-card {
 }
 
 headerbar.mz-modal-header {
-  min-height: 42px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 6px 8px;
 }
 
 .mz-modal-title {
@@ -129,7 +129,8 @@ headerbar.mz-modal-header {
 }
 
 .mz-modal-seg .mz-chip {
-  min-height: 30px;
+  min-height: 28px;
+  margin: 0;
   padding: 0 16px;
   border-radius: 999px;
   border: none;
@@ -403,7 +404,7 @@ popover button.flat.accent {
 window.mz-modal-window .mz-qr-card {
   background-color: #ffffff;
   border: 1px solid @mz_line;
-  border-radius: 18px;
+  border-radius: 16px;
   padding: 12px;
 }
 
@@ -1013,6 +1014,7 @@ scale.mz-scale slider {
 
 .mz-backdrop.mz-embedded {
   background-color: @mz_bg;
+  transition: none;
 }
 
 .mz-sheet {
@@ -1028,6 +1030,8 @@ scale.mz-scale slider {
 .mz-sheet.mz-sheet-embedded {
   background-image: none;
   background-color: @mz_bg;
+  transform: none;
+  transition: none;
 }
 
 @keyframes mzFadeIn {
@@ -1138,7 +1142,7 @@ scale.mz-scale slider {
   transition: transform 150ms ease, border-color 150ms ease;
 }
 
-.mz-t-dot:not(:disabled):hover {
+.mz-t-dot:hover {
   border-color: @mz_text_2;
   transform: scale(1.12);
 }
@@ -1150,13 +1154,12 @@ scale.mz-scale slider {
   border: 2.5px solid @mz_accent;
 }
 
-.mz-t-dot-red    { background-color: #fa233b; background-image: none; }
-.mz-t-dot-green  { background-color: #18b86a; background-image: none; }
-.mz-t-dot-paper  { background-image: linear-gradient(135deg, #f1ebe0 55%, #9a4a1a 55%); }
+.mz-t-dot-red    { background-color: #d93044; background-image: none; }
+.mz-t-dot-green  { background-color: #1b8a5a; background-image: none; }
+.mz-t-dot-gold   { background-color: #dfb976; background-image: none; }
 .mz-t-dot-light  { background-color: #ffffff; background-image: none; }
-.mz-t-dot-dark   { background-color: #18181d; background-image: none; }
-.mz-t-dot-auto   { background-image: linear-gradient(135deg, #f5f5f7 50%, #18181d 50%); }
-.mz-t-dot:disabled { opacity: 0.3; }
+.mz-t-dot-dark   { background-color: #141418; background-image: none; }
+.mz-t-dot-auto   { background-image: linear-gradient(135deg, #f4f2ed 50%, #141418 50%); }
 .mz-t-sep        { min-width: 1px; min-height: 14px; background-color: @mz_line_strong; margin: 0 4px; }
 .mz-accent-spinner { color: @mz_accent; }
 

@@ -37,6 +37,7 @@ struct AppConfig {
   int window_x = INT_MIN, window_y = INT_MIN, window_w = 1140, window_h = 740;
   bool window_max = false;
   int64_t last_update_check_at = 0;
+  std::string tab_order;
 
   void set_close_behavior(CloseBehavior b) {
     close_behavior = b;
@@ -46,10 +47,9 @@ struct AppConfig {
 
 class ConfigStore {
  public:
-  /// 覆盖数据目录（用于临时测试或便携模式，不触碰 %APPDATA%\Muziko）。
-  static void set_data_dir_override(const std::wstring& dir);
   static std::wstring app_data_dir();
   static std::string default_music_dir();
+  static void wipe_app_data();
 
   static AppConfig load();
   static bool save(const AppConfig& cfg);

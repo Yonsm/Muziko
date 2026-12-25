@@ -144,7 +144,7 @@ extension MainShellView {
                     onClearHistory: { state.clearSearchHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapse)
+            .animation(layoutSnappyAnimation, value: collapse)
 
             boardTabsBar
 
@@ -154,9 +154,9 @@ extension MainShellView {
                     tabErrorSurface(err) { refreshCurrentTab() }
                 } else if activeOnlineTracks.isEmpty {
                     let emptyMsg = state.onlineSearchMode ? tr("未找到匹配结果", "No matching results")
-                        : state.isPlaylistBoardActive ? (state.boardQuery.isEmpty ? tr("暂无推荐歌单", "No playlists available") : tr("未找到匹配的歌单", "No matching playlists"))
+                        : state.isPlaylistBoardActive ? (state.boardQuery.isEmpty ? tr("暂无推荐歌单", "No playlists available") : tr("没有匹配的歌单", "No matching playlists"))
                         : state.filteredBoards.isEmpty ? tr("输入歌名或歌手搜索", "Search by song or artist")
-                        : tr("选择榜单或输入歌名搜索", "Pick a chart or search songs")
+                        : tr("选择榜单或输入歌名搜索", "Pick a chart or search")
                     emptySurfaceText(emptyMsg)
                 } else {
                     responsiveTrackGrid(
@@ -292,7 +292,7 @@ extension MainShellView {
                 } else if state.localTracks.isEmpty {
                     if !state.features.isRemote && state.localQuery.isEmpty && state.selectedLocalDir.isEmpty {
                         VStack(spacing: 12) {
-                            Text(tr("暂无本地音频", "No local tracks"))
+                            Text(tr("暂无本地音频", "No local audio"))
                                 .font(.system(size: 15))
                                 .foregroundStyle(pal.text3)
                             #if os(macOS)
@@ -414,7 +414,7 @@ extension MainShellView {
                     onClearHistory: { state.clearPodcastHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapsePlainPod)
+            .animation(layoutSnappyAnimation, value: collapsePlainPod)
 
             let podBusy = state.podcastLoading || (state.isLoading && !state.isConnected)
             if isPodRemote && state.podcastBoards.isEmpty && podBusy && !state.podcastSearchMode {
@@ -572,7 +572,7 @@ extension MainShellView {
                     onClearHistory: { state.clearRadioHistory() }
                 )
             }
-            .animation(.snappy(duration: 0.2), value: collapsePlainRadio)
+            .animation(layoutSnappyAnimation, value: collapsePlainRadio)
 
             let isRadioRemote = state.features.feedIsRemote(kind: "radio", id: state.radioSource)
             let radioBusy = state.radioLoading || (state.isLoading && !state.isConnected)
@@ -611,7 +611,7 @@ extension MainShellView {
                 if let err = resolvedTabError(state.radioError), filteredRadios.isEmpty {
                     tabErrorSurface(err) { refreshCurrentTab() }
                 } else if filteredRadios.isEmpty {
-                    emptySurfaceText(state.radioSearchMode ? tr("未找到匹配电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
+                    emptySurfaceText(state.radioSearchMode ? tr("没有匹配的电台", "No matching stations") : tr("没有匹配的电台", "No matching stations"))
                 } else {
                     responsiveTrackGrid(
                         tracks: filteredRadios,
@@ -685,7 +685,7 @@ extension MainShellView {
 
     func syncMineMode() {
         mineMode = state.resolvedMineMode(preserving: mineMode)
-        if case .cloudPlaylists(let src) = mineMode, state.cloudPlaylists[src] == nil {
+        if case .cloudPlaylists(let src) = mineMode, state.vipsLoaded, state.cloudPlaylists[src] == nil {
             Task { await state.loadCloudPlaylists(source: src) }
         }
     }
@@ -793,15 +793,16 @@ extension MainShellView {
                     if let err = resolvedTabError(state.cloudPlErrors[src]), allPls.isEmpty, !state.cloudPlLoading.contains(src) {
                         tabErrorSurface(err) { Task { await state.loadCloudPlaylists(source: src, refresh: true) } }
                     } else if filteredPls.isEmpty {
+                        let cloudBusy = !state.vipsLoaded || state.cloudPlLoading.contains(src)
                         VStack(spacing: 10) {
-                            emptySurfaceText(state.cloudPlLoading.contains(src) ? tr("正在加载云端歌单…", "Loading cloud playlists…") : (q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists")))
-                            if q.isEmpty && !state.cloudPlLoading.contains(src) {
+                            emptySurfaceText(cloudBusy ? tr("正在加载云端歌单…", "Loading cloud playlists…") : (q.isEmpty ? mineMode.emptyMessage : tr("没有匹配的歌单", "No matching playlists")))
+                            if q.isEmpty && !cloudBusy {
                                 MuzikoBtn(tr("重新加载", "Reload"), pal: pal, variant: .secondary, size: .sm) {
                                     Task { await state.loadCloudPlaylists(source: src, refresh: true) }
                                 }
                             }
                         }
-                        .task(id: src) { if state.cloudPlaylists[src] == nil && state.cloudPlErrors[src] == nil { await state.loadCloudPlaylists(source: src) } }
+                        .task(id: src) { if state.vipsLoaded && state.cloudPlaylists[src] == nil && state.cloudPlErrors[src] == nil { await state.loadCloudPlaylists(source: src) } }
                     } else {
                         responsiveTrackGrid(tracks: filteredPls, colCount: colCount, isCompact: isCompact)
                     }

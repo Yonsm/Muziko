@@ -121,7 +121,7 @@ class DockBar {
   mutable bool layout_dirty_ = true;
   mutable DockLayout layout_cache_{};
   std::vector<MainTab> tab_order_ = {
-      MainTab::Discover, MainTab::Library, MainTab::Podcast, MainTab::Radio, MainTab::Mine};
+      MainTab::Library, MainTab::Discover, MainTab::Podcast, MainTab::Radio, MainTab::Mine};
   mutable ID2D1DeviceContext* cached_dc_ = nullptr;
   mutable Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
   mutable Microsoft::WRL::ComPtr<ID2D1BitmapBrush> bmp_brush_;

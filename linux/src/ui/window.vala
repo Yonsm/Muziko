@@ -72,7 +72,6 @@ namespace Muziko {
             add_css_class ("muziko-window");
 
             var overlay = new Gtk.Overlay ();
-            var main_vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
 
             header_box = build_header (true);
             header_seg_slot = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0) { halign = Gtk.Align.CENTER, valign = Gtk.Align.CENTER, visible = false };
@@ -112,7 +111,7 @@ namespace Muziko {
             slow_bar.add_css_class ("mz-dl-bar");
             var slow_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             slow_row.add_css_class ("mz-dl-row");
-            var slow_lbl = new Gtk.Label (tr ("网络较慢", "Slow Network")); slow_lbl.add_css_class ("mz-dl-lbl");
+            var slow_lbl = new Gtk.Label (tr ("网络较慢", "Slow")); slow_lbl.add_css_class ("mz-dl-lbl");
             var btn_slow_cancel = new Gtk.Button.with_label (tr ("取消", "Cancel"));
             btn_slow_cancel.add_css_class ("mz-btn-soft");
             btn_slow_cancel.add_css_class ("mz-btn-sm");
@@ -155,10 +154,8 @@ namespace Muziko {
             });
             dock.play_current_requested.connect (trigger_play_or_fallback);
 
-            main_vbox.append (page_overlay);
-            main_vbox.append (dock);
-
-            overlay.child = main_vbox;
+            overlay.child = page_overlay;
+            overlay.add_overlay (dock);
             overlay.add_overlay (boot_progress);
 
             controller.download_tracks_requested.connect ((ts, dir) => start_batch_download (ts, dir));
@@ -220,8 +217,31 @@ namespace Muziko {
             setup_responsive_layout ();
             sync_responsive ();
 
+            var cached_order = ctrl.config.tab_order;
+            if (cached_order.length > 0) {
+                var cached_tabs = new GenericArray<string> ();
+                foreach (var k in cached_order.split (",")) {
+                    if (k == "library" || k == "online" || k == "podcast" || k == "radio" || k == "mine") {
+                        bool dup = false;
+                        for (int j = 0; j < cached_tabs.length; j++) if (cached_tabs[j] == k) { dup = true; break; }
+                        if (!dup) cached_tabs.add (k);
+                    }
+                }
+                if (cached_tabs.length > 0) {
+                    bool has_mine = false;
+                    for (int j = 0; j < cached_tabs.length; j++) if (cached_tabs[j] == "mine") { has_mine = true; break; }
+                    if (!has_mine) cached_tabs.add ("mine");
+                    visible_tabs = cached_tabs;
+                    dock.set_visible_tabs (cached_tabs);
+                }
+            }
             var initial_tab = ctrl.user_store.active_tab.length > 0 ? ctrl.user_store.active_tab : "library";
-            switch_tab (initial_tab);
+            if (visible_tabs.length > 0) {
+                bool init_ok = false;
+                for (int j = 0; j < visible_tabs.length; j++) if (visible_tabs[j] == initial_tab) { init_ok = true; break; }
+                if (!init_ok) initial_tab = visible_tabs[0];
+            }
+            switch_tab_impl (initial_tab, false);
             bootstrap_service ();
             schedule_silent_update_check ();
         }
@@ -440,17 +460,18 @@ namespace Muziko {
         }
 
         private void schedule_save_window () {
-            if (window_save_timer_id > 0) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
+            if (window_save_timer_id > 0) Source.remove (window_save_timer_id);
             window_save_timer_id = Timeout.add (400, () => {
                 window_save_timer_id = 0;
-                save_window_state ();
+                save_window_state (true);
                 return Source.REMOVE;
             });
         }
 
-        public void save_window_state () {
-            if (window_save_timer_id > 0) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
-            if (!alive) return;
+        public void save_window_state (bool force = false) {
+            bool pending = window_save_timer_id > 0;
+            if (pending) { Source.remove (window_save_timer_id); window_save_timer_id = 0; }
+            if (!alive || (!force && !pending)) return;
             int alloc_w = get_width ();
             int alloc_h = get_height ();
             if (get_mapped () && !maximized && !fullscreened && alloc_w >= 360 && alloc_h >= 480) {
@@ -465,7 +486,7 @@ namespace Muziko {
             notify["default-width"].connect (queue_sync_responsive);
             notify["default-height"].connect (queue_sync_responsive);
             notify["maximized"].connect (() => {
-                if (alive && get_mapped ()) {
+                if (alive && get_mapped () && controller.config.window_max != maximized) {
                     controller.config.window_max = maximized;
                     schedule_save_window ();
                 }
@@ -518,11 +539,18 @@ namespace Muziko {
             now_playing_sheet.set_dock_overflow (dock.loop_hidden, dock.speed_hidden, dock.sleep_hidden, dock.vol_slider_hidden);
 
             int hpad = w <= 430 ? 12 : 16;
+            int dock_clear = w < 720 ? 188 : 112;
             header_overlay.margin_start = hpad;
             header_overlay.margin_end = hpad;
             for (int i = 0; i < page_wraps.length; i++) {
                 page_wraps[i].margin_start = hpad;
                 page_wraps[i].margin_end = hpad;
+                page_wraps[i].margin_bottom = dock_clear;
+                var sc = page_wraps[i].get_ancestor (typeof (Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+                if (sc != null) {
+                    var vsb = sc.get_vscrollbar ();
+                    if (vsb != null) vsb.margin_bottom = dock_clear;
+                }
             }
 
             int cols = w >= 1200 ? 3 : (w >= 720 ? 2 : 1);
@@ -570,6 +598,7 @@ namespace Muziko {
                 Idle.add (() => {
                     if (!alive) return Source.REMOVE;
                     if (vips != null) controller.update_vips (vips);
+                    else controller.update_vips (controller.vips);
                     logged_vip_count = cnt;
                     return Source.REMOVE;
                 });
@@ -604,6 +633,14 @@ namespace Muziko {
             if (alive) sync_active_tab_loading ();
         }
 
+        private void show_boot_error (string msg) {
+            library_page.show_error (msg, () => bootstrap_service ());
+            discover_page.show_error (msg, () => bootstrap_service ());
+            podcast_page.show_error (msg, () => bootstrap_service ());
+            radio_page.show_error (msg, () => bootstrap_service ());
+            show_toast (msg, true);
+        }
+
         private void bootstrap_service () {
             int gen = ++boot_gen;
             begin_boot_connect ();
@@ -616,8 +653,8 @@ namespace Muziko {
                         summary = sum;
                         if (sum.remote_error.length > 0) {
                             library_page.set_remote_mode (sum.is_remote ());
-                            library_page.show_error (tr (@"无法连接远程服务：$(sum.remote_error)", @"Cannot connect to remote service: $(sum.remote_error)"), () => bootstrap_service ());
-                            show_toast (tr (@"无法连接远程服务：$(sum.remote_error)", @"Cannot connect to remote service: $(sum.remote_error)"), true);
+                            controller.update_vips (controller.vips);
+                            show_boot_error (tr (@"无法连接远程服务：$(sum.remote_error)", @"Cannot connect to remote service: $(sum.remote_error)"));
                             return Source.REMOVE;
                         }
                         apply_loaded_summary (sum, true);
@@ -628,9 +665,9 @@ namespace Muziko {
                     Idle.add (() => {
                         if (!alive || gen != boot_gen) return Source.REMOVE;
                         end_boot_connect ();
+                        controller.update_vips (controller.vips);
                         var msg = summary.is_remote () ? tr (@"无法连接远程服务：$err", @"Cannot connect to remote service: $err") : tr (@"初始化失败：$err", @"Initialization failed: $err");
-                        library_page.show_error (msg, () => bootstrap_service ());
-                        show_toast (msg, true);
+                        show_boot_error (msg);
                         return Source.REMOVE;
                     });
                 }
@@ -661,6 +698,9 @@ namespace Muziko {
             ordered.add ("mine");
             visible_tabs = ordered;
             dock.set_visible_tabs (ordered);
+            var order_sb = new StringBuilder ();
+            for (int i = 0; i < ordered.length; i++) { if (i > 0) order_sb.append_c (','); order_sb.append (ordered[i]); }
+            ConfigStore.set_cached_tab_order (controller.config, order_sb.str);
 
             string focus_tab = "";
             if (sum.focus.length > 0) {
@@ -682,7 +722,7 @@ namespace Muziko {
                 }
             }
 
-            if (has_online) discover_page.load_summary (sum);
+            if (has_online) discover_page.set_summary (sum);
             else discover_page.cancel_loading ();
             podcast_page.set_summary (sum);
             radio_page.set_summary (sum);
@@ -692,7 +732,7 @@ namespace Muziko {
             library_page.set_remote_mode (sum.is_remote ());
             if ((refresh_lib || !had_lib) && has_lib) {
                 if (sum.library_scanning) library_page.sync_scan_bar (true);
-                library_page.refresh (true);
+                library_page.reset_loaded ();
             }
             bool focus_visible = false;
             if (focus_tab.length > 0) {
@@ -703,10 +743,14 @@ namespace Muziko {
             if (focus_visible && active_tab != focus_tab) {
                 switch_tab (focus_tab);
             } else if (!cur_visible) {
-                switch_tab (ordered.length > 0 ? ordered[0] : "mine");
-            } else if (active_tab == "podcast") {
+                switch_tab_impl (ordered.length > 0 ? ordered[0] : "mine", false);
+            } else if (active_tab == "online" && has_online) {
+                discover_page.ensure_loaded ();
+            } else if (active_tab == "library" && has_lib) {
+                library_page.ensure_loaded (refresh_lib || !had_lib);
+            } else if (active_tab == "podcast" && has_pod) {
                 podcast_page.ensure_loaded (true);
-            } else if (active_tab == "radio") {
+            } else if (active_tab == "radio" && has_rad) {
                 radio_page.ensure_loaded (true);
             }
             if (sum.message.length > 0) controller.toast_requested (sum.message, false);
@@ -714,6 +758,10 @@ namespace Muziko {
         }
 
         private void switch_tab (string tab_id) {
+            switch_tab_impl (tab_id, true);
+        }
+
+        private void switch_tab_impl (string tab_id, bool persist) {
             bool same_tab = active_tab == tab_id;
             if (now_playing_sheet.is_open ()) {
                 now_playing_sheet.close_sheet ();
@@ -726,18 +774,22 @@ namespace Muziko {
             }
             this.set_focus (null);
             active_tab = tab_id;
-            controller.user_store.active_tab = tab_id;
-            controller.user_store.save ();
+            if (persist) {
+                controller.user_store.active_tab = tab_id;
+                controller.user_store.save ();
+            }
             page_stack.visible_child_name = tab_id;
             dock.set_active_tab (tab_id);
 
-            if (tab_id == "online") discover_page.ensure_loaded ();
-            else if (tab_id == "library") {
-                if (dl_running) library_page.refresh (true);
+            if (summary.remote_error.length == 0) {
+                if (tab_id == "online") discover_page.ensure_loaded ();
+                else if (tab_id == "library") {
+                    if (summary.sources.length > 0) library_page.ensure_loaded (dl_running);
+                }
+                else if (tab_id == "podcast") podcast_page.ensure_loaded ();
+                else if (tab_id == "radio") radio_page.ensure_loaded ();
             }
-            else if (tab_id == "podcast") podcast_page.ensure_loaded ();
-            else if (tab_id == "radio") radio_page.ensure_loaded ();
-            else if (tab_id == "mine") mine_page.activate ();
+            if (tab_id == "mine") mine_page.activate ();
 
             sync_active_tab_loading ();
         }
@@ -911,8 +963,8 @@ namespace Muziko {
                     var bc = TrackRow.make_menu_btn (tr ("清空历史", "Clear"), true, "mz-trash-symbolic");
                     bc.clicked.connect (() => {
                         pop.popdown ();
-                        PlaylistDialog.show_confirm (this, tr ("清空最近播放", "Clear Recent History"), tr ("确定清空最近播放记录？此操作不可撤销。", "Clear all recent playback history? This cannot be undone."), tr ("清空", "Clear"), () => {
-                            controller.user_store.clear_history (); mine_page.refresh (); show_toast (tr ("已清空最近播放", "Recent history cleared"), false);
+                        PlaylistDialog.show_confirm (this, tr ("清空最近播放", "Clear History"), tr ("确定清空最近播放记录？此操作不可撤销。", "Clear play history? This cannot be undone."), tr ("清空", "Clear"), () => {
+                            controller.user_store.clear_history (); mine_page.refresh (); show_toast (tr ("已清空最近播放", "Play history cleared"), false);
                         });
                     });
                     box.append (bc); has_top = true;
@@ -1163,7 +1215,7 @@ namespace Muziko {
         }
         private void schedule_silent_update_check () {
             if (!controller.user_store.auto_check_update) return;
-            int64 last = ConfigStore.last_update_check_at (); if (last > 0 && GLib.get_real_time () / 1000000 - last < 604800) return;
+            int64 last = controller.config.last_update_check_at; if (last > 0 && GLib.get_real_time () / 1000000 - last < 604800) return;
             if (silent_update_timer_id > 0) Source.remove (silent_update_timer_id);
             silent_update_timer_id = Timeout.add_seconds (9, () => {
                 silent_update_timer_id = 0; if (!alive || !controller.user_store.auto_check_update) return Source.REMOVE;
@@ -1172,7 +1224,7 @@ namespace Muziko {
                         var info = new MuzikoClient ().check_update (false);
                         Idle.add (() => {
                             if (!alive) return Source.REMOVE;
-                            ConfigStore.set_last_update_check_at (GLib.get_real_time () / 1000000); available_update = info; sync_update_dot ();
+                            ConfigStore.set_last_update_check_at (controller.config, GLib.get_real_time () / 1000000); available_update = info; sync_update_dot ();
                             if (active_about_dialog != null && !active_about_dialog.is_closed) active_about_dialog.set_update_info (info);
                             return Source.REMOVE;
                         });
@@ -1245,7 +1297,7 @@ namespace Muziko {
                     sources_opening = false;
                     if (!alive) return Source.REMOVE;
                     if (res == null) {
-                        controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Failed to load"), true);
+                        controller.toast_requested (err.length > 0 ? err : tr ("加载失败", "Load failed"), true);
                         return Source.REMOVE;
                     }
                     if (host != null && !host.visible) return Source.REMOVE;
@@ -1276,14 +1328,14 @@ namespace Muziko {
                 refresh_vip_count ();
                 mine_page.invalidate_cloud_cache ();
                 if (active_tab == "online") discover_page.refresh ();
-                show_toast (tr ("已导入平台账号", "Accounts imported"), false);
+                show_toast (tr ("已导入平台账号", "Platform accounts imported"), false);
             } else if (imp_kind == "sources") {
                 if (h != null) {
                     boot_gen++;
                     end_boot_connect ();
                     apply_loaded_summary (h, false);
                 } else bootstrap_service ();
-                if (h == null || h.message.length == 0) controller.toast_requested (tr ("已更新动态音源", "Sources updated"), false);
+                if (h == null || h.message.length == 0) controller.toast_requested (tr ("音源配置已更新", "Sources updated"), false);
             }
         }
 
@@ -1317,7 +1369,7 @@ namespace Muziko {
                 if (raw_list[i].is_downloadable ()) targets.add (raw_list[i].copy ());
             }
             if (targets.length == 0) {
-                controller.toast_requested (tr ("没有可下载的在线曲目", "No downloadable tracks"), false);
+                controller.toast_requested (tr ("没有可下载的在线曲目", "No downloadable online tracks"), false);
                 return;
             }
             if (dl_running) {
@@ -1393,7 +1445,7 @@ namespace Muziko {
                         if (ok_cnt + skip_cnt + fail_cnt > 0) {
                             var sb = new StringBuilder ();
                             int count_parts = 0;
-                            if (ok_cnt > 0) { sb.append (tr (@"成功 $ok_cnt 首", @"$ok_cnt succeeded")); count_parts++; }
+                            if (ok_cnt > 0) { sb.append (tr (@"成功 $ok_cnt 首", @"$ok_cnt downloaded")); count_parts++; }
                             if (skip_cnt > 0) { if (sb.len > 0) sb.append (tr ("，", ", ")); sb.append (tr (@"已存在 $skip_cnt 首", @"$skip_cnt skipped")); count_parts++; }
                             if (fail_cnt > 0) { if (sb.len > 0) sb.append (tr ("，", ", ")); sb.append (tr (@"失败 $fail_cnt 首", @"$fail_cnt failed")); count_parts++; }
                             string msg = (count_parts == 1 && skip_cnt == 1) ? tr ("该曲目已存在", "Track already exists") : tr (@"下载完成：$(sb.str)", @"Download finished: $(sb.str)");
@@ -1428,7 +1480,7 @@ namespace Muziko {
                         });
                     } catch (ServiceError e) {
                         var err = e.message;
-                        Idle.add (() => { if (alive) show_toast (err.length > 0 ? err : tr ("删除失败", "Failed to delete"), true); return Source.REMOVE; });
+                        Idle.add (() => { if (alive) show_toast (err.length > 0 ? err : tr ("删除失败", "Delete failed"), true); return Source.REMOVE; });
                     }
                 });
             }, true);

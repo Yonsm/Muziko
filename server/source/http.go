@@ -197,13 +197,33 @@ func doRequest(ctx context.Context, cli *http.Client, method, rawURL string, que
 		return nil, "", fmt.Errorf("上游返回状态码 %d", resp.StatusCode)
 	}
 	if rawResp {
+		saveSetCookies(vars, resp.Cookies())
 		return nil, strings.TrimSpace(string(rawBytes)), nil
 	}
 	var parsed any
 	if err := json.Unmarshal(bytes.TrimSpace(rawBytes), &parsed); err != nil {
 		return nil, string(rawBytes), fmt.Errorf("解析 JSON 响应失败: %w", err)
 	}
+	saveSetCookies(vars, resp.Cookies())
 	return parsed, string(rawBytes), nil
+}
+
+func saveSetCookies(vars map[string]any, cookies []*http.Cookie) {
+	if vars == nil || len(cookies) == 0 {
+		return
+	}
+	now := time.Now()
+	sc, _ := vars["_set_cookies"].(map[string]string)
+	for _, c := range cookies {
+		if c.Name == "" || c.Value == "" || c.MaxAge < 0 || (!c.Expires.IsZero() && c.Expires.Before(now)) {
+			continue
+		}
+		if sc == nil {
+			sc = make(map[string]string, len(cookies))
+			vars["_set_cookies"] = sc
+		}
+		sc[strings.ToLower(c.Name)] = c.Value
+	}
 }
 
 // doWithHosts 在配置了 hosts 镜像列表且 URL 含 {host} 时自动故障转移。

@@ -4,25 +4,6 @@ import MuzikoCore
 extension AppState {
     // MARK: - Initial Load
 
-    private func beginSlowConnect() {
-        slowConnectDepth += 1
-        guard slowConnectDepth == 1 else { return }
-        slowConnectTask?.cancel()
-        isBootConnecting = false
-        slowConnectTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            if !Task.isCancelled { self?.isBootConnecting = true }
-        }
-    }
-
-    private func endSlowConnect() {
-        slowConnectDepth = max(0, slowConnectDepth - 1)
-        guard slowConnectDepth == 0 else { return }
-        slowConnectTask?.cancel()
-        slowConnectTask = nil
-        isBootConnecting = false
-    }
-
     public func refreshAll(initialTab: String? = nil) async {
         guard !embeddedCoreURL.isEmpty else {
             await startEmbeddedCoreAndConnect(musicDir: config.localMusicDir)
@@ -31,13 +12,12 @@ extension AppState {
         refreshSeq += 1
         let seq = refreshSeq
         isLoading = true
+        if vips.isEmpty { vipsLoaded = false }
         connectionStatus = .connecting
         loadedTabs.removeAll()
         loadingTabGen.removeAll()
-        beginSlowConnect()
         defer {
             if seq == refreshSeq { isLoading = false }
-            endSlowConnect()
         }
         do {
             let requestedTab = initialTab ?? lastTab
@@ -52,10 +32,8 @@ extension AppState {
             if !feat.remoteError.isEmpty {
                 self.isConnected = false
                 self.connectionStatus = .unreachable(feat.remoteError)
+                self.vipsLoaded = true
                 self.syncStoreFavorites()
-                self.history = (try? await self.client.fetchHistory()) ?? self.history
-                self.playlists = (try? await self.client.fetchPlaylists()) ?? self.playlists
-                self.progressMap = (try? await self.client.fetchAllProgress()) ?? self.progressMap
                 return
             }
             DeviceConfig.shared.cachedFeatures = feat
@@ -72,7 +50,6 @@ extension AppState {
                 localRawOffset = bootLocal.tracks.count
                 localServerDirs = bootLocal.dirs
                 localDirCounts = bootLocal.dirCounts
-                noteLocalDirsLoaded(scanning: bootLocal.scanning)
                 localError = bootLocal.error
                 syncLocalScanning(bootLocal.scanning)
                 if bootLocal.scanning { scheduleLocalRefresh() }
@@ -80,30 +57,26 @@ extension AppState {
             } else if targetTab == "library" || targetTab == "mine" {
                 await ensureTabLoaded(targetTab, force: true)
             } else {
+                if targetTab == "online" { onlineLoading = true }
+                else if targetTab == "podcast" { podcastLoading = true }
+                else if targetTab == "radio" { radioLoading = true }
                 Task { @MainActor [weak self] in
                     await self?.ensureTabLoaded(targetTab, force: true)
                 }
             }
 
-            Task { @MainActor in
-                async let progTask = (try? await self.client.fetchAllProgress()) ?? [:]
-                async let vipTask = (try? await self.client.fetchVips()) ?? []
-                if targetTab != "mine" {
-                    async let histTask = (try? await self.client.fetchHistory()) ?? []
-                    async let plTask = (try? await self.client.fetchPlaylists()) ?? []
-                    let (h, pl) = await (histTask, plTask)
-                    self.syncStoreFavorites()
-                    self.history = h
-                    self.playlists = pl
-                }
-                let (prog, vips) = await (progTask, vipTask)
-                self.progressMap = prog
-                self.vips = vips
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let vips = try? await self.client.fetchVips()
+                guard seq == self.refreshSeq else { return }
+                if let vips { self.vips = vips }
+                self.vipsLoaded = true
             }
         } catch {
             guard seq == refreshSeq else { return }
             self.isConnected = false
             self.connectionStatus = .unreachable(error.localizedDescription)
+            self.vipsLoaded = true
             showToast(tr("音乐服务暂未响应：\(error.localizedDescription)", "Core not responding: \(error.localizedDescription)"), isError: true)
         }
     }
@@ -132,7 +105,7 @@ extension AppState {
     private func resetRemoteTabCaches() {
         boards = []; activeBoardID = ""; boardTracks = []; boardRawOffset = 0; boardHasMore = false; boardLoadingMore = false; boardQuery = ""; cloudPlaylists = [:]; cloudPlLoading = []; cloudPlErrors = [:]; activePlaylistQueueKey = ""; activeLocalPlaylistID = ""; searchTracks = []; searchRawOffset = 0; searchHasMore = false; searchLoadingMore = false; searchActiveQuery = ""; searchActiveSource = ""; onlineSearchMode = false; onlineError = nil
         podcastFeeds = []; selectedPodcastFeed = nil; podcastEpisodes = []; podcastBoards = []; activePodcastGenre = ""; podcastSearchMode = false; podcastSearchResults = []; podcastError = nil
-        radios = []; radioBoards = []; activeRadioBoard = ""; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []
+        radios = []; radioBoards = []; activeRadioBoard = ""; radioCountries = []; radioSearchMode = false; radioSearchResults = []; radioError = nil; vips = []; vipsLoaded = false
     }
 
     @discardableResult
@@ -149,8 +122,6 @@ extension AppState {
         }
         let cur = features.isRemote ? norm(features.remoteURL) : ""
         if norm(trimmed) == cur { return nil }
-        beginSlowConnect()
-        defer { endSlowConnect() }
         do {
             try await client.setRemote(url: trimmed)
             rawLocalTracks = []; localTracks = []; localTotal = 0; localRawOffset = 0; localServerDirs = []; localDirCounts = [:]; selectedLocalDir = ""; localQuery = ""; localLoadingMore = false; localError = nil
@@ -187,6 +158,7 @@ extension AppState {
         if let fetchedVips = try? await client.fetchVips() {
             vips = fetchedVips
         }
+        vipsLoaded = true
         showToast(feat.message.isEmpty ? tr("音源配置已更新", "Sources updated") : feat.message)
         return targetTab
     }
@@ -238,6 +210,7 @@ extension AppState {
             if !res.firstBoardID.isEmpty && res.firstBoardID == targetBoard.id {
                 activeBoardID = targetBoard.id
                 onlineSearchMode = false
+                onlineLoading = false
                 if res.tracks.isEmpty && !res.firstError.isEmpty {
                     boardTracks = []
                     boardRawOffset = 0
@@ -251,8 +224,11 @@ extension AppState {
                 }
             } else if boardTracks.isEmpty || activeBoardID != targetBoard.id {
                 await loadBoard(targetBoard.id)
+            } else {
+                onlineLoading = false
             }
         } else {
+            onlineLoading = false
             activeBoardID = ""
             boardTracks = []
             boardRawOffset = 0
@@ -284,7 +260,6 @@ extension AppState {
                 do {
                     let res = try await self.client.fetchBoardsWithFirst(includeFirst: self.activeBoardID.isEmpty, limit: 30)
                     guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
-                    self.onlineLoading = false
                     fetched = res
                 } catch {
                     guard seq == self.onlineQuerySeq, !Task.isCancelled else { return }
@@ -305,12 +280,7 @@ extension AppState {
             await loadRadioSource(radioSource)
             if radioError == nil || !radios.isEmpty { loadedTabs.insert(tab) }
         case "mine", "favorites", "history", "playlists", "settings":
-            async let histTask = try? await client.fetchHistory()
-            async let plTask = try? await client.fetchPlaylists()
-            let (h, pl) = await (histTask, plTask)
             syncStoreFavorites()
-            if let h, history != h { history = h }
-            if let pl, playlists != pl { playlists = pl }
             loadedTabs.insert(tab)
         default:
             break
@@ -353,7 +323,6 @@ extension AppState {
             if localError != res.error { localError = res.error }
             if !res.dirs.isEmpty && localServerDirs != res.dirs { localServerDirs = res.dirs }
             if !res.dirCounts.isEmpty && localDirCounts != res.dirCounts { localDirCounts = res.dirCounts }
-            if reset { noteLocalDirsLoaded(scanning: res.scanning) }
             if reset {
                 localRawOffset = res.tracks.count
                 rawLocalTracks = res.tracks

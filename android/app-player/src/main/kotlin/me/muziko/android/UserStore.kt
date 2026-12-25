@@ -579,7 +579,7 @@ class UserStore private constructor(private val appContext: Context) {
         const val PL_RADIO = "radio"
         const val PL_LOCAL = "localpls"
         private val BUILTIN_PL_IDS = listOf(PL_FAV, PL_PODCAST, PL_RADIO)
-        private val THEMES = setOf("auto", "porcelain", "obsidian", "mint-auto", "mint", "forest", "paper")
+        private val THEMES = setOf("auto", "porcelain", "obsidian", "gold-auto", "paper", "gold", "mint-auto", "mint", "forest")
         private val TABS = setOf("online", "library", "podcast", "radio", "mine")
         private val MINE_TABS = setOf(PL_FAV, PL_PODCAST, PL_RADIO, PL_LOCAL, "hist")
         private val SORTS = setOf("title", "title_desc", "artist", "artist_desc")

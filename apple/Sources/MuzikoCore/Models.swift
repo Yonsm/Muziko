@@ -111,12 +111,12 @@ public struct TrackItem: Identifiable, Codable, Hashable, Sendable {
         switch kind {
         case "radio": return source.isEmpty ? tr("电台", "Radio") : (TrackItem.sourceName(source, kind: "radio") ?? source)
         case "podcast": return source.isEmpty ? tr("播客", "Podcast") : (TrackItem.sourceName(source, kind: "podcast") ?? source)
-        case "library": return tr("曲库", "Lib")
+        case "library": return tr("曲库", "Library")
         default: return TrackItem.providerName(source)
         }
     }
 
-    public static func providerName(_ src: String) -> String { src.isEmpty ? tr("曲库", "Lib") : (sourceName(src) ?? src) }
+    public static func providerName(_ src: String) -> String { src.isEmpty ? tr("曲库", "Library") : (sourceName(src) ?? src) }
 
     public init(
         key: String = "",

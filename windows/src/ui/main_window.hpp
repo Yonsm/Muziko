@@ -29,6 +29,7 @@ namespace muziko {
 inline constexpr UINT WM_APP_TASK_DONE = WM_APP + 106;
 inline constexpr UINT WM_APP_TRAY_ICON = WM_APP + 107;
 inline constexpr UINT WM_APP_ACTIVATE_EXISTING = WM_APP + 108;
+inline constexpr UINT WM_APP_INIT_PLAYER = WM_APP + 110;
 inline constexpr ULONG_PTR kCopyDataSchemeUrl = 0x4D5A4B31;
 
 class MainWindow {
@@ -107,7 +108,7 @@ class MainWindow {
   void on_destroy();
   void on_paint();
   void on_resize(UINT w_px, UINT h_px);
-  void save_window_placement(bool persist = true);
+  void save_window_placement();
   void restore_and_activate() {
     if (!IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_SHOW);
     if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
@@ -164,7 +165,7 @@ class MainWindow {
                           int* max_start_out = nullptr, int* visible_rows_out = nullptr);
 
   void bootstrap_health(const std::string& focus = "");
-  void apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus> vips,
+  void apply_loaded_summary(ServiceSummary sum, std::optional<std::vector<VIPStatus>> vips,
                             const std::string& focus = "", bool preserve_connection = false);
   void clear_remote_caches();
   void start_body_anim(float dur_ms, float slide_px = 0.0f, bool closing = false);
@@ -360,6 +361,7 @@ class MainWindow {
   float tab_scroll_y_[5] = {};
   bool& tab_loaded(MainTab tab) { return tab_loaded_[static_cast<size_t>(tab)]; }
   std::vector<VIPStatus> vips_;
+  bool vips_loaded_ = false;
   std::vector<PodcastFeed> feeds_;
   std::vector<PodcastBoard> podcast_boards_;
   std::string active_podcast_genre_;

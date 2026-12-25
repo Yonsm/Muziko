@@ -70,7 +70,7 @@ namespace Muziko {
                 var vip = new Gtk.Label (track.vip_tag);
                 vip.valign = Gtk.Align.CENTER;
                 vip.add_css_class (unlocked ? "mz-vip-on" : "mz-vip-off");
-                vip.tooltip_text = unlocked ? tr ("会员已解锁，可播放", "VIP unlocked") : tr ("需对应平台会员或数字专辑，当前可能无法播放", "Requires VIP or digital album");
+                vip.tooltip_text = unlocked ? tr ("会员已解锁，可播放", "Unlocked & playable") : tr ("需对应平台会员或数字专辑，当前可能无法播放", "Requires membership/album");
                 append (vip);
             }
 
@@ -685,7 +685,7 @@ namespace Muziko {
         }
 
         public static void show_track_info_dialog (Gtk.Window? parent, TrackItem track, PlaybackController controller) {
-            var dlg = new ModalWindow (parent, tr ("曲目详情", "Track Details"), 500);
+            var dlg = new ModalWindow (parent, tr ("曲目详情", "Track Info"), 500);
 
             var outer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
 

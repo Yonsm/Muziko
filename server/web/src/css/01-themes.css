@@ -1,135 +1,116 @@
-  /* 瓷白（默认） */
-  :root, [data-theme="porcelain"] {
-    --bg: #f5f5f7;
+  /* 浅色基底（默认瓷白 porcelain） */
+  :root, [data-theme="porcelain"], [data-theme="paper"], [data-theme="mint"] {
+    --bg: #f6f5f7;
     --bg-grad: radial-gradient(ellipse 80% 420px at 50% -120px, rgba(255, 255, 255, 0.95), transparent);
     --card: #ffffff;
-    --card-hover: #f2f3f7;
-    --sheet-bg: linear-gradient(180deg, #ffffff 0%, #f5f5f7 100%);
-    --line: rgba(29, 29, 31, 0.075);
-    --line-strong: rgba(29, 29, 31, 0.12);
-    --divider: rgba(29, 29, 31, 0.055);
-    --text: #1d1d1f;
-    --text-2: #5c5f6a;
-    --text-3: #6c6f79;
-    --accent: #fa233b;
+    --card-hover: #f1f0f4;
+    --sheet-bg: linear-gradient(180deg, #ffffff 0%, #f6f5f7 100%);
+    --line: rgba(26, 26, 29, 0.075);
+    --line-strong: rgba(26, 26, 29, 0.125);
+    --divider: rgba(26, 26, 29, 0.055);
+    --text: #1a1a1d;
+    --text-2: #5c5e68;
+    --text-3: #727580;
+    --accent: #d93044;
     --accent-fg: #ffffff;
-    --accent-soft: rgba(250, 35, 59, 0.095);
-    --tab-lens: rgba(250, 35, 59, 0.10);
-    --track: rgba(29, 29, 31, 0.12);
-    --shadow-sm: 0 1px 2px rgba(29, 29, 31, 0.04), 0 8px 24px -6px rgba(29, 29, 31, 0.05);
-    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 18px 46px -8px rgba(29, 29, 31, 0.14), 0 2px 8px rgba(29, 29, 31, 0.05);
-    --shadow-cover: 0 26px 56px -8px rgba(29, 29, 31, 0.22);
-    --art-bg: linear-gradient(140deg, #eef0f5, #e2e5ee);
-    --chip-active-bg: #1d1d1f;
+    --accent-soft: rgba(217, 48, 68, 0.095);
+    --tab-lens: rgba(217, 48, 68, 0.10);
+    --track: rgba(26, 26, 29, 0.12);
+    --shadow-sm: 0 1px 2px rgba(26, 26, 29, 0.04), 0 8px 24px -6px rgba(26, 26, 29, 0.05);
+    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 18px 46px -8px rgba(26, 26, 29, 0.14), 0 2px 8px rgba(26, 26, 29, 0.05);
+    --shadow-cover: 0 26px 56px -8px rgba(26, 26, 29, 0.22);
+    --art-bg: linear-gradient(140deg, #eef0f5, #e3e5ee);
+    --chip-active-bg: #1a1a1d;
     --chip-active-fg: #ffffff;
-    --danger: #dc2626;
+    --danger: #d93044;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* 翠微 */
-  [data-theme="mint"] {
-    --bg: #f0f7f3;
-    --bg-grad: radial-gradient(ellipse 85% 460px at 50% -140px, rgba(255, 255, 255, 0.9), transparent);
-    --card: #ffffff;
-    --card-hover: #e6f3ec;
-    --sheet-bg: linear-gradient(180deg, #ffffff 0%, #f0f7f3 100%);
-    --line: rgba(16, 32, 24, 0.08);
-    --line-strong: rgba(16, 32, 24, 0.12);
-    --divider: rgba(16, 32, 24, 0.055);
-    --text: #102018;
-    --text-2: #476053;
-    --text-3: #5d7869;
-    --accent: #18b86a;
-    --accent-fg: #ffffff;
-    --accent-soft: rgba(24, 184, 106, 0.10);
-    --tab-lens: rgba(24, 184, 106, 0.11);
-    --track: rgba(16, 32, 24, 0.12);
-    --shadow-sm: 0 1px 2px rgba(16, 32, 24, 0.04), 0 8px 24px -6px rgba(16, 32, 24, 0.05);
-    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 18px 46px -8px rgba(16, 32, 24, 0.14), 0 2px 8px rgba(16, 32, 24, 0.05);
-    --shadow-cover: 0 26px 56px -8px rgba(16, 32, 24, 0.22);
-    --art-bg: linear-gradient(140deg, #e6f3ec, #d6ece0);
-    --chip-active-bg: #102018;
-    --chip-active-fg: #ffffff;
-  }
-
-  /* 素笺 */
-  [data-theme="paper"] {
-    --bg: #f1ebe0;
-    --bg-grad: radial-gradient(ellipse 80% 420px at 50% -120px, rgba(255, 251, 241, 0.8), transparent);
-    --card: #faf6ee;
-    --card-hover: #eee6d8;
-    --sheet-bg: linear-gradient(180deg, #faf6ee 0%, #efe8da 100%);
-    --line: rgba(44, 34, 24, 0.085);
-    --line-strong: rgba(44, 34, 24, 0.14);
-    --divider: rgba(44, 34, 24, 0.06);
-    --text: #262018;
-    --text-2: #6a5d4f;
-    --text-3: #786a5b;
-    --accent: #9a4a1a;
-    --accent-fg: #ffffff;
-    --accent-soft: rgba(154, 74, 26, 0.11);
-    --tab-lens: rgba(154, 74, 26, 0.12);
-    --track: rgba(44, 34, 24, 0.14);
-    --shadow-sm: 0 1px 2px rgba(44, 34, 24, 0.04), 0 8px 22px -6px rgba(44, 34, 24, 0.05);
-    --shadow-float: inset 0 1px 0 rgba(255, 251, 241, 0.8), 0 18px 44px -8px rgba(44, 34, 24, 0.16), 0 2px 8px rgba(44, 34, 24, 0.06);
-    --shadow-cover: 0 26px 56px -8px rgba(44, 34, 24, 0.24);
-    --art-bg: linear-gradient(140deg, #ebe2d3, #dfd3be);
-    --chip-active-bg: #262018;
-    --chip-active-fg: #faf6ee;
-  }
-
-  /* 暗夜 */
-  [data-theme="obsidian"] {
+  /* 暗色基底（默认暗夜 obsidian） */
+  [data-theme="obsidian"], [data-theme="gold"], [data-theme="forest"] {
     --bg: #0a0a0c;
-    --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(80, 76, 94, 0.16), transparent);
-    --card: #151519;
-    --card-hover: #1e1e24;
-    --sheet-bg: linear-gradient(180deg, #1b1b21 0%, #0d0d10 100%);
+    --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(84, 76, 98, 0.16), transparent);
+    --card: #141418;
+    --card-hover: #1d1d23;
+    --sheet-bg: linear-gradient(180deg, #1a1a20 0%, #0a0a0c 100%);
     --line: rgba(255, 255, 255, 0.08);
     --line-strong: rgba(255, 255, 255, 0.14);
     --divider: rgba(255, 255, 255, 0.05);
     --text: #f5f5f7;
     --text-2: #9b9ba6;
-    --text-3: #9999a5;
-    --accent: #fa2d48;
+    --text-3: #83838f;
+    --accent: #e54858;
     --accent-fg: #ffffff;
-    --accent-soft: rgba(250, 45, 72, 0.15);
+    --accent-soft: rgba(229, 72, 88, 0.15);
     --tab-lens: rgba(255, 255, 255, 0.11);
     --track: rgba(255, 255, 255, 0.16);
-    --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 16px rgba(0, 0, 0, 0.34);
-    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 22px 54px rgba(0, 0, 0, 0.68);
-    --shadow-cover: 0 28px 64px rgba(0, 0, 0, 0.72);
+    --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 4px 16px rgba(0, 0, 0, 0.36);
+    --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 22px 54px rgba(0, 0, 0, 0.7);
+    --shadow-cover: 0 28px 64px rgba(0, 0, 0, 0.74);
     --art-bg: linear-gradient(140deg, #24242c, #17171d);
     --chip-active-bg: #f5f5f7;
     --chip-active-fg: #0a0a0c;
     --danger: #f87171;
   }
 
-  /* 森夜 */
+  /* 素笺（曜金浅色） */
+  [data-theme="paper"] {
+    --bg: #f1ebe0;
+    --bg-grad: radial-gradient(ellipse 80% 420px at 50% -120px, rgba(255, 251, 241, 0.8), transparent);
+    --card: #faf6ee; --card-hover: #eee6d8;
+    --sheet-bg: linear-gradient(180deg, #faf6ee 0%, #efe8da 100%);
+    --line: rgba(44, 34, 24, 0.085); --line-strong: rgba(44, 34, 24, 0.14); --divider: rgba(44, 34, 24, 0.06);
+    --text: #262018; --text-2: #6a5d4f; --text-3: #786a5b;
+    --accent: #9a4a1a; --accent-fg: #ffffff; --accent-soft: rgba(154, 74, 26, 0.11);
+    --tab-lens: rgba(154, 74, 26, 0.12); --track: rgba(44, 34, 24, 0.14);
+    --shadow-sm: 0 1px 2px rgba(44, 34, 24, 0.04), 0 8px 22px -6px rgba(44, 34, 24, 0.05);
+    --shadow-float: inset 0 1px 0 rgba(255, 251, 241, 0.8), 0 18px 44px -8px rgba(44, 34, 24, 0.16), 0 2px 8px rgba(44, 34, 24, 0.06);
+    --shadow-cover: 0 26px 56px -8px rgba(44, 34, 24, 0.24);
+    --art-bg: linear-gradient(140deg, #ebe2d3, #dfd3be);
+    --chip-active-bg: #262018; --chip-active-fg: #faf6ee; --danger: #c93b3b;
+  }
+
+  /* 曜石（曜金暗色） */
+  [data-theme="gold"] {
+    --bg: #0c0b09;
+    --bg-grad: radial-gradient(ellipse 85% 440px at 50% -130px, rgba(223, 185, 118, 0.14), transparent);
+    --card: #161411; --card-hover: #201d18;
+    --sheet-bg: linear-gradient(180deg, #1b1814 0%, #0c0b09 100%);
+    --line: rgba(223, 185, 118, 0.12); --line-strong: rgba(223, 185, 118, 0.20); --divider: rgba(223, 185, 118, 0.07);
+    --text: #f5f0e6; --text-2: #a89f91; --text-3: #80786b;
+    --accent: #dfb976; --accent-fg: #141008; --accent-soft: rgba(223, 185, 118, 0.16);
+    --tab-lens: rgba(223, 185, 118, 0.16); --track: rgba(223, 185, 118, 0.18);
+    --shadow-sm: inset 0 1px 0 rgba(223, 185, 118, 0.08), 0 4px 16px rgba(0, 0, 0, 0.42);
+    --shadow-float: inset 0 1px 0 rgba(223, 185, 118, 0.15), 0 22px 54px rgba(0, 0, 0, 0.74);
+    --art-bg: linear-gradient(140deg, #25211b, #161411);
+    --chip-active-bg: #f5f0e6; --chip-active-fg: #0c0b09; --danger: #e55353;
+  }
+
+  /* 翠微（翠微浅色） */
+  [data-theme="mint"] {
+    --bg: #f2f6f3;
+    --bg-grad: radial-gradient(ellipse 85% 460px at 50% -140px, rgba(255, 255, 255, 0.9), transparent);
+    --card-hover: #e6f1eb;
+    --sheet-bg: linear-gradient(180deg, #ffffff 0%, #f2f6f3 100%);
+    --line: rgba(18, 32, 25, 0.08);
+    --text: #122019; --text-2: #486054; --text-3: #60786c;
+    --accent: #1b8a5a; --accent-soft: rgba(27, 138, 90, 0.10); --tab-lens: rgba(27, 138, 90, 0.11);
+    --art-bg: linear-gradient(140deg, #e6f1eb, #d8eae0);
+    --chip-active-bg: #122019;
+  }
+
+  /* 森夜（翠微暗色） */
   [data-theme="forest"] {
-    --bg: #0a100d;
-    --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(29, 185, 84, 0.14), transparent);
-    --card: #121b16;
-    --card-hover: #1a2820;
-    --sheet-bg: linear-gradient(180deg, #18261e 0%, #0a100d 100%);
-    --line: rgba(226, 248, 236, 0.085);
-    --line-strong: rgba(226, 248, 236, 0.15);
-    --divider: rgba(226, 248, 236, 0.055);
-    --text: #eef7f2;
-    --text-2: #8fa99a;
-    --text-3: #8ea899;
-    --accent: #1db954;
-    --accent-fg: #061a0d;
-    --accent-soft: rgba(29, 185, 84, 0.16);
-    --tab-lens: rgba(29, 185, 84, 0.17);
-    --track: rgba(226, 248, 236, 0.16);
-    --shadow-sm: inset 0 1px 0 rgba(226, 248, 236, 0.06), 0 4px 16px rgba(0, 0, 0, 0.34);
-    --shadow-float: inset 0 1px 0 rgba(226, 248, 236, 0.11), 0 22px 54px rgba(0, 0, 0, 0.68);
-    --shadow-cover: 0 28px 64px rgba(0, 0, 0, 0.72);
-    --art-bg: linear-gradient(140deg, #1b2b22, #121b16);
-    --chip-active-bg: #eef7f2;
-    --chip-active-fg: #0a100d;
-    --danger: #f87171;
+    --bg: #090f0c;
+    --bg-grad: radial-gradient(ellipse 85% 420px at 50% -140px, rgba(43, 182, 115, 0.13), transparent);
+    --card: #111a15; --card-hover: #19261f;
+    --sheet-bg: linear-gradient(180deg, #17241d 0%, #090f0c 100%);
+    --line: rgba(226, 248, 236, 0.085); --line-strong: rgba(226, 248, 236, 0.15); --divider: rgba(226, 248, 236, 0.055);
+    --text: #eef6f1; --text-2: #8ea89a; --text-3: #738e7f;
+    --accent: #2bb673; --accent-fg: #06180e; --accent-soft: rgba(43, 182, 115, 0.16);
+    --tab-lens: rgba(43, 182, 115, 0.16); --track: rgba(226, 248, 236, 0.16);
+    --art-bg: linear-gradient(140deg, #1b2b22, #111a15);
+    --chip-active-bg: #eef6f1; --chip-active-fg: #090f0c;
   }
 
   :root {
@@ -149,8 +130,7 @@
     --r-lg: 17px;
     --r-pill: 999px;
   }
-  [data-theme="paper"] { --glass-mix: 58%; }
-  [data-theme="obsidian"], [data-theme="forest"] { --glass-mix: 48%; }
+  [data-theme="gold"], [data-theme="obsidian"], [data-theme="forest"] { --glass-mix: 48%; }
   @supports (padding-bottom: env(safe-area-inset-bottom)) {
     :root {
       --safe-b: env(safe-area-inset-bottom, 0px);

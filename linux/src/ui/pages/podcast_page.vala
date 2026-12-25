@@ -212,6 +212,7 @@ namespace Muziko {
         }
 
         public void ensure_loaded (bool force = false) {
+            if (summary.sources.length == 0 || enabled_sources.length == 0) return;
             if (loaded && !force) return;
             loaded = true;
             sync_source_ui ();
@@ -469,7 +470,7 @@ namespace Muziko {
                         if (res.mode == "list") search_entry.text = "";
                         else { controller.user_store.push_podcast_history (q); render_history (); }
                         if (res.list.length == 0) {
-                            controller.toast_requested (tr ("未发现相关播客", "No podcasts found"), true);
+                            controller.toast_requested (tr ("未发现相关播客", "No matching podcasts found"), true);
                             render_feeds ();
                             return Source.REMOVE;
                         }
@@ -566,7 +567,7 @@ namespace Muziko {
             for (int i = 0; i < list.length; i++) {
                 var f = list[i];
                 var row = TrackRow.make_collection_row (
-                    f.pic, "podcast", f.name, f.category.length > 0 ? f.category : tr ("播客频道", "Podcast"),
+                    f.pic, "podcast", f.name, f.category.length > 0 ? f.category : tr ("播客频道", "Podcast channel"),
                     () => open_feed (f, false),
                     () => open_feed (f, true),
                     (anchor, x, y) => {
@@ -644,7 +645,7 @@ namespace Muziko {
                         loading_changed (false);
                         if (list.length == 0) {
                             for (uint i = 0; i < feeds.length; i++) if (feeds[i].url == feed.url) { feeds.remove_index (i); break; }
-                            controller.toast_requested (tr ("该播客暂无内容，已隐藏", "No episodes available, hidden"), false);
+                            controller.toast_requested (tr ("该播客暂无内容，已隐藏", "No episodes — hidden"), false);
                             render_feeds ();
                             return Source.REMOVE;
                         }
@@ -667,7 +668,7 @@ namespace Muziko {
             });
         }
 
-        private void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
+        public void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             list_actions_changed (false);

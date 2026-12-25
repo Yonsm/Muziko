@@ -27,7 +27,7 @@ namespace Muziko {
             set { entry.placeholder_text = value; }
         }
 
-        public signal void activate ();
+        public new signal void activate ();
         public signal void search_changed ();
         public signal void history_selected (string kw);
         public signal void clear_history_requested ();

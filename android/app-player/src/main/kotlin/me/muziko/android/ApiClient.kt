@@ -38,6 +38,13 @@ class MuzikoClient {
         )
     }
 
+    fun downloadUpdate(url: String, destPath: String, sha256: String = "") {
+        call("update_download", JSONObject().apply {
+            put("url", url); put("destPath", destPath)
+            if (sha256.isNotBlank()) put("sha256", sha256)
+        })
+    }
+
     companion object {
         fun detectPrimaryArch(): String = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().lowercase(Locale.ROOT).let { abi ->
             when { "arm64" in abi || "aarch64" in abi -> "arm64"; "armeabi" in abi || abi.startsWith("arm") -> "armv7"; "x86_64" in abi || "amd64" in abi -> "amd64"; else -> "universal" }

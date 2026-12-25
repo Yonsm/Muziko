@@ -169,6 +169,7 @@ extension MainShellView {
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
                     isCompact: isCompactDock,
+                    layoutAnimation: layoutSnappyAnimation,
                     isNowPlayingOpen: showNowPlaying,
                     activeNowPlayingPanel: activePanel,
                     onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: npCols) }
@@ -223,6 +224,7 @@ extension MainShellView {
                     isLoadingFallback: state.loadingPodcastURL != nil || state.loadingPlaylistKey != nil,
                     onPlayFallback: fallbackPlay,
                     playerWidth: playerW,
+                    layoutAnimation: layoutSnappyAnimation,
                     isNowPlayingOpen: showNowPlaying,
                     activeNowPlayingPanel: activePanel,
                     onOpenNowPlaying: { panel, fromMini in toggleNowPlayingPanel(panel, fromMiniInfo: fromMini, cols: npCols) }
@@ -410,6 +412,7 @@ struct DockPlayerConsole: View {
     var onPlayFallback: (() -> Void)? = nil
     var playerWidth: CGFloat = 800
     var isCompact: Bool = false
+    var layoutAnimation: Animation? = .snappy(duration: 0.2)
     var showProgressRow: Bool = true
     var isInlineAccessory: Bool = false
     var isNowPlayingOpen: Bool = false
@@ -571,6 +574,7 @@ struct DockPlayerConsole: View {
                     .onHover { playHovered = $0 }
                     #endif
                     .help(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
+                    .accessibilityLabel(hasTrack ? tr("播放 / 暂停 (Space)", "Play / Pause (Space)") : tr("播放当前列表", "Play current list"))
 
                     dockIconButton("forward.end.fill", disabled: !hasQueue, help: tr("下一首 (→)", "Next (→)")) {
                         muzikoHaptic(.light)
@@ -606,7 +610,7 @@ struct DockPlayerConsole: View {
                         Button {
                             guard !isLive else { return }
                             let r = player.cyclePlaybackRate()
-                            state.showToast(String(format: tr("倍速 %.2gx", "Speed %.2gx"), r))
+                            state.showToast(tr("倍速 \(Self.speedText(rate: r, isLive: false))", "Speed \(Self.speedText(rate: r, isLive: false))"))
                         } label: {
                             #if os(macOS)
                             let spHov = (!isLive && speedHovered)
@@ -640,13 +644,13 @@ struct DockPlayerConsole: View {
                                     let rem = max(1, Int(ceil(end.timeIntervalSince(ctx.date) / 60)))
                                     dockIconButton("moon.zzz", active: true, help: tr("睡眠定时：剩余 \(rem) 分钟", "Sleep: \(rem) min")) {
                                         let mins = player.cycleSleepTimer()
-                                        state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                                        state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Pause in \(mins) min"))
                                     }
                                 }
                             } else {
                                 dockIconButton("moon.zzz", active: false, help: tr("睡眠定时", "Sleep timer")) {
                                     let mins = player.cycleSleepTimer()
-                                    state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Sleep in \(mins)m"))
+                                    state.showToast(mins == 0 ? tr("已关闭睡眠定时", "Sleep timer off") : tr("\(mins) 分钟后自动暂停", "Pause in \(mins) min"))
                                 }
                             }
                         }
@@ -659,6 +663,7 @@ struct DockPlayerConsole: View {
                             player.toggleMute()
                         }
                         .help(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
+                        .accessibilityLabel(player.volume <= 0.01 ? tr("取消静音", "Unmute") : tr("静音", "Mute"))
                         .transition(Self.optTransition)
                     }
                     if tools.contains(.volumeSlider) {
@@ -670,8 +675,8 @@ struct DockPlayerConsole: View {
                     }
                     #endif
                 }
-                .animation(.snappy(duration: 0.2), value: tools.count)
-                .animation(.snappy(duration: 0.2), value: isNowPlayingOpen)
+                .animation(layoutAnimation, value: tools.count)
+                .animation(layoutAnimation, value: isNowPlayingOpen)
             }
             .frame(height: 44)
         }
@@ -689,6 +694,7 @@ struct DockPlayerConsole: View {
         MuzikoIconBtn(symbol, pal: pal, size: isCompact ? 30 : 34, iconSize: isCompact ? 13 : 14, active: active, action: action)
             .disabled(disabled)
             .help(help)
+            .accessibilityLabel(help)
     }
 }
 
@@ -768,7 +774,7 @@ struct DockGlassSurfaceModifier: ViewModifier {
         let shadowR: CGFloat = wide ? 22 : 18, shadowY: CGFloat = wide ? 10 : 8, lineW: CGFloat = 1
         #endif
         if #available(iOS 26.0, macOS 26.0, *) {
-            let tintAlpha: Double = pal.theme == .paper ? 0.38 : 0.30
+            let tintAlpha: Double = 0.30
             content.glassEffect(.regular.tint(pal.card.opacity(tintAlpha)), in: shape)
         } else {
             let cardAlpha: Double = pal.theme.isDark ? 0.52 : 0.48

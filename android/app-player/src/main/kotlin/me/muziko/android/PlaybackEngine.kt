@@ -147,7 +147,7 @@ class PlaybackEngine(context: Context) {
         pause()
         sleepTimerMinutes = 0
         sleepTimerEndMs = 0L
-        notifyToast(tr("睡眠定时已到达，已自动暂停", "Sleep timer ended, playback paused"))
+        notifyToast(tr("睡眠定时已到，已自动暂停", "Sleep timer ended, playback paused"))
         notifyState()
     }
 
@@ -592,6 +592,7 @@ class PlaybackEngine(context: Context) {
     }
 
     fun cycleSpeed(): Float {
+        if (currentTrack?.isLive == true) return 1.0f
         val idx = SPEED_STEPS.indexOfFirst { kotlin.math.abs(it - playbackSpeed) < 0.05f }
         playbackSpeed = if (idx >= 0) SPEED_STEPS[(idx + 1) % SPEED_STEPS.size] else SPEED_STEPS.first()
         return playbackSpeed
@@ -864,7 +865,7 @@ class PlaybackEngine(context: Context) {
             else -> ((currentIndex + 1) % queue.size).takeIf { track.kind != "podcast" || queue[it].kind == "podcast" }
         }
         if (target != null) {
-            notifyToast(tr("「${track.title}」播放失败，已自动跳至下一首", "Failed to play \"${track.title}\", skipping to next"))
+            notifyToast(tr("「${track.title}」播放失败，已自动跳至下一首", "\"${track.title}\" failed, skipping to next"))
             currentIndex = target
             startSelectedTrack()
         } else {

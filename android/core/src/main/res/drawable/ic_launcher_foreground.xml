@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="22.4"
+        android:translateY="23.2">
+        <path
+            android:fillColor="@color/ic_launcher_foreground"
+            android:pathData="M33.15,23.1V10.0c0,-1.15 0.95,-1.95 2.05,-1.65 4.25,1.15 8.15,4.05 9.3,8.15 0.22,0.78 -0.52,1.38 -1.22,0.96 -2.15,-1.32 -4.65,-2.32 -6.93,-2.66v8.3z" />
+        <group
+            android:pivotX="31.2"
+            android:pivotY="23.6"
+            android:rotation="-19">
+            <path
+                android:fillColor="@color/ic_launcher_foreground"
+                android:pathData="M25.9,23.6a5.3,3.9 0 1,0 10.6,0a5.3,3.9 0 1,0 -10.6,0z" />
+        </group>
+        <path
+            android:fillColor="@color/ic_launcher_foreground"
+            android:pathData="M22.55,48.9V35.9c0,-1.05 0.75,-1.95 1.78,-2.12l21.25,-3.15c1.18,-0.18 2.17,0.74 2.17,1.94V45.7h-3.2V36.9c0,-0.46 -0.4,-0.82 -0.86,-0.75l-17.24,2.55c-0.4,0.06 -0.7,0.4 -0.7,0.81v9.39z" />
+        <group
+            android:pivotX="20.6"
+            android:pivotY="49.4"
+            android:rotation="-19">
+            <path
+                android:fillColor="@color/ic_launcher_foreground"
+                android:pathData="M15.3,49.4a5.3,3.9 0 1,0 10.6,0a5.3,3.9 0 1,0 -10.6,0z" />
+        </group>
+        <group
+            android:pivotX="42.6"
+            android:pivotY="46.2"
+            android:rotation="-19">
+            <path
+                android:fillColor="@color/ic_launcher_foreground"
+                android:pathData="M37.3,46.2a5.3,3.9 0 1,0 10.6,0a5.3,3.9 0 1,0 -10.6,0z" />
+        </group>
+    </group>
+</vector>

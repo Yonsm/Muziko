@@ -216,6 +216,7 @@ namespace Muziko {
         }
 
         public void ensure_loaded (bool force = false) {
+            if (summary.sources.length == 0 || enabled_sources.length == 0) return;
             if (loaded && !force) return;
             loaded = true;
             sync_source_ui ();
@@ -626,7 +627,7 @@ namespace Muziko {
 
             list_actions_changed (visible_radios.length > 0);
             if (visible_radios.length == 0) {
-                show_empty (search_mode ? tr ("未找到匹配的电台", "No matching stations") : tr ("没有匹配的电台", "No stations available"));
+                show_empty (search_mode ? tr ("没有匹配的电台", "No matching stations") : tr ("没有匹配的电台", "No matching stations"));
                 return;
             }
 
@@ -667,7 +668,7 @@ namespace Muziko {
         }
 
 
-        private void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
+        public void show_error (string msg, owned TrackRow.RowAction? on_retry = null) {
             TrackRow.clear_box (list_box);
             rendered_rows = new GenericArray<TrackRow> ();
             list_actions_changed (false);

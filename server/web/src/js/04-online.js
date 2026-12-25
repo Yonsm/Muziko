@@ -261,7 +261,7 @@
     const request = boardPage = new AbortController();
     const btn = $('btnLoadMore');
     btn.disabled = true;
-    btn.textContent = tr('加载中...', 'Loading...');
+    btn.textContent = tr('加载中…', 'Loading…');
     try {
       const params = { id: state.activeBoard, limit: 30, offset: boardOffset };
       if (state.boardQuery) params.q = state.boardQuery;
@@ -288,7 +288,7 @@
     const request = searchPage = new AbortController();
     const btn = $('btnLoadMore');
     btn.disabled = true;
-    btn.textContent = tr('加载中...', 'Loading...');
+    btn.textContent = tr('加载中…', 'Loading…');
     try {
       const src = state.onlineSource || '';
       const data = await rpc('search', { q: state.searchQuery, source: src, limit: SEARCH_PAGE_SIZE, offset: searchOffset }, request.signal, getApiTimeoutMs());

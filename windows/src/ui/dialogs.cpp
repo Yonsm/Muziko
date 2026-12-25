@@ -359,23 +359,20 @@ void draw_theme_swatch(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, COLO
   MemDcGuard buf(dis->hDC, dis->rcItem);
   if (!buf.valid()) return;
   HDC hdc = buf.dc(); RECT lrc = buf.rc();
-  bool disabled = (dis->itemState & ODS_DISABLED) != 0;
-  bool hov = !disabled && is_btn_hovered(dis->hwndItem);
+  bool hov = is_btn_hovered(dis->hwndItem);
   COLORREF host = on_card ? tg.card : tg.bg;
   FillRect(hdc, &lrc, on_card ? tg.br_card : tg.br_bg);
   DialogD2D::get().run(hdc, lrc, [&](ID2D1DCRenderTarget* rt, ID2D1SolidColorBrush* br, float fw, float fh) {
     float cx = fw * 0.5f, cy = fh * 0.5f;
     float r = std::max<float>(4.0f, std::min<float>(fw, fh) * 0.5f - static_cast<float>(scale_px(4, dpi)));
-    if ((active || hov) && !disabled) {
+    if (active || hov) {
       br->SetColor(col_to_d2d(active ? tg.accent : tg.text_sec, active ? 1.0f : 0.45f));
       rt->DrawEllipse(D2D1::Ellipse({cx, cy}, r + static_cast<float>(scale_px(2, dpi)), r + static_cast<float>(scale_px(2, dpi))), br,
                       std::max<float>(1.6f, static_cast<float>(scale_px(2, dpi))));
     }
-    COLORREF fc1 = disabled ? mix_colorref(host, c1, 0.32f) : c1;
-    COLORREF fc2 = disabled ? mix_colorref(host, c2, 0.32f) : c2;
-    br->SetColor(col_to_d2d(fc1, 1.0f));
+    br->SetColor(col_to_d2d(c1, 1.0f));
     rt->FillEllipse(D2D1::Ellipse({cx, cy}, r, r), br);
-    if (fc1 != fc2) {
+    if (c1 != c2) {
       Microsoft::WRL::ComPtr<ID2D1PathGeometry> clip_geo;
       if (SUCCEEDED(DialogD2D::get().factory->CreatePathGeometry(clip_geo.GetAddressOf()))) {
         Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
@@ -386,13 +383,13 @@ void draw_theme_swatch(const DRAWITEMSTRUCT* dis, const DialogThemeGdi& tg, COLO
           sink->EndFigure(D2D1_FIGURE_END_CLOSED);
           sink->Close();
           rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), clip_geo.Get()), nullptr);
-          br->SetColor(col_to_d2d(fc2, 1.0f));
+          br->SetColor(col_to_d2d(c2, 1.0f));
           rt->FillEllipse(D2D1::Ellipse({cx, cy}, r, r), br);
           rt->PopLayer();
         }
       }
     }
-    br->SetColor(col_to_d2d((active && !disabled) ? host : tg.border, 1.0f));
+    br->SetColor(col_to_d2d(active ? host : tg.border, 1.0f));
     rt->DrawEllipse(D2D1::Ellipse({cx, cy}, r, r), br, 1.0f);
   });
 }
@@ -415,9 +412,19 @@ RECT monitor_work_rect(HWND hwnd) {
   return {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
 }
 
+static bool owner_client_screen_rect(HWND owner, RECT& out) {
+  if (!owner || !IsWindow(owner) || !IsWindowVisible(owner) || IsIconic(owner)) return false;
+  RECT cli{};
+  if (!GetClientRect(owner, &cli) || cli.right <= cli.left || cli.bottom <= cli.top) return false;
+  POINT pt{cli.left, cli.top};
+  if (!ClientToScreen(owner, &pt)) return false;
+  out = {pt.x, pt.y, pt.x + (cli.right - cli.left), pt.y + (cli.bottom - cli.top)};
+  return true;
+}
+
 POINT center_dialog_pos(HWND owner, int w, int h) {
   RECT rc{}, work = monitor_work_rect(owner);
-  if (!owner || !GetWindowRect(owner, &rc)) rc = work;
+  if (!owner_client_screen_rect(owner, rc)) rc = work;
   return {std::clamp<int>((rc.left + rc.right - w) / 2, work.left, std::max<int>(work.left, work.right - w)),
           std::clamp<int>((rc.top + rc.bottom - h) / 2, work.top, std::max<int>(work.top, work.bottom - h))};
 }
@@ -496,13 +503,36 @@ int measure_wrapped_text_h(HWND hwnd, HFONT font, const std::wstring& text, int 
   return h;
 }
 
-void fit_dialog_height(HWND hwnd, int target_cli_h, bool recenter, bool only_grow) {
+SIZE modal_max_client_px(HWND owner, HWND fallback, UINT dpi) {
+  RECT nc{0, 0, 0, 0};
+  AdjustWindowRectExForDpi(&nc, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0, dpi);
+  int nc_w = nc.right - nc.left, nc_h = nc.bottom - nc.top;
+  int max_w = 0, max_h = 0;
+  RECT orc{};
+  if (owner_client_screen_rect(owner, orc) && (orc.bottom - orc.top) >= scale_px(360, dpi)) {
+    max_w = (orc.right - orc.left) - nc_w - scale_px(24, dpi);
+    max_h = (orc.bottom - orc.top) - nc_h - scale_px(16, dpi);
+  }
+  RECT work = monitor_work_rect(owner ? owner : fallback);
+  int wa_w = (work.right - work.left) - nc_w - scale_px(24, dpi);
+  int wa_h = (work.bottom - work.top) - nc_h - scale_px(48, dpi);
+  if (wa_w > 0) max_w = (max_w > 0) ? (std::min)(max_w, wa_w) : wa_w;
+  if (wa_h > 0) max_h = (max_h > 0) ? (std::min)(max_h, wa_h) : wa_h;
+  return {max_w, max_h};
+}
+
+void fit_dialog_height(HWND hwnd, int target_cli_h, bool recenter) {
   RECT win_rc{}, cli_rc{}; GetWindowRect(hwnd, &win_rc); GetClientRect(hwnd, &cli_rc);
   int cur_cli_h = cli_rc.bottom - cli_rc.top;
-  if ((only_grow && target_cli_h <= cur_cli_h) || (!only_grow && target_cli_h == cur_cli_h)) return;
+  HWND owner = GetWindow(hwnd, GW_OWNER);
+  UINT dpi = GetDpiForWindow(hwnd);
+  if (!dpi) dpi = 96;
+  int max_cli_h = static_cast<int>(modal_max_client_px(owner, hwnd, dpi).cy);
+  if (max_cli_h > 0) target_cli_h = (std::min)(target_cli_h, (std::max)(scale_px(160, dpi), max_cli_h));
+  if (target_cli_h == cur_cli_h) return;
   int new_w = win_rc.right - win_rc.left, new_h = target_cli_h + ((win_rc.bottom - win_rc.top) - cur_cli_h);
   if (recenter) {
-    POINT cp = center_dialog_pos(GetWindow(hwnd, GW_OWNER), new_w, new_h);
+    POINT cp = center_dialog_pos(owner, new_w, new_h);
     SetWindowPos(hwnd, nullptr, cp.x, cp.y, new_w, new_h, SWP_NOZORDER | SWP_NOACTIVATE);
   } else {
     SetWindowPos(hwnd, nullptr, win_rc.left, win_rc.top - (new_h - (win_rc.bottom - win_rc.top)) / 2, new_w, new_h, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -740,7 +770,7 @@ LRESULT prompt_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_
       st->hwnd_ok = mk_btn(hwnd, st->resolve_ok(st->value).c_str(), ok_x, btn_y, bw, bh, IDOK, font);
       st->hwnd_cancel = mk_btn(hwnd, tr(L"取消", L"Cancel"), cancel_x, btn_y, cancel_w, bh, IDCANCEL, font);
       if (!st->allow_empty) EnableWindow(st->hwnd_ok, has_non_space(st->value) ? TRUE : FALSE);
-      fit_dialog_height(hwnd, btn_y + bh + st->S(20), true, false);
+      fit_dialog_height(hwnd, btn_y + bh + st->S(20));
       if (st->value.empty()) SetFocus(st->hwnd_edit);
       return 0;
     }
@@ -763,7 +793,7 @@ LRESULT prompt_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared_
         KillTimer(hwnd, kTimerPromptBusy);
         if (st->busy && st->hwnd_err) {
           st->err_is_danger = false;
-          set_text_redraw(st->hwnd_err, has_non_space(st->value) ? tr(L"正在检查连接…", L"Checking connection…") : tr(L"正在切回内置核心…", L"Switching to built-in core…"), FALSE);
+          set_text_redraw(st->hwnd_err, has_non_space(st->value) ? tr(L"正在检查连接…", L"Checking connection…") : tr(L"正在切回内置核心…", L"Switching to built-in…"), FALSE);
           ShowWindow(st->hwnd_err, SW_SHOW);
         }
         return 0;
@@ -844,13 +874,13 @@ LRESULT confirm_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, const std::shared
       int bw = st->S(88), bh = st->S(34), gap = st->S(10), by = top + th + st->S(20);
       if (st->ok_only) {
         st->btn_yes = mk_btn(hwnd, st->ok_label.empty() ? tr(L"确定", L"OK") : st->ok_label.c_str(), cw - pad - bw, by, bw, bh, IDYES, font);
-        fit_dialog_height(hwnd, by + bh + pad, true, false);
+        fit_dialog_height(hwnd, by + bh + pad);
         SetFocus(st->btn_yes);
       } else {
         if (!st->alt_label.empty()) st->btn_alt = mk_btn(hwnd, st->alt_label.c_str(), pad, by, bw, bh, IDRETRY, font);
         st->btn_yes = mk_btn(hwnd, st->ok_label.empty() ? tr(L"确定", L"Confirm") : st->ok_label.c_str(), cw - pad - bw * 2 - gap, by, bw, bh, IDYES, font);
         st->btn_no = mk_btn(hwnd, tr(L"取消", L"Cancel"), cw - pad - bw, by, bw, bh, IDNO, font);
-        fit_dialog_height(hwnd, by + bh + pad, true, false);
+        fit_dialog_height(hwnd, by + bh + pad);
         SetFocus(st->btn_no);
       }
       return 0;
@@ -904,7 +934,7 @@ const ThemePalette& current_dialog_theme() {
 bool pick_folder(HWND owner, const std::wstring& title, std::string& path_utf8_out) {
   std::wstring wpath;
   bool ok = run_file_dialog<IFileOpenDialog>(CLSID_FileOpenDialog, owner, title, [](IFileOpenDialog* dlg) {
-    DWORD opts = 0; dlg->GetOptions(&opts); dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST);
+    DWORD opts = 0; dlg->GetOptions(&opts); dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
   }, wpath);
   if (ok) path_utf8_out = wide_to_utf8(wpath);
   return ok && !path_utf8_out.empty();

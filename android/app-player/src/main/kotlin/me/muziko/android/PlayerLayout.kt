@@ -256,6 +256,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
 
     // 搜索栏（左侧支持自适应源/目录胶囊，三段统一高度 44dp）
     val searchBarH = dp(44)
+    lastSearchBarW = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(0)
     searchBarBox = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -699,16 +700,6 @@ internal fun PlayerActivity.buildMainLayout(): View {
     }
     listCardWrap.addView(emptyHintBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
     listCardWrap.addView(listSkeletonBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { leftMargin = dp(12); rightMargin = dp(12) })
-    val syncOverlayRunnable = Runnable {
-        if (emptyHintBox.visibility == View.VISIBLE) syncListOverlayTop(emptyHintBox)
-        if (listSkeletonBox.visibility == View.VISIBLE) syncListOverlayTop(listSkeletonBox)
-    }
-    listHeaderBox.addOnLayoutChangeListener { v, _, _, _, b, _, _, _, ob ->
-        if (b != ob) {
-            v.removeCallbacks(syncOverlayRunnable)
-            v.post(syncOverlayRunnable)
-        }
-    }
 
     // 底部毛玻璃悬浮 Dock（对齐 iOS，内容穿透并实时高斯模糊）
     dockWrap = LinearLayout(this).apply {
@@ -739,7 +730,7 @@ internal fun PlayerActivity.buildMainLayout(): View {
     val maxLabelPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11.5f, resources.displayMetrics).toInt().coerceAtLeast(1)
     val minLabelPx = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 9f, resources.displayMetrics).toInt().coerceAtLeast(1)
     val labelH = (maxLabelPx * 1.4f).toInt().coerceAtLeast(dp(16))
-    tabs.forEachIndexed { idx, (key, label, iconKind) ->
+    tabs.forEach { (key, label, iconKind) ->
         val iconIv = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER }
         val labelTv = TextView(this).apply {
             text = label
@@ -762,7 +753,10 @@ internal fun PlayerActivity.buildMainLayout(): View {
             setOnClickListener { switchTab(key) }
         }
         tabButtons[key] = PlayerActivity.TabButtonViews(itemBox, iconIv, labelTv, iconKind)
-        bottomNav.addView(itemBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+    }
+    cachedTabOrder().forEachIndexed { idx, key ->
+        val holder = tabButtons[key] ?: return@forEachIndexed
+        bottomNav.addView(holder.container, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
             if (idx > 0) leftMargin = dp(4)
         })
     }
@@ -774,18 +768,21 @@ internal fun PlayerActivity.buildMainLayout(): View {
     rootLayout.addView(listCardWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     rootLayout.addView(nowPlayingHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     rootLayout.addView(dockWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-    val syncDockInsetRunnable = Runnable {
-        val h = dockWrap.height
-        if (trackListView.paddingBottom != h + dp(8)) {
-            trackListView.setPadding(dp(12), dp(4), dp(12), h + dp(8))
+    var lastDockH = 0
+    rootLayout.viewTreeObserver.addOnPreDrawListener {
+        var changed = false
+        val dh = dockWrap.height
+        if (dh > 0 && dh != lastDockH) {
+            lastDockH = dh
+            if (trackListView.paddingBottom != dh + dp(8)) {
+                trackListView.setPadding(dp(12), dp(4), dp(12), dh + dp(8))
+                changed = true
+            }
+            nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(dh)
         }
-        nowPlayingDialog?.takeIf { it.isShowing }?.updateBottomInset(h)
-    }
-    dockWrap.addOnLayoutChangeListener { v, _, t, _, b, _, ot, _, ob ->
-        if (b - t != ob - ot) {
-            v.removeCallbacks(syncDockInsetRunnable)
-            v.post(syncDockInsetRunnable)
-        }
+        if (emptyHintBox.visibility == View.VISIBLE && syncListOverlayTop(emptyHintBox)) changed = true
+        if (listSkeletonBox.visibility == View.VISIBLE && syncListOverlayTop(listSkeletonBox)) changed = true
+        !changed
     }
 
     // 顶部流光扫描条（固定于安全区最顶边）
@@ -977,7 +974,7 @@ private fun PlayerActivity.buildMiniPlayerBar(): LinearLayout {
     }
     miniSleepBtn = dockIcon(tr("睡眠定时", "Sleep timer"), opt = true) {
         val mins = playerService?.engine?.cycleSleepTimer() ?: return@dockIcon
-        toast(if (mins == 0) tr("已关闭睡眠定时", "Sleep timer off") else tr("${mins} 分钟后自动暂停", "Pause in ${mins}m"))
+        toast(if (mins == 0) tr("已关闭睡眠定时", "Sleep timer off") else tr("${mins} 分钟后自动暂停", "Pause in ${mins} min"))
         updateMiniPlayer()
     }
     miniLyricBtn = dockIcon(tr("同步歌词", "Lyrics"), opt = true) {
@@ -1115,7 +1112,7 @@ internal fun PlayerActivity.applyCompactLayoutForOrientation() {
 internal fun PlayerActivity.syncDockLayout() {
     val th = currentTheme
     val hasBlur = android.os.Build.VERSION.SDK_INT >= 31
-    val dockCardBg = alphaColor(th.card, if (hasBlur) (if (th.isDark) 0.62f else 0.58f) else (if (th.isDark) 0.86f else 0.88f))
+    val dockCardBg = alphaColor(th.card, if (hasBlur) (if (th.isDark) 0.62f else 0.58f) else 0.90f)
     val screenW = resources.configuration.screenWidthDp
     val compactH = resources.configuration.screenHeightDp in 1..480
     val unified = isWideScreen() || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -1361,18 +1358,14 @@ internal fun PlayerActivity.rebuildListSkeletons() {
     }
 }
 
-internal fun PlayerActivity.syncListOverlayTop(view: View) {
-    fun apply() {
-        val headerBot = if (trackListView.firstVisiblePosition == 0 && trackListView.childCount > 0) {
-            trackListView.getChildAt(0).bottom.coerceAtLeast(dp(64))
-        } else dp(108)
-        (view.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            val wantTop = headerBot + dp(4)
-            if (lp.topMargin != wantTop) { lp.topMargin = wantTop; view.layoutParams = lp }
-        }
-    }
-    apply()
-    trackListView.post { if (isUiAlive() && view.visibility == View.VISIBLE) apply() }
+internal fun PlayerActivity.syncListOverlayTop(view: View): Boolean {
+    if (trackListView.firstVisiblePosition != 0 || trackListView.childCount == 0) return false
+    val wantTop = trackListView.getChildAt(0).bottom.coerceAtLeast(dp(64)) + dp(4)
+    val lp = view.layoutParams as? FrameLayout.LayoutParams ?: return false
+    if (lp.topMargin == wantTop) return false
+    lp.topMargin = wantTop
+    view.layoutParams = lp
+    return true
 }
 
 internal fun PlayerActivity.syncListSkeleton(show: Boolean) {
@@ -1450,7 +1443,7 @@ internal fun PlayerActivity.updateMiniPlayer() {
         }
         miniCover.foreground = if (isNpOpen) {
             android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), subtleBorder)
+                addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused), subtleBorder)
                 addState(intArrayOf(), GradientDrawable().apply {
                     setColor(Color.TRANSPARENT); cornerRadius = dp(8).toFloat()
                     setStroke((1.5f * d).toInt().coerceAtLeast(1), th.accent)

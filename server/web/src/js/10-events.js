@@ -305,7 +305,7 @@
       if (url && hlsInst) { hlsInst.loadSource(url); return; }
       if (url) { audio.src = url; audio.load(); resumePlayback(); return; }
       pausePlayback();
-      showToast(tr('直播流已中断，请稍后重试', 'Live stream interrupted'), true);
+      showToast(tr('直播流中断', 'Live stream interrupted'), true);
       return;
     }
     saveCurrentProgress();

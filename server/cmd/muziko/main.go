@@ -23,10 +23,11 @@ import (
 
 func runSourceCodec(mode, val string) error {
 	if mode == "encode" {
+		val = strings.TrimPrefix(val, "\ufeff")
 		raw := []byte(val)
 		if !strings.HasPrefix(val, "{") {
 			var err error
-			if raw, err = os.ReadFile(val); err != nil {
+			if raw, err = config.ReadFileUTF8(val); err != nil {
 				return fmt.Errorf("读取文件失败: %w", err)
 			}
 		}

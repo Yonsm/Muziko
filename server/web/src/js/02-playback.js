@@ -308,7 +308,7 @@
       } else if (cur.kind === 'podcast') {
         iconId = 'podcast';
         title = tr('播客收听中', 'Listening to Podcast');
-        sub = tr('自动记录收听进度，下次打开可断点续播', 'Playback position is saved automatically');
+        sub = tr('自动记录收听进度，下次打开可断点续播', 'Progress is saved automatically for resume');
       } else if (cur.album) {
         sub = tr('专辑：', 'Album: ') + cur.album;
       }
@@ -727,7 +727,7 @@
       payload.savedAt = Math.floor(Date.now() / 1000);
       const plId = item.kind === 'podcast' ? 'podcast' : 'fav';
       const added = toggleBuiltinPlaylist(plId, payload, (x) => (plId !== 'podcast' || x.kind === 'podcast') && itemKey(x) === payload.key);
-      showToast(added ? tr('已收藏：', 'Added to favorites: ') + item.title : tr('已取消收藏', 'Removed from favorites'));
+      showToast(added ? tr('已收藏：', 'Favorited: ') + item.title : tr('已取消收藏', 'Removed favorite'));
     } catch (err) { showToast(err.message, true); return; }
     await loadFavoritesAndHistory();
     renderAllHighlights();

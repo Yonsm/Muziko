@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -46,7 +47,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts)
+	svc := service.New(d.cfg, d.lib, d.providers, d.radios, d.podcasts, d.vips)
 	ctx, cancel := context.WithCancel(context.Background())
 	h := api.NewHandler(cfg, svc)
 	httpSrv := &http.Server{
@@ -115,8 +116,12 @@ func (s *Server) Start() error {
 	fmt.Fprintf(os.Stdout, "%s [INFO] Muziko %s 已启动：%s://%s，模式 %s，缓存 %dMB，并发 %d/%d\n",
 		time.Now().Format("01-02 15:04:05"), config.Version, scheme, s.addr, s.cfg.Profile, s.cfg.CacheMB, s.cfg.MaxClients, s.cfg.MaxProvider)
 	fmt.Fprintf(os.Stdout, "%s [INFO] 模块：%s\n", time.Now().Format("01-02 15:04:05"), s.modulesSummary())
-	fmt.Fprintf(os.Stdout, "%s [INFO] 资源：曲库 %s，电台 %s，播客 %s，HTTPS %s\n",
-		time.Now().Format("01-02 15:04:05"), musicInfo, s.radioSummary(), s.podcastSummary(), map[bool]string{true: "开启", false: "关闭"}[tlsCfg != nil])
+	sslInfo := "关闭"
+	if tlsCfg != nil {
+		sslInfo = s.cfg.SSLCert
+	}
+	fmt.Fprintf(os.Stdout, "%s [INFO] 资源：数据 %s（%s），曲库 %s，电台 %s，播客 %s，HTTPS %s\n",
+		time.Now().Format("01-02 15:04:05"), filepath.Dir(s.cfg.DataFile), s.cfg.DataSource, musicInfo, s.radioSummary(), s.podcastSummary(), sslInfo)
 	if s.cfg.Token == "" && !strings.HasPrefix(s.cfg.Bind, "127.0.0.1:") && !strings.HasPrefix(s.cfg.Bind, "localhost:") {
 		fmt.Fprintf(os.Stdout, "%s [WARN] 未设 -token 且对非本机开放，同网络可访问曲库与会员凭据\n", time.Now().Format("01-02 15:04:05"))
 	}

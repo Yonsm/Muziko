@@ -145,6 +145,9 @@
     renderSourceBar();
     renderPodcastSources();
     renderRadioSources();
+    if (state.mediaItem && !state.playProxied && sourceMetaMap[state.mediaItem.source]?.proxy) {
+      resolvedPlayUrl(state.mediaItem, false, state.effectiveQuality);
+    }
     if (Array.isArray(health.vips)) { applyVipsList(health.vips, true); if (!state.readOnly && health.vips.some((a) => a.loggedIn)) void loadVips(true); }
     else renderVipCard();
   }
@@ -516,7 +519,7 @@
       sleepEndAt = Date.now() + state.sleepMinutes * 60 * 1000;
       updateSleepDisplay();
       sleepTick = setInterval(updateSleepDisplay, 1000);
-      showToast(state.sleepMinutes + tr(' 分钟后自动暂停', ' min sleep timer set'));
+      showToast(tr(state.sleepMinutes + ' 分钟后自动暂停', 'Pause in ' + state.sleepMinutes + ' min'));
       state.sleepTimer = setTimeout(() => {
         pausePlayback();
         state.sleepMinutes = 0;
@@ -563,7 +566,7 @@
     }
   } catch (_) {}
   renderSourceBar();
-  const addCurrentToPlaylist = () => { const cur = currentTrack(); if (cur) addTrackToPlaylistPrompt(cur); else showToast(tr('当前未在播放', 'Not playing')); };
+  const addCurrentToPlaylist = () => { const cur = currentTrack(); if (cur) addTrackToPlaylistPrompt(cur); else showToast(tr('当前未在播放', 'Nothing playing')); };
   if ($('embAddPl')) $('embAddPl').onclick = addCurrentToPlaylist;
   renderVipCard();
   document.querySelectorAll('#qualityBar .qual-btn').forEach((b) => {
@@ -607,7 +610,7 @@
   function renderReleaseNotesHtml(raw) {
     const text = String(raw || '').replace(/\r\n/g, '\n').trim()
       .replace(/^\*\*Full Changelog\*\*\s*[:：]\s*/gim, () => (IS_ZH ? '**完整变更记录**：' : '**Full Changelog**: '));
-    if (!text) return `<p class="update-notes-empty">${htmlText(tr('暂无更新日志', 'No release notes provided.'))}</p>`;
+    if (!text) return `<p class="update-notes-empty">${htmlText(tr('暂无更新说明', 'No release notes'))}</p>`;
     const fmt = (s) => {
       const re = /`([^`]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)/g;
       let res = '', idx = 0, match;
@@ -655,7 +658,7 @@
       chkBtn.classList.toggle('is-checking', checking);
       if (icoEl) icoEl.style.display = badge ? 'none' : '';
       lbl.textContent = badge ? updateState.info.latestVersion : tr('检查', 'Check');
-      chkBtn.title = badge ? tr('发现新版本，点击查看更新', 'New version available — click to view') : tr('手动检查更新', 'Check for updates');
+      chkBtn.title = badge ? tr('发现新版本，点击查看更新', 'New version available — click to view') : tr('检查更新', 'Check Updates');
       chkBtn.classList.toggle('btn-primary', badge);
       chkBtn.classList.toggle('btn-secondary', !badge);
     }
@@ -671,7 +674,7 @@
     if (!updateState.info && !pendingSwWorker) return;
     const set = (id, fn) => { const el = $(id); if (el) fn(el); };
     const pub = fmtPublishDate(info.publishedAt), meta = [pub && tr('发布于 ', 'Published ') + pub, info.assetName, fmtByteSize(info.assetSize)].filter(Boolean);
-    const rel = safeExtUrl(info.releaseUrl), dl = safeExtUrl(info.downloadUrl);
+    const rel = safeExtUrl(info.releaseUrl), dl = 'https://muziko.me/#download';
     [['updateCurVer', tr('当前 ', 'Current ') + (info.currentVersion || info.serverCurrentVersion || '—')], ['updateNewVer', tr('最新 ', 'Latest ') + (info.latestVersion || '—')]].forEach(([id, t]) => set(id, (e) => { e.textContent = t; }));
     set('updateMeta', (e) => { e.textContent = meta.join(' · '); e.style.display = meta.length ? '' : 'none'; });
     syncUpdateSwBar();
@@ -684,7 +687,7 @@
     if (updateState.checking) return null;
     updateState.checking = true; syncUpdateIndicators();
     try {
-      const res = await apiReq('/api/update?platform=web&force=' + (force ? '1' : '0') + '&lang=' + (IS_ZH ? 'zh' : 'en'), 'GET', undefined, undefined, getApiTimeoutMs());
+      const res = await apiReq('/api/update?platform=web&force=' + (force ? '1' : '0') + '&lang=' + (IS_ZH ? 'zh' : 'en'), 'GET', undefined, undefined, Math.max(getApiTimeoutMs(), 22000));
       updateState.info = res && typeof res === 'object' ? res : null;
       try { localStorage.setItem(KEY_UPDATE_CHECK_AT, String(Date.now())); } catch (_) {}
       if (!silent && updateState.info?.hasUpdate && updateState.info.latestVersion && state.ignoredUpdateVersion === updateState.info.latestVersion) applyUpdatePrefs({ ignoredUpdateVersion: '' });
@@ -692,7 +695,7 @@
       if (!silent) (updateState.info?.hasUpdate && updateState.info.latestVersion) ? openUpdateModal() : showToast(tr('当前已是最新版本', 'You\'re up to date'));
       return updateState.info;
     } catch (err) {
-      if (!silent) showToast(formatApiError(err, tr('检查更新', 'Check for updates')), true);
+      if (!silent) showToast(formatApiError(err, tr('检查更新', 'Check Updates')), true);
       return null;
     } finally { updateState.checking = false; syncUpdateIndicators(); }
   }
@@ -753,11 +756,11 @@
       const keys = [
         ['Space', tr('播放 / 暂停', 'Play / Pause')],
         ['← / →', tr('上首 / 下首', 'Prev / Next')],
-        ['Shift+←/→', tr('快退 / 快进', 'Seek - / +')],
+        ['Shift+←/→', tr('快退 / 快进', 'Seek')],
         ['Ctrl/⌘+↑↓ / M', tr('音量 / 静音', 'Volume / Mute')],
         ['L / Q', tr('歌词 / 队列', 'Lyrics / Queue')],
         ['F / I', tr('收藏 / 曲目信息', 'Favorite / Info')],
-        ['1–5 / /', tr('切页 / 聚焦搜索', 'Tabs / Search')],
+        ['1–5 / /', tr('切页 / 搜索', 'Tabs / Search')],
         ['Esc', tr('关闭 / 返回', 'Close / Back')],
       ];
       $('aboutKeyList').innerHTML = keys.map(([k, v]) =>

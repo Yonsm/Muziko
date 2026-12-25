@@ -67,7 +67,7 @@ data class TrackItem(
         get() = when (kind) {
             "radio" -> if (source.isEmpty()) tr("电台", "Radio") else sourceName(source, "radio") ?: source
             "podcast" -> if (source.isEmpty()) tr("播客", "Podcast") else sourceName(source, "podcast") ?: source
-            "library" -> tr("曲库", "Lib")
+            "library" -> tr("曲库", "Library")
             else -> providerName(source)
         }
 
@@ -160,7 +160,7 @@ data class TrackItem(
 
         fun sourceName(id: String, kind: String = ""): String? = if (id.isEmpty()) null else sourceNames.let { (if (kind.isNotEmpty()) it["$kind:$id"] else null) ?: it[id] }
 
-        fun providerName(src: String): String = if (src.isEmpty()) tr("曲库", "Lib") else sourceName(src) ?: src
+        fun providerName(src: String): String = if (src.isEmpty()) tr("曲库", "Library") else sourceName(src) ?: src
 
         private val REGION_ZH_OVERRIDES = mapOf("CN" to "中国", "HK" to "中国香港", "MO" to "中国澳门", "TW" to "中国台湾")
 

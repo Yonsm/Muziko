@@ -17,8 +17,7 @@ namespace muziko {
 MainWindow::MainWindow()
     : gate_(std::make_shared<TaskGate>()),
       config_(ConfigStore::load()),
-      player_(user_store_),
-      theme_(resolve_theme(user_store_.theme)) {}
+      player_(user_store_) {}
 
 MainWindow::~MainWindow() {
   if (gate_) {
@@ -117,6 +116,7 @@ bool MainWindow::create(HINSTANCE hinst, int ncmdshow) {
   }
   if (!placed) ShowWindow(hwnd_, show);
   UpdateWindow(hwnd_);
+  PostMessageW(hwnd_, WM_APP_INIT_PLAYER, 0, 0);
   return true;
 }
 
@@ -165,9 +165,8 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (wp != SIZE_MINIMIZED) {
         on_resize(LOWORD(lp), HIWORD(lp));
         dialogs::sync_toast_pos(hwnd_);
-        if (IsWindowVisible(hwnd_)) {
-          bool was_max = config_.window_max;
-          save_window_placement(wp == SIZE_MAXIMIZED || (wp == SIZE_RESTORED && was_max));
+        if (IsWindowVisible(hwnd_) && ((wp == SIZE_MAXIMIZED && !config_.window_max) || (wp == SIZE_RESTORED && config_.window_max))) {
+          save_window_placement();
         }
       }
       return 0;
@@ -175,7 +174,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
       if (!IsIconic(hwnd_)) dialogs::sync_toast_pos(hwnd_);
       return 0;
     case WM_EXITSIZEMOVE:
-      if (IsWindowVisible(hwnd_)) save_window_placement(true);
+      if (IsWindowVisible(hwnd_)) save_window_placement();
       return 0;
     case WM_DPICHANGED:
       on_dpi_changed(HIWORD(wp), reinterpret_cast<const RECT*>(lp));
@@ -574,7 +573,7 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETTINGCHANGE: {
       const wchar_t* area = reinterpret_cast<const wchar_t*>(lp);
       bool is_color_set = (area && _wcsicmp(area, L"ImmersiveColorSet") == 0);
-      bool is_auto_theme = (user_store_.theme.empty() || user_store_.theme == "auto" || user_store_.theme == "mint-auto");
+      bool is_auto_theme = (user_store_.theme.empty() || user_store_.theme == "gold-auto" || user_store_.theme == "auto" || user_store_.theme == "mint-auto");
       if (is_color_set || is_auto_theme) {
         ThemePalette next = resolve_theme(user_store_.theme);
         if (next.id != theme_.id || next.is_dark != theme_.is_dark) {
@@ -598,7 +597,6 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
           hide_to_tray = (player_.is_playing() || player_.is_buffering());
         }
         if (hide_to_tray) {
-          save_window_placement(true);
           ShowWindow(hwnd_, SW_HIDE);
           return 0;
         }
@@ -691,11 +689,45 @@ LRESULT MainWindow::handle_msg(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_ACTIVATE_EXISTING:
       restore_and_activate();
       return 0;
+    case WM_APP_INIT_PLAYER:
+      if (gate_->alive.load() && !player_.ensure_init()) {
+        show_toast(tr_u8("Windows Media Foundation 音频引擎初始化失败", "Windows Media Foundation audio engine init failed"), true);
+      }
+      return 0;
     default:
       break;
   }
   return DefWindowProcW(hwnd_, msg, wp, lp);
 }
+
+namespace {
+
+std::vector<MainTab> parse_tab_order(const std::string& raw) {
+  std::vector<MainTab> out;
+  size_t pos = 0;
+  while (pos < raw.size()) {
+    size_t comma = raw.find(',', pos);
+    std::string k = raw.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+    if (k == "library" || k == "online" || k == "podcast" || k == "radio" || k == "mine") {
+      MainTab t = tab_from_key(k);
+      if (std::find(out.begin(), out.end(), t) == out.end()) out.push_back(t);
+    }
+    if (comma == std::string::npos) break;
+    pos = comma + 1;
+  }
+  return out;
+}
+
+std::string format_tab_order(const std::vector<MainTab>& order) {
+  std::string out;
+  for (size_t i = 0; i < order.size(); ++i) {
+    if (i > 0) out.push_back(',');
+    out += tab_key(order[i]);
+  }
+  return out;
+}
+
+}  // namespace
 
 void MainWindow::on_create() {
   gate_->alive.store(true);
@@ -712,29 +744,42 @@ void MainWindow::on_create() {
   bool core_ok = MuzikoBridge::instance().open(config_.music_dir, err);
   if (core_ok) {
     user_store_.load();
-    theme_ = resolve_theme(user_store_.theme);
-    reset_gradient_brushes();
+    active_tab_ = tab_from_key(user_store_.tab);
+    active_online_source_ = user_store_.online_source;
+    if (auto cached_tabs = parse_tab_order(config_.tab_order); !cached_tabs.empty()) {
+      if (std::find(cached_tabs.begin(), cached_tabs.end(), MainTab::Mine) == cached_tabs.end()) {
+        cached_tabs.push_back(MainTab::Mine);
+      }
+      if (std::find(cached_tabs.begin(), cached_tabs.end(), active_tab_) == cached_tabs.end()) {
+        active_tab_ = cached_tabs.front();
+      }
+      dock_.set_tab_order(std::move(cached_tabs));
+    }
   } else {
     show_toast(err, true);
     std::wstring werr = utf8_to_wide(err);
     MessageBoxW(hwnd_, werr.c_str(), tr(L"Muziko 核心加载失败", L"Muziko Core Load Failed"), MB_OK | MB_ICONERROR);
   }
+  theme_ = resolve_theme(user_store_.theme);
+  reset_gradient_brushes();
 
   apply_titlebar_theme();
   apply_window_icons(GetDpiForWindow(hwnd_));
   dialogs::set_dialog_theme(theme_);
   dialogs::sync_toast_theme();
 
-  if (!player_.init(
-          hwnd_,
-          [this]() { invalidate(active_tab_ == MainTab::Podcast); },
-          [this](const std::string& m, bool e) { show_toast(m, e); })) {
-    show_toast(tr_u8("Windows Media Foundation 音频引擎初始化失败", "Windows Media Foundation audio engine init failed"), true);
-  }
+  player_.configure(
+      hwnd_,
+      [this]() { invalidate(active_tab_ == MainTab::Podcast); },
+      [this](const std::string& m, bool e) { show_toast(m, e); });
 
   setup_tray();
   DragAcceptFiles(hwnd_, TRUE);
   create_search_edit();
+  if (search_edit_) {
+    SendMessageW(search_edit_, EM_SETCUEBANNER, TRUE,
+                 reinterpret_cast<LPARAM>(search_placeholder_for_tab(active_tab_)));
+  }
   list_.set_on_near_bottom([this]() {
     if (overlay_ != OverlayMode::None) return;
     if (active_tab_ == MainTab::Library && local_has_more_ && !local_loading_more_) {
@@ -756,8 +801,12 @@ void MainWindow::on_create() {
   else mine_sub_ = MineSubTab::Favorites;
 
   if (core_ok) {
-    active_tab_ = tab_from_key(user_store_.tab);
-    active_online_source_ = user_store_.online_source;
+    if (active_tab_ == MainTab::Mine &&
+        (mine_sub_ == MineSubTab::Favorites || mine_sub_ == MineSubTab::History || mine_sub_ == MineSubTab::LocalPlaylists)) {
+      load_mine();
+    } else {
+      list_.set_empty_state(L"", L"");
+    }
     bootstrap_health();
     SetTimer(hwnd_, kTimerUpdateCheck, 9000, nullptr);
   }
@@ -796,26 +845,30 @@ void MainWindow::clear_remote_caches() {
   source_bar_cached_ = false;
 }
 
-void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus> vips,
+void MainWindow::apply_loaded_summary(ServiceSummary sum, std::optional<std::vector<VIPStatus>> vips,
                                       const std::string& focus, bool preserve_connection) {
   if (preserve_connection) {
     ++boot_gen_;
     boot_connecting_ = false;
     boot_bar_timer_active_ = false;
+    if (!vips.has_value()) vips_loaded_ = true;
     sum.root_dir = summary_.root_dir;
     sum.remote_url = summary_.remote_url;
     sum.read_only = summary_.read_only;
   }
   summary_ = std::move(sum);
   if (!summary_.remote_error.empty()) {
-    std::string msg = std::string(tr_u8("无法连接远程服务：", "Cannot connect to remote service: ")) + summary_.remote_error;
-    list_.set_error(msg);
+    std::string msg = std::string(tr_u8("无法连接远程服务：", "Cannot connect to remote server: ")) + summary_.remote_error;
+    if (active_tab_ != MainTab::Mine) list_.set_error(msg);
     show_toast(msg, true);
     invalidate();
     return;
   }
   list_.set_error("");
-  vips_ = std::move(vips);
+  if (vips.has_value()) {
+    vips_ = std::move(*vips);
+    vips_loaded_ = true;
+  }
   if (summary_.library_scanning) sync_scan_bar(true);
   enabled_podcast_sources_ = summary_.podcast_sources;
   enabled_radio_sources_ = summary_.radio_sources;
@@ -838,6 +891,10 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
     active_tab_ = order.front();
   }
   dock_.set_tab_order(order);
+  if (std::string serialized = format_tab_order(order); serialized != config_.tab_order) {
+    config_.tab_order = std::move(serialized);
+    ConfigStore::save(config_);
+  }
   bool changed = false;
   if (!enabled_podcast_sources_.empty() &&
       std::find(enabled_podcast_sources_.begin(), enabled_podcast_sources_.end(), user_store_.podcast_source) == enabled_podcast_sources_.end()) {
@@ -886,28 +943,48 @@ void MainWindow::apply_loaded_summary(ServiceSummary sum, std::vector<VIPStatus>
 
 void MainWindow::bootstrap_health(const std::string& focus) {
   uint32_t gen = ++boot_gen_;
+  vips_loaded_ = false;
   boot_connecting_ = true;
   boot_bar_timer_active_ = false;
   boot_started_ms_ = GetTickCount64();
   run_bg_task([this, gen, focus]() -> std::function<void()> {
     MuzikoClient cli;
     ServiceSummary sum;
-    std::vector<VIPStatus> vips;
-    std::string err, verr;
+    std::string err;
     bool ok = cli.fetch_health(sum, err);
-    if (ok && sum.remote_error.empty()) cli.fetch_vips(vips, verr);
-    return [this, gen, focus, ok, err, sum = std::move(sum), vips = std::move(vips)]() mutable {
+    return [this, gen, focus, ok, err, sum = std::move(sum)]() mutable {
       if (gen != boot_gen_) return;
       boot_connecting_ = false;
       boot_bar_timer_active_ = false;
       if (!ok) {
         std::string msg = std::string(tr_u8("初始化失败：", "Initialization failed: ")) + (err.empty() ? std::string(tr_u8("连接核心失败", "Failed to connect to core")) : err);
-        list_.set_error(msg);
+        vips_loaded_ = true;
+        if (active_tab_ == MainTab::Mine) load_mine();
+        else list_.set_error(msg);
         show_toast(msg, true);
         invalidate();
         return;
       }
-      apply_loaded_summary(std::move(sum), std::move(vips), focus, false);
+      bool ok_remote = sum.remote_error.empty();
+      apply_loaded_summary(std::move(sum), std::nullopt, focus, false);
+      if (ok_remote) {
+        run_bg_task([this, gen]() -> std::function<void()> {
+          MuzikoClient vcli;
+          std::vector<VIPStatus> vips;
+          std::string verr;
+          bool ok_v = vcli.fetch_vips(vips, verr);
+          return [this, gen, ok_v, vips = std::move(vips)]() mutable {
+            if (gen != boot_gen_) return;
+            if (ok_v) vips_ = std::move(vips);
+            vips_loaded_ = true;
+            if (active_tab_ == MainTab::Mine) load_mine();
+            else invalidate(false);
+          };
+        });
+      } else {
+        vips_loaded_ = true;
+        if (active_tab_ == MainTab::Mine) load_mine();
+      }
     };
   });
 }
@@ -966,8 +1043,6 @@ void MainWindow::on_destroy() {
   KillTimer(hwnd_, kTimerSearchDebounce);
   KillTimer(hwnd_, kTimerUpdateCheck);
 
-  save_window_placement(true);
-
   // 2. 依次收束托盘、播放引擎、封面缓存、存储落盘与后台任务
   remove_tray();
   if (win_icon_big_) { DestroyIcon(win_icon_big_); win_icon_big_ = nullptr; }
@@ -1012,23 +1087,19 @@ void MainWindow::on_destroy() {
   hwnd_ = nullptr;
 }
 
-void MainWindow::save_window_placement(bool persist) {
-  if (!hwnd_) return;
-  if (IsWindowVisible(hwnd_)) {
-    WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
-    if (GetWindowPlacement(hwnd_, &wp)) {
-      const RECT& r = wp.rcNormalPosition;
-      if (r.right - r.left >= 360 && r.bottom - r.top >= 480) {
-        config_.window_x = r.left;
-        config_.window_y = r.top;
-        config_.window_w = r.right - r.left;
-        config_.window_h = r.bottom - r.top;
-      }
-      config_.window_max = IsZoomed(hwnd_) != FALSE ||
-                           (wp.showCmd == SW_SHOWMINIMIZED && (wp.flags & WPF_RESTORETOMAXIMIZED) != 0);
-    }
+void MainWindow::save_window_placement() {
+  if (!hwnd_ || !IsWindowVisible(hwnd_)) return;
+  WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
+  if (!GetWindowPlacement(hwnd_, &wp)) return;
+  const RECT& r = wp.rcNormalPosition;
+  int nx = config_.window_x, ny = config_.window_y, nw = config_.window_w, nh = config_.window_h;
+  if (r.right - r.left >= 360 && r.bottom - r.top >= 480) {
+    nx = r.left; ny = r.top; nw = r.right - r.left; nh = r.bottom - r.top;
   }
-  if (persist) ConfigStore::save(config_);
+  bool nmax = IsZoomed(hwnd_) != FALSE;
+  if (nx == config_.window_x && ny == config_.window_y && nw == config_.window_w && nh == config_.window_h && nmax == config_.window_max) return;
+  config_.window_x = nx; config_.window_y = ny; config_.window_w = nw; config_.window_h = nh; config_.window_max = nmax;
+  ConfigStore::save(config_);
 }
 
 void MainWindow::on_resize(UINT w_px, UINT h_px) {
@@ -1337,7 +1408,7 @@ void MainWindow::check_for_updates(bool manual, bool force) {
     bool ok = cli.check_update(force, info, err);
     return [this, manual, ok, info = std::move(info), err = std::move(err)]() mutable {
       update_checking_ = false;
-      if (!ok) { if (manual) show_toast(err.empty() ? tr_u8("检查更新失败", "Failed to check for updates") : err, true); return; }
+      if (!ok) { if (manual) show_toast(err.empty() ? tr_u8("检查更新失败", "Update check failed") : err, true); return; }
       config_.last_update_check_at = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
       ConfigStore::save(config_);
       bool show = info.has_update && !info.latest_version.empty() && (manual || info.latest_version != user_store_.ignored_update_version);
@@ -1356,7 +1427,7 @@ void MainWindow::open_update_dialog(const UpdateInfo& info) {
   if (act == dialogs::UpdateDialogAction::IgnoreVersion) {
     user_store_.ignored_update_version = info.latest_version; user_store_.save();
     available_update_.reset(); invalidate(false);
-    show_toast(tr_u8("已忽略该版本更新提示", "Ignored this version"), false);
+    show_toast(tr_u8("已忽略此版本更新提醒", "Ignored this version"), false);
   } else if (act == dialogs::UpdateDialogAction::AppliedAndRestart) {
     really_quit_ = true; DestroyWindow(hwnd_);
   }

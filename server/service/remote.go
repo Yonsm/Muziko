@@ -11,10 +11,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"muziko/config"
 	"muziko/netx"
 )
 
@@ -26,7 +26,7 @@ type RemoteConfig struct {
 
 // ParseRemoteConfig 解析单个服务地址，支持 [http://]host:port[/<token>] 格式；缺省协议自动补全为 http://。
 func ParseRemoteConfig(rawURL string) (RemoteConfig, error) {
-	rawURL = strings.TrimSpace(rawURL)
+	rawURL = strings.TrimSpace(strings.TrimPrefix(rawURL, "\ufeff"))
 	if rawURL == "" {
 		return RemoteConfig{}, nil
 	}
@@ -73,8 +73,7 @@ func SaveRemoteConfig(path string, cfg RemoteConfig) {
 		_ = os.Remove(path)
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	_ = os.WriteFile(path, []byte(cfg.BaseURL+"\n"), 0o600)
+	_ = config.WriteFileAtomic(path, []byte(cfg.BaseURL+"\n"), 0o600)
 }
 
 // InjectRemoteHealth 在 health 响应的 health 对象中附带当前远程连接状态，供四端统一读取。

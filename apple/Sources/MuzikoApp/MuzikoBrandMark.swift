@@ -6,15 +6,17 @@ import AppKit
 import UIKit
 #endif
 
-/// 网页版同款主题（绯红/翠微双系自动跟随系统暗黑 + 5 套精调主题：瓷白 / 翠微 / 素笺 / 暗夜 / 森夜）
-public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
+/// 网页版同款三系六态主题（绯红 / 曜金 / 翠微均支持浅色 / 暗色 / 自动跟随系统）
+public enum MuzikoWebTheme: String, CaseIterable, Identifiable, Sendable {
     case auto
     case porcelain
     case obsidian
+    case goldAuto = "gold-auto"
+    case paper
+    case gold
     case mintAuto = "mint-auto"
     case mint
     case forest
-    case paper
 
     public var id: String { rawValue }
 
@@ -22,21 +24,18 @@ public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
         switch self {
         case .auto: return tr("绯红 · 自动", "Crimson · Auto")
         case .porcelain: return tr("瓷白", "Porcelain")
-        case .obsidian: return tr("暗夜", "Obsidian")
+        case .obsidian: return tr("暗夜", "Midnight")
+        case .goldAuto: return tr("曜金 · 自动", "Gold · Auto")
+        case .paper: return tr("素笺", "Paper")
+        case .gold: return tr("曜石", "Obsidian")
         case .mintAuto: return tr("翠微 · 自动", "Mint · Auto")
         case .mint: return tr("翠微", "Mint")
         case .forest: return tr("森夜", "Forest")
-        case .paper: return tr("素笺", "Paper")
         }
     }
 
-    public var isDark: Bool {
-        self == .obsidian || self == .forest
-    }
-    public var isAuto: Bool {
-        self == .auto || self == .mintAuto
-    }
-
+    public var isDark: Bool { self == .gold || self == .obsidian || self == .forest }
+    public var isAuto: Bool { self == .goldAuto || self == .auto || self == .mintAuto }
     public var preferredColorScheme: ColorScheme? { isAuto ? nil : (isDark ? .dark : .light) }
 
     /// 读取系统级深浅色外观（macOS 直接读全局 AppleInterfaceStyle，不受 NSApp.appearance 覆盖影响）。
@@ -81,153 +80,81 @@ public enum MuzikoWebTheme: String, CaseIterable, Identifiable {
 
     public func resolved(for colorScheme: ColorScheme) -> MuzikoWebTheme {
         switch self {
+        case .goldAuto: return colorScheme == .dark ? .gold : .paper
         case .auto: return colorScheme == .dark ? .obsidian : .porcelain
         case .mintAuto: return colorScheme == .dark ? .forest : .mint
         default: return self
         }
     }
-
 }
 
-/// 网页版 5 套主题完整色板（与 web/index.htm CSS 变量严格对齐）
+private func hexColor(_ hex: UInt32) -> Color {
+    Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+}
+
+/// 网页版 6 套主题完整色板（与 web/index.htm CSS 变量严格对齐）
 public struct WebPalette {
+    private struct Spec: Sendable {
+        let bg, card, cardHover, text, text2, text3, accent, accentFg, lyricActive, artBg: UInt32
+    }
+
+    private static let specs: [MuzikoWebTheme: Spec] = [
+        .porcelain: Spec(bg: 0xF6F5F7, card: 0xFFFFFF, cardHover: 0xF1F0F4, text: 0x1A1A1D, text2: 0x5C5E68, text3: 0x727580, accent: 0xD93044, accentFg: 0xFFFFFF, lyricActive: 0x792530, artBg: 0xE8EBF3),
+        .obsidian:  Spec(bg: 0x0A0A0C, card: 0x141418, cardHover: 0x1D1D23, text: 0xF5F5F7, text2: 0x9B9BA6, text3: 0x83838F, accent: 0xE54858, accentFg: 0xFFFFFF, lyricActive: 0xED9FA8, artBg: 0x1F1F27),
+        .paper:     Spec(bg: 0xF1EBE0, card: 0xFAF6EE, cardHover: 0xEEE6D8, text: 0x262018, text2: 0x6A5D4F, text3: 0x786A5B, accent: 0x9A4A1A, accentFg: 0xFFFFFF, lyricActive: 0x603519, artBg: 0xE5DBC9),
+        .gold:      Spec(bg: 0x0C0B09, card: 0x161411, cardHover: 0x201D18, text: 0xF5F0E6, text2: 0xA89F91, text3: 0x80786B, accent: 0xDFB976, accentFg: 0x141008, lyricActive: 0xEAD4AE, artBg: 0x1E1A16),
+        .mint:      Spec(bg: 0xF2F6F3, card: 0xFFFFFF, cardHover: 0xE6F1EB, text: 0x122019, text2: 0x486054, text3: 0x60786C, accent: 0x1B8A5A, accentFg: 0xFFFFFF, lyricActive: 0x165539, artBg: 0xDEEFE6),
+        .forest:    Spec(bg: 0x090F0C, card: 0x111A15, cardHover: 0x19261F, text: 0xEEF6F1, text2: 0x8EA89A, text3: 0x738E7F, accent: 0x2BB673, accentFg: 0x06180E, lyricActive: 0x8CD6B2, artBg: 0x192720),
+    ]
+
     public let theme: MuzikoWebTheme
+    private let s: Spec
 
     public init(theme: MuzikoWebTheme, colorScheme: ColorScheme = .light) {
-        self.theme = theme.resolved(for: colorScheme)
+        let resolved = theme.resolved(for: colorScheme)
+        self.theme = resolved
+        self.s = Self.specs[resolved] ?? Self.specs[.porcelain]!
     }
 
-    public var bg: Color {
-        switch theme {
-        case .auto, .porcelain: return Color(red: 0.961, green: 0.961, blue: 0.969) // #f5f5f7
-        case .mintAuto, .mint: return Color(red: 0.941, green: 0.969, blue: 0.953) // #f0f7f3
-        case .paper:     return Color(red: 0.945, green: 0.922, blue: 0.878) // #f1ebe0
-        case .obsidian:  return Color(red: 0.039, green: 0.039, blue: 0.047) // #0a0a0c
-        case .forest:    return Color(red: 0.039, green: 0.063, blue: 0.051) // #0a100d
-        }
-    }
+    public var bg: Color { hexColor(s.bg) }
+    public var card: Color { hexColor(s.card) }
+    public var cardHover: Color { hexColor(s.cardHover) }
+    public var text: Color { hexColor(s.text) }
+    public var text2: Color { hexColor(s.text2) }
+    public var text3: Color { hexColor(s.text3) }
+    public var accent: Color { hexColor(s.accent) }
+    public var accentFg: Color { hexColor(s.accentFg) }
+    public var lyricActive: Color { hexColor(s.lyricActive) }
+    public var artBg: Color { hexColor(s.artBg) }
 
-    public var card: Color {
-        switch theme {
-        case .auto, .porcelain: return .white
-        case .mintAuto, .mint: return .white
-        case .paper:     return Color(red: 0.980, green: 0.965, blue: 0.933) // #faf6ee
-        case .obsidian:  return Color(red: 0.082, green: 0.082, blue: 0.098) // #151519
-        case .forest:    return Color(red: 0.071, green: 0.106, blue: 0.086) // #121b16
-        }
-    }
-
-    public var cardHover: Color {
-        switch theme {
-        case .auto, .porcelain: return Color(red: 0.949, green: 0.953, blue: 0.969) // #f2f3f7
-        case .mintAuto, .mint: return Color(red: 0.902, green: 0.953, blue: 0.925) // #e6f3ec
-        case .paper:     return Color(red: 0.933, green: 0.902, blue: 0.847) // #eee6d8
-        case .obsidian:  return Color(red: 0.118, green: 0.118, blue: 0.141) // #1e1e24
-        case .forest:    return Color(red: 0.102, green: 0.157, blue: 0.125) // #1a2820
-        }
-    }
-
-    public var text: Color {
-        switch theme {
-        case .auto, .porcelain: return Color(red: 0.114, green: 0.114, blue: 0.122) // #1d1d1f
-        case .mintAuto, .mint: return Color(red: 0.063, green: 0.125, blue: 0.094) // #102018
-        case .paper:     return Color(red: 0.149, green: 0.125, blue: 0.094) // #262018
-        case .obsidian:  return Color(red: 0.961, green: 0.961, blue: 0.969) // #f5f5f7
-        case .forest:    return Color(red: 0.933, green: 0.969, blue: 0.949) // #eef7f2
-        }
-    }
-
-    public var text2: Color {
-        switch theme {
-        case .auto, .porcelain: return Color(red: 0.361, green: 0.373, blue: 0.416) // #5c5f6a
-        case .mintAuto, .mint: return Color(red: 0.278, green: 0.376, blue: 0.325) // #476053
-        case .paper:     return Color(red: 0.416, green: 0.365, blue: 0.310) // #6a5d4f
-        case .obsidian:  return Color(red: 0.608, green: 0.608, blue: 0.651) // #9b9ba6
-        case .forest:    return Color(red: 0.561, green: 0.663, blue: 0.604) // #8fa99a
-        }
-    }
-
-    public var text3: Color {
-        switch theme {
-        case .auto, .porcelain: return Color(red: 0.424, green: 0.435, blue: 0.475) // #6c6f79
-        case .mintAuto, .mint: return Color(red: 0.365, green: 0.471, blue: 0.412) // #5d7869
-        case .paper:     return Color(red: 0.471, green: 0.416, blue: 0.357) // #786a5b
-        case .obsidian:  return Color(red: 0.600, green: 0.600, blue: 0.647) // #9999a5
-        case .forest:    return Color(red: 0.557, green: 0.659, blue: 0.600) // #8ea899
-        }
-    }
-
-    public var accent: Color {
-        switch theme {
-        case .auto, .porcelain: return Color(red: 0.980, green: 0.137, blue: 0.231) // #fa233b
-        case .mintAuto, .mint: return Color(red: 0.094, green: 0.722, blue: 0.416) // #18b86a
-        case .paper:     return Color(red: 0.604, green: 0.290, blue: 0.102) // #9a4a1a
-        case .obsidian:  return Color(red: 0.980, green: 0.176, blue: 0.282) // #fa2d48
-        case .forest:    return Color(red: 0.114, green: 0.725, blue: 0.329) // #1db954
-        }
-    }
-
-    public var accentFg: Color {
-        theme == .forest ? Color(red: 0.024, green: 0.102, blue: 0.051) : .white
-    }
-
-    public var accentSoft: Color {
-        accent.opacity(theme.isDark ? 0.16 : 0.10)
-    }
-
-    public var lyricActive: Color {
-        switch theme {
-        case .auto, .porcelain: return Color(red: 0.547, green: 0.126, blue: 0.177) // 50% text + 50% accent
-        case .mintAuto, .mint: return Color(red: 0.078, green: 0.424, blue: 0.255)
-        case .paper:     return Color(red: 0.377, green: 0.208, blue: 0.098)
-        case .obsidian:  return Color(red: 0.971, green: 0.569, blue: 0.626)
-        case .forest:    return Color(red: 0.524, green: 0.847, blue: 0.639)
-        }
-    }
-
+    public var accentSoft: Color { accent.opacity(theme.isDark ? 0.15 : 0.10) }
     public var tabLens: Color {
-        theme == .obsidian ? Color.white.opacity(0.11) : accent.opacity(theme.isDark ? 0.17 : 0.11)
+        theme == .obsidian ? Color.white.opacity(0.11) : accent.opacity(theme.isDark ? 0.16 : 0.11)
     }
-
-    public var subtleCircle: Color {
-        theme.isDark ? Color.white.opacity(0.035) : text.opacity(0.028)
-    }
-
-    public var line: Color {
-        theme.isDark ? Color.white.opacity(0.085) : text.opacity(0.08)
-    }
-
-    public var lineStrong: Color {
-        theme.isDark ? Color.white.opacity(0.14) : text.opacity(0.13)
-    }
-
-    public var chipActiveBg: Color { text }
-    public var chipActiveFg: Color { theme == .paper ? card : bg }
-
-    public var artBg: Color {
+    public var subtleCircle: Color { theme.isDark ? Color.white.opacity(0.035) : text.opacity(0.028) }
+    private var lineBase: Color {
         switch theme {
-        case .auto, .porcelain: return Color(red: 0.910, green: 0.922, blue: 0.953)
-        case .mintAuto, .mint: return Color(red: 0.871, green: 0.941, blue: 0.902)
-        case .paper:     return Color(red: 0.906, green: 0.867, blue: 0.800)
-        case .obsidian:  return Color(red: 0.125, green: 0.125, blue: 0.153)
-        case .forest:    return Color(red: 0.094, green: 0.149, blue: 0.118)
+        case .gold: return accent
+        case .forest: return hexColor(0xE2F8EC)
+        default: return theme.isDark ? .white : text
         }
     }
-
+    public var line: Color { lineBase.opacity(theme == .gold ? 0.12 : (theme.isDark ? 0.085 : 0.08)) }
+    public var lineStrong: Color { lineBase.opacity(theme == .gold ? 0.20 : (theme.isDark ? 0.14 : 0.13)) }
+    public var chipActiveBg: Color { text }
+    public var chipActiveFg: Color { theme.isDark ? bg : card }
     public var danger: Color {
-        theme.isDark ? Color(red: 0.973, green: 0.443, blue: 0.443) : Color(red: 0.863, green: 0.149, blue: 0.149) // #f87171 / #dc2626
+        switch theme {
+        case .paper: return hexColor(0xC93B3B)
+        case .gold: return hexColor(0xE55353)
+        default: return hexColor(theme.isDark ? 0xF87171 : 0xD93044)
+        }
     }
-
-    public var shadowColor: Color {
-        theme.isDark ? Color.black.opacity(0.38) : Color.black.opacity(0.055)
-    }
-
-    public var dockShadow: Color {
-        theme.isDark ? Color.black.opacity(0.62) : Color.black.opacity(0.14)
-    }
+    public var shadowColor: Color { Color.black.opacity(theme.isDark ? 0.40 : 0.055) }
+    public var dockShadow: Color { Color.black.opacity(theme.isDark ? 0.66 : 0.14) }
 }
 
-/// 网页版同款「众乐乐」三音符纯矢量品牌图标（上方独乐单音符 + 下方众乐双连音符，viewBox 64×64）
+/// 「众」字三音符纯矢量品牌图标（viewBox 64×64，供顶栏、菜单栏与 macOS 六态动态 Dock 图标复用）
 public struct MuzikoBrandGlyph: View {
     public var color: Color
     public var size: CGFloat
@@ -237,16 +164,16 @@ public struct MuzikoBrandGlyph: View {
         self.size = size
     }
 
-    public nonisolated static func path(in rect: CGRect) -> Path {
+    public nonisolated static func glyphCGPath(in rect: CGRect, yUp: Bool = false) -> CGPath {
         let s = min(rect.width, rect.height) / 64.0
         let ox = rect.minX + (rect.width - 64.0 * s) * 0.5
         let oy = rect.minY + (rect.height - 64.0 * s) * 0.5
 
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: ox + x * s, y: oy + y * s)
+            CGPoint(x: ox + x * s, y: oy + (yUp ? 64.0 - y : y) * s)
         }
 
-        var p = Path()
+        let p = CGMutablePath()
 
         // 1. 上方单音符（符干与符头无缝相切 + 收尖弯旗）
         p.move(to: pt(33.15, 23.1))
@@ -273,18 +200,22 @@ public struct MuzikoBrandGlyph: View {
         p.addLine(to: pt(25.75, 48.9))
         p.closeSubpath()
 
-        // 3. 三个倾斜椭圆符头（rotate -19 deg，光学居中）
+        // 3. 三个倾斜椭圆符头（rotate -19 deg，光学居中；yUp 下同步镜像 Y 以保持与符干绕向一致，避免重叠处镂空）
         let heads: [(CGFloat, CGFloat)] = [(31.2, 23.6), (20.6, 49.4), (42.6, 46.2)]
         let rx = 5.3 * s
         let ry = 3.9 * s
-        let angle = -19.0 * CGFloat.pi / 180.0
+        let angle = (yUp ? 19.0 : -19.0) * CGFloat.pi / 180.0
         for (cx, cy) in heads {
             let center = pt(cx, cy)
-            let t = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: angle)
-            let oval = Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2)).applying(t)
-            p.addPath(oval)
+            var t = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: angle)
+            if yUp { t = t.scaledBy(x: 1, y: -1) }
+            p.addEllipse(in: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2), transform: t)
         }
         return p
+    }
+
+    public nonisolated static func path(in rect: CGRect) -> Path {
+        Path(glyphCGPath(in: rect, yUp: false))
     }
 
     public var body: some View {
@@ -300,8 +231,206 @@ private struct MuzikoBrandShape: Shape {
     }
 }
 
+#if os(macOS)
+/// macOS Dock 图标按六态主题实时切换（基于 1.0.0 「众」字三音符与 HIG 超椭圆底板纯矢量实时渲染）
+@MainActor
+public enum MuzikoDockIcon {
+    private static var cache: [MuzikoWebTheme: NSImage] = [:]
+    private static var applied: MuzikoWebTheme?
 
-/// 主题切换胶囊（自动 + 5 色主题，与 Web .theme-dots 对齐）
+    private struct ThemeSpec {
+        let bg: [[CGFloat]]
+        let glowAlpha: CGFloat
+        let noteTop: [CGFloat]
+        let noteMid: [CGFloat]
+        let noteBot: [CGFloat]
+        let noteShadow: [CGFloat]
+        let isDark: Bool
+    }
+
+    private static func spec(for theme: MuzikoWebTheme) -> ThemeSpec {
+        switch theme {
+        case .obsidian:
+            return ThemeSpec(
+                bg: [[0.145, 0.145, 0.176, 1.0], [0.082, 0.082, 0.098, 1.0], [0.039, 0.039, 0.047, 1.0]],
+                glowAlpha: 0.09,
+                noteTop: [1.0, 0.325, 0.425, 1.0],
+                noteMid: [0.980, 0.176, 0.282, 1.0],
+                noteBot: [0.875, 0.102, 0.212, 1.0],
+                noteShadow: [0.980, 0.176, 0.282, 0.32],
+                isDark: true
+            )
+        case .paper:
+            return ThemeSpec(
+                bg: [[0.980, 0.965, 0.933, 1.0], [0.945, 0.922, 0.878, 1.0], [0.910, 0.875, 0.808, 1.0]],
+                glowAlpha: 0.80,
+                noteTop: [0.729, 0.392, 0.180, 1.0],
+                noteMid: [0.604, 0.290, 0.102, 1.0],
+                noteBot: [0.471, 0.208, 0.055, 1.0],
+                noteShadow: [0.604, 0.290, 0.102, 0.22],
+                isDark: false
+            )
+        case .gold:
+            return ThemeSpec(
+                bg: [[0.118, 0.106, 0.086, 1.0], [0.086, 0.078, 0.067, 1.0], [0.047, 0.043, 0.035, 1.0]],
+                glowAlpha: 0.09,
+                noteTop: [0.941, 0.820, 0.588, 1.0],
+                noteMid: [0.875, 0.725, 0.463, 1.0],
+                noteBot: [0.729, 0.561, 0.278, 1.0],
+                noteShadow: [0.875, 0.725, 0.463, 0.28],
+                isDark: true
+            )
+        case .mint:
+            return ThemeSpec(
+                bg: [[0.973, 0.988, 0.976, 1.0], [0.937, 0.969, 0.949, 1.0], [0.886, 0.937, 0.906, 1.0]],
+                glowAlpha: 0.85,
+                noteTop: [0.153, 0.659, 0.439, 1.0],
+                noteMid: [0.106, 0.541, 0.353, 1.0],
+                noteBot: [0.071, 0.420, 0.267, 1.0],
+                noteShadow: [0.106, 0.541, 0.353, 0.20],
+                isDark: false
+            )
+        case .forest:
+            return ThemeSpec(
+                bg: [[0.094, 0.161, 0.125, 1.0], [0.063, 0.106, 0.082, 1.0], [0.035, 0.059, 0.047, 1.0]],
+                glowAlpha: 0.09,
+                noteTop: [0.267, 0.831, 0.561, 1.0],
+                noteMid: [0.169, 0.714, 0.451, 1.0],
+                noteBot: [0.110, 0.569, 0.345, 1.0],
+                noteShadow: [0.169, 0.714, 0.451, 0.28],
+                isDark: true
+            )
+        default: // .porcelain 及兜底（1.0.0 原版浅色）
+            return ThemeSpec(
+                bg: [[1.0, 1.0, 1.0, 1.0], [0.978, 0.974, 0.982, 1.0], [0.945, 0.937, 0.957, 1.0]],
+                glowAlpha: 0.85,
+                noteTop: [1.0, 0.275, 0.375, 1.0],
+                noteMid: [0.980, 0.137, 0.231, 1.0],
+                noteBot: [0.845, 0.062, 0.180, 1.0],
+                noteShadow: [0.980, 0.137, 0.231, 0.22],
+                isDark: false
+            )
+        }
+    }
+
+    public static func apply(for resolved: MuzikoWebTheme) {
+        guard let app = NSApp, applied != resolved else { return }
+        applied = resolved
+        if let cached = cache[resolved] {
+            app.applicationIconImage = cached
+            return
+        }
+        guard let img = render(for: resolved) else { return }
+        cache[resolved] = img
+        app.applicationIconImage = img
+    }
+
+    private static func continuousSquircle(in rect: CGRect, cornerRadius r: CGFloat) -> CGPath {
+        let p = CGMutablePath()
+        let x0 = rect.minX, y0 = rect.minY, x1 = rect.maxX, y1 = rect.maxY
+        let k = min(r * 1.18, min(rect.width, rect.height) * 0.5)
+        let c = k * 0.45
+        p.move(to: CGPoint(x: x0 + k, y: y1))
+        p.addLine(to: CGPoint(x: x1 - k, y: y1))
+        p.addCurve(to: CGPoint(x: x1, y: y1 - k), control1: CGPoint(x: x1 - c, y: y1), control2: CGPoint(x: x1, y: y1 - c))
+        p.addLine(to: CGPoint(x: x1, y: y0 + k))
+        p.addCurve(to: CGPoint(x: x1 - k, y: y0), control1: CGPoint(x: x1, y: y0 + c), control2: CGPoint(x: x1 - c, y: y0))
+        p.addLine(to: CGPoint(x: x0 + k, y: y0))
+        p.addCurve(to: CGPoint(x: x0, y: y0 + k), control1: CGPoint(x: x0 + c, y: y0), control2: CGPoint(x: x0, y: y0 + c))
+        p.addLine(to: CGPoint(x: x0, y: y1 - k))
+        p.addCurve(to: CGPoint(x: x0 + k, y: y1), control1: CGPoint(x: x0, y: y1 - c), control2: CGPoint(x: x0 + c, y: y1))
+        p.closeSubpath()
+        return p
+    }
+
+    private static func render(for theme: MuzikoWebTheme) -> NSImage? {
+        let px = 512
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+
+        let s = spec(for: theme)
+        let bounds = CGRect(x: 0, y: 0, width: px, height: px)
+        let scale = CGFloat(px) / 1024.0
+        let rect = bounds.insetBy(dx: 100.0 * scale, dy: 100.0 * scale)
+        let squircle = continuousSquircle(in: rect, cornerRadius: rect.width * 0.225)
+        let shadowFill: [CGFloat] = s.isDark ? [0.05, 0.05, 0.06, 1.0] : [1, 1, 1, 1]
+
+        for (dy, blur, alpha) in [(-16.0, 30.0, s.isDark ? 0.38 : 0.20), (-4.0, 8.0, s.isDark ? 0.22 : 0.10)] {
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: CGFloat(dy) * scale),
+                blur: CGFloat(blur) * scale,
+                color: CGColor(colorSpace: cs, components: [0, 0, 0, CGFloat(alpha)])!
+            )
+            ctx.addPath(squircle)
+            ctx.setFillColor(CGColor(colorSpace: cs, components: shadowFill)!)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        ctx.saveGState()
+        ctx.addPath(squircle)
+        ctx.clip()
+
+        let bgGrad = CGGradient(colorsSpace: cs, colors: s.bg.map { CGColor(colorSpace: cs, components: $0)! } as CFArray, locations: [0.0, 0.56, 1.0])!
+        ctx.drawLinearGradient(bgGrad, start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
+
+        let glowGrad = CGGradient(colorsSpace: cs, colors: [
+            CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, s.glowAlpha])!,
+            CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.0])!
+        ] as CFArray, locations: [0.0, 1.0])!
+        let glowCenter = CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.14)
+        ctx.drawRadialGradient(glowGrad, startCenter: glowCenter, startRadius: 0, endCenter: glowCenter, endRadius: rect.width * 0.58, options: [])
+
+        let noteRect = rect.insetBy(dx: rect.width * 0.06, dy: rect.height * 0.06)
+        let notes = MuzikoBrandGlyph.glyphCGPath(in: noteRect, yUp: true)
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -noteRect.height * 0.025),
+            blur: rect.width * 0.026,
+            color: CGColor(colorSpace: cs, components: s.noteShadow)!
+        )
+        ctx.addPath(notes)
+        ctx.setFillColor(CGColor(colorSpace: cs, components: s.noteMid)!)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.addPath(notes)
+        ctx.clip()
+        let ng = CGGradient(colorsSpace: cs, colors: [
+            CGColor(colorSpace: cs, components: s.noteTop)!,
+            CGColor(colorSpace: cs, components: s.noteMid)!,
+            CGColor(colorSpace: cs, components: s.noteBot)!
+        ] as CFArray, locations: [0, 0.52, 1])!
+        ctx.drawLinearGradient(ng, start: CGPoint(x: noteRect.midX - noteRect.width * 0.12, y: noteRect.maxY), end: CGPoint(x: noteRect.midX + noteRect.width * 0.12, y: noteRect.minY), options: [])
+        ctx.restoreGState()
+
+        let innerInset = 1.5 * scale
+        ctx.addPath(continuousSquircle(in: rect.insetBy(dx: innerInset, dy: innerInset), cornerRadius: (rect.width - innerInset * 2) * 0.225))
+        ctx.setStrokeColor(CGColor(colorSpace: cs, components: [1, 1, 1, s.isDark ? 0.14 : 0.92])!)
+        ctx.setLineWidth(max(1.0, 3.0 * scale))
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        ctx.addPath(squircle)
+        ctx.setStrokeColor(CGColor(colorSpace: cs, components: s.isDark ? [1, 1, 1, 0.08] : [0, 0, 0, 0.065])!)
+        ctx.setLineWidth(max(1.0, 2.0 * scale))
+        ctx.strokePath()
+
+        guard let cgImg = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: cgImg, size: NSSize(width: 256, height: 256))
+    }
+}
+#endif
+
+/// 主题切换胶囊（绯红 / 曜金 / 翠微三系 × 浅色 / 暗色 / 自动三态，与 Web .theme-dots 对齐）
 public struct MuzikoThemeDotsView: View {
     @Binding public var themeRaw: String
     public var palette: WebPalette
@@ -315,23 +444,27 @@ public struct MuzikoThemeDotsView: View {
     }
 
     private var curFamily: String {
-        (themeRaw == "mint" || themeRaw == "forest" || themeRaw == "mint-auto") ? "green" : (themeRaw == "paper" ? "paper" : "red")
+        if themeRaw == "mint" || themeRaw == "forest" || themeRaw == "mint-auto" { return "green" }
+        if themeRaw == "paper" || themeRaw == "gold" || themeRaw == "gold-auto" { return "gold" }
+        return "red"
     }
     private var curMode: String {
-        (themeRaw == "porcelain" || themeRaw == "mint") ? "light" : ((themeRaw == "obsidian" || themeRaw == "forest") ? "dark" : "auto")
+        if themeRaw == "paper" || themeRaw == "porcelain" || themeRaw == "mint" { return "light" }
+        if themeRaw == "gold" || themeRaw == "obsidian" || themeRaw == "forest" { return "dark" }
+        return "auto"
     }
     private static func compose(_ fam: String, _ mode: String) -> String {
-        if fam == "paper" { return "paper" }
         if fam == "green" { return mode == "light" ? "mint" : (mode == "dark" ? "forest" : "mint-auto") }
+        if fam == "gold" { return mode == "light" ? "paper" : (mode == "dark" ? "gold" : "gold-auto") }
         return mode == "light" ? "porcelain" : (mode == "dark" ? "obsidian" : "auto")
     }
 
     private var dotSide: CGFloat { muzikoNavSide == 40 ? 20 : 18 }
 
     @ViewBuilder
-    private func dotButton(colors: (Color, Color), active: Bool, disabled: Bool = false, label: String, action: @escaping () -> Void) -> some View {
+    private func dotButton(colors: (Color, Color), active: Bool, label: String, action: @escaping () -> Void) -> some View {
         #if os(macOS)
-        let isHovered = (!disabled && hoveredLabel == label)
+        let isHovered = (hoveredLabel == label)
         let borderColor = active ? Color.clear : (isHovered ? palette.text2 : Color.gray.opacity(0.32))
         let borderWidth: CGFloat = isHovered ? 1.6 : 1.2
         let scale: CGFloat = isHovered ? 1.14 : (active ? 1.08 : 1.0)
@@ -358,8 +491,6 @@ public struct MuzikoThemeDotsView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.muzikoPlain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.3 : 1.0)
         #if os(macOS)
         .onHover { hoveredLabel = $0 ? label : (hoveredLabel == label ? nil : hoveredLabel) }
         #endif
@@ -368,28 +499,27 @@ public struct MuzikoThemeDotsView: View {
     }
 
     public var body: some View {
-        let fam = curFamily, mode = curMode, neutral = (fam == "paper")
-        let red = Color(red: 0.980, green: 0.137, blue: 0.231)
-        let green = Color(red: 0.094, green: 0.722, blue: 0.416)
-        let dark = Color(red: 0.094, green: 0.094, blue: 0.114)
+        let fam = curFamily, mode = curMode
+        let red = hexColor(0xD93044), gold = hexColor(0xDFB976)
+        let green = hexColor(0x1B8A5A), dark = hexColor(0x141418)
         HStack(spacing: 6) {
             dotButton(colors: (red, red), active: fam == "red", label: tr("配色：绯红", "Palette: Crimson")) {
-                themeRaw = Self.compose("red", neutral ? "auto" : mode)
+                themeRaw = Self.compose("red", mode)
             }
             dotButton(colors: (green, green), active: fam == "green", label: tr("配色：翠微", "Palette: Mint")) {
-                themeRaw = Self.compose("green", neutral ? "auto" : mode)
+                themeRaw = Self.compose("green", mode)
             }
-            dotButton(colors: (Color(red: 0.945, green: 0.922, blue: 0.878), Color(red: 0.604, green: 0.290, blue: 0.102)), active: neutral, label: tr("配色：素笺", "Palette: Paper")) {
-                themeRaw = "paper"
+            dotButton(colors: (gold, gold), active: fam == "gold", label: tr("配色：曜金", "Palette: Gold")) {
+                themeRaw = Self.compose("gold", mode)
             }
             Rectangle().fill(palette.lineStrong).frame(width: 1, height: 14).padding(.horizontal, 2)
-            dotButton(colors: (.white, .white), active: !neutral && mode == "light", disabled: neutral, label: tr("外观：浅色", "Mode: Light")) {
+            dotButton(colors: (.white, .white), active: mode == "light", label: tr("外观：浅色", "Mode: Light")) {
                 themeRaw = Self.compose(fam, "light")
             }
-            dotButton(colors: (dark, dark), active: !neutral && mode == "dark", disabled: neutral, label: tr("外观：暗色", "Mode: Dark")) {
+            dotButton(colors: (dark, dark), active: mode == "dark", label: tr("外观：暗色", "Mode: Dark")) {
                 themeRaw = Self.compose(fam, "dark")
             }
-            dotButton(colors: (Color(red: 0.961, green: 0.961, blue: 0.969), dark), active: !neutral && mode == "auto", disabled: neutral, label: tr("外观：自动", "Mode: Auto")) {
+            dotButton(colors: (hexColor(0xF4F2ED), dark), active: mode == "auto", label: tr("外观：自动", "Mode: Auto")) {
                 themeRaw = Self.compose(fam, "auto")
             }
         }
@@ -1210,7 +1340,8 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
 
     private func centerDialog(_ win: NSWindow, on parent: NSWindow?) {
         if let p = parent {
-            win.setFrameOrigin(clampWindowOrigin(centerOf: p.frame, size: win.frame.size, in: p.screen, margin: 12))
+            let rect = p.convertToScreen(p.contentLayoutRect)
+            win.setFrameOrigin(clampWindowOrigin(centerOf: rect, size: win.frame.size, in: p.screen, margin: 12))
         } else {
             win.center()
         }
@@ -1225,11 +1356,13 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         }
         let appMain = NSApp.windows.first { !($0 is MacDialogWindow) && $0.isVisible && $0.styleMask.contains(.titled) && $0.sheetParent == nil } ?? NSApp.mainWindow
         let parent = stack.last ?? appMain
-        let vis = (appMain?.screen ?? NSScreen.main)?.visibleFrame
-        let boundW = min(appMain?.frame.width ?? width, vis?.width ?? .greatestFiniteMagnitude)
-        let boundH = min(appMain?.frame.height ?? 720, vis?.height ?? .greatestFiniteMagnitude)
+        let pRect = parent.map { $0.convertToScreen($0.contentLayoutRect) }
+        let vis = (parent?.screen ?? NSScreen.main)?.visibleFrame
+        let useParent = (pRect?.height ?? 0) >= 360
+        let boundW = min(useParent ? pRect!.width : (vis?.width ?? width), vis?.width ?? .greatestFiniteMagnitude)
+        let boundH = min(useParent ? pRect!.height : (vis?.height ?? 720), vis?.height ?? .greatestFiniteMagnitude)
         let targetW = min(width, max(320, floor(boundW - 24)))
-        let maxFrameH = max(240, floor(boundH - 24))
+        let maxFrameH = max(240, floor(boundH - 16))
         let win = MacDialogWindow(contentRect: NSRect(x: 0, y: 0, width: targetW, height: min(360, maxFrameH)), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         win.title = title; win.isReleasedWhenClosed = false; win.delegate = self
         win.standardWindowButton(.miniaturizeButton)?.isHidden = true
@@ -1264,14 +1397,6 @@ final class MacDialogHost: NSObject, NSWindowDelegate {
         windows[id] = win; stack.append(win); syncBlockMonitor()
         win.makeKeyAndOrderFront(nil)
         MacToastHost.shared.reposition()
-    }
-
-    func windowDidResize(_ notification: Notification) {
-        guard let win = notification.object as? MacDialogWindow, win.isVisible else { return }
-        DispatchQueue.main.async { [weak self, weak win] in
-            guard let self, let win, win.isVisible else { return }
-            self.centerDialog(win, on: win.parent)
-        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -1316,7 +1441,7 @@ enum MacDialogRouter {
         show("vip", tr("平台账号", "Accounts"), w: 500, state: state) { h in AppleVIPSheet(isCompact: h.width < 420, tabHeight: tabbedH(h), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentAddToPlaylist(track: TrackItem?, pal: WebPalette, state: AppState, onCreated: ((PlaylistInfo) -> Void)? = nil) {
-        show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onCreated: onCreated, onClose: h.close) }
+        show(track == nil ? "new_playlist" : "add_playlist", track == nil ? tr("新建歌单", "New Playlist") : tr("加入歌单", "Add to Playlist"), w: 420, state: state) { h in AddToPlaylistModal(pal: pal, track: track, onBusyChange: h.setBusy, onCreated: onCreated, onClose: h.close) }
     }
     static func presentTrackInfo(track: TrackItem, pal: WebPalette, state: AppState, player: PlaybackManager) {
         show("track_info", tr("曲目详情", "Track Info"), w: 500, state: state) { h in
@@ -1337,10 +1462,10 @@ enum MacDialogRouter {
         }
     }
     static func presentTransfer(kind: String, state: AppState) {
-        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: tabbedH(h), onClose: h.close) }
+        show("transfer_" + kind, DataTransferSheet.windowTitle(for: kind), w: 500, state: state) { h in DataTransferSheet(kind: kind, initialTab: .qr, tabHeight: tabbedH(h), onBusyChange: h.setBusy, onClose: h.close) }
     }
     static func presentUpdate(result: UpdateCheckResult, state: AppState) {
-        show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 204), onClose: h.close) }
+        show("update", tr("发现新版本", "Update Available"), w: 500, state: state) { h in UpdateSheet(result: result, maxNotesHeight: max(120, h.maxContentHeight - 236), onBusyChange: h.setBusy, onClose: h.close) }
     }
 }
 

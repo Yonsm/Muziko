@@ -5,13 +5,13 @@
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" id="metaThemeColor" content="#f5f5f7">
+<meta name="theme-color" id="metaThemeColor" content="#f6f5f7">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="众乐乐">
 <link rel="manifest" id="manifestLink">
-<link rel="icon" id="faviconLink" href="/icon.svg?v=13" type="image/svg+xml">
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=13">
+<link rel="icon" id="faviconLink" href="/icon.svg?v=19" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=19">
 <title>众乐乐</title>
 <script>
 // 首帧前同步主题、语言、标题与页签：避免暗色主题闪白、标题语言闪烁和首屏跳动。
@@ -21,7 +21,7 @@
   var saved = '';
   try { saved = localStorage.getItem('theme') || ''; } catch (e) {}
   var dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  var resolved = (!saved || saved === 'auto') ? (dark ? 'obsidian' : 'porcelain') : (saved === 'mint-auto' ? (dark ? 'forest' : 'mint') : saved);
+  var resolved = (!saved || saved === 'auto') ? (dark ? 'obsidian' : 'porcelain') : (saved === 'gold-auto' ? (dark ? 'gold' : 'paper') : (saved === 'mint-auto' ? (dark ? 'forest' : 'mint') : (/^(porcelain|obsidian|paper|gold|mint|forest)$/.test(saved) ? saved : (dark ? 'obsidian' : 'porcelain'))));
   d.setAttribute('data-theme', resolved);
   var langRaw = (q.get('lang') || '').trim();
   var isZh = /^en\b/i.test(langRaw) ? false : (/^zh\b/i.test(langRaw) ? true : /^zh\b/i.test(navigator.language || 'zh'));
@@ -33,7 +33,7 @@
   var seg = (location.pathname === '/index.htm' ? '' : location.pathname).replace(/^\/+|\/+$/g, '').split('/')[0] || '';
   if (seg) { try { seg = encodeURIComponent(decodeURIComponent(seg)); } catch (e) { seg = encodeURIComponent(seg); } }
   var ml = document.getElementById('manifestLink');
-  if (ml) ml.href = (seg ? '/' + seg : '') + '/manifest.webmanifest?v=14&lang=' + (isZh ? 'zh' : 'en');
+  if (ml) ml.href = (seg ? '/' + seg : '') + '/manifest.webmanifest?v=19&lang=' + (isZh ? 'zh' : 'en');
   try {
     var tab = q.get('tab') || localStorage.getItem('tab') || 'online';
     if (/^(online|library|podcast|radio|mine)$/.test(tab)) d.setAttribute('data-boot-tab', tab);
@@ -48,7 +48,7 @@
 </head>
 <body>
 <svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden">
-  <symbol id="i-brand" viewBox="0 0 64 64"><g transform="translate(2.4 0.4)"><path d="M32.4 23.6V9.8c0-.9.8-1.5 1.7-1.2 4.1 1.2 7.3 3.6 7.8 7.5.1.7-.7 1.1-1.2.7-1.8-1.5-3.8-2.3-5.3-2.6v9.4c0 .5-.4 1-1 1h-1c-.6 0-1-.5-1-1z"/><ellipse cx="29.4" cy="23.8" rx="5.1" ry="3.8" transform="rotate(-18 29.4 23.8)"/><path d="M21.4 48.8V34.8c0-.9.6-1.6 1.5-1.8l19.8-3.3c1.1-.2 2 .7 2 1.8v14.7c0 .5-.4 1-1 1h-1.1c-.5 0-1-.5-1-1V34.7l-17 2.8v11.3c0 .5-.4 1-1 1h-1.2c-.5 0-1-.5-1-1z"/><ellipse cx="18.6" cy="49.1" rx="5.1" ry="3.8" transform="rotate(-18 18.6 49.1)"/><ellipse cx="39.8" cy="46.4" rx="5.1" ry="3.8" transform="rotate(-18 39.8 46.4)"/></g></symbol>
+  <symbol id="i-brand" viewBox="0 0 64 64"><path d="M33.15 23.1V10.0c0-1.15.95-1.95 2.05-1.65 4.25 1.15 8.15 4.05 9.3 8.15.22.78-.52 1.38-1.22.96-2.15-1.32-4.65-2.32-6.93-2.66v8.3z"/><ellipse cx="31.2" cy="23.6" rx="5.3" ry="3.9" transform="rotate(-19 31.2 23.6)"/><path d="M22.55 48.9V35.9c0-1.05.75-1.95 1.78-2.12l21.25-3.15c1.18-.18 2.17.74 2.17 1.94V45.7h-3.2V36.9c0-.46-.4-.82-.86-.75l-17.24 2.55c-.4.06-.7.4-.7.81v9.39z"/><ellipse cx="20.6" cy="49.4" rx="5.3" ry="3.9" transform="rotate(-19 20.6 49.4)"/><ellipse cx="42.6" cy="46.2" rx="5.3" ry="3.9" transform="rotate(-19 42.6 46.2)"/></symbol>
   <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
   <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
   <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -348,7 +348,7 @@
               <div class="theme-dots" id="themeDots" title="切换主题" data-en-title="Switch Theme">
                 <button class="t-dot" data-fam="red" title="绯红" data-en-title="Crimson"></button>
                 <button class="t-dot" data-fam="green" title="翠微" data-en-title="Mint"></button>
-                <button class="t-dot" data-fam="paper" title="素笺" data-en-title="Paper"></button>
+                <button class="t-dot" data-fam="gold" title="曜金" data-en-title="Gold"></button>
                 <span class="t-sep" aria-hidden="true"></span>
                 <button class="t-dot" data-mode="light" title="浅色" data-en-title="Light"></button>
                 <button class="t-dot" data-mode="dark" title="暗色" data-en-title="Dark"></button>
@@ -544,7 +544,7 @@
     </div>
     <div class="update-notes" id="updateNotes"></div>
     <div class="modal-btns update-btns">
-      <button type="button" class="btn btn-secondary modal-btn-lead" id="btnUpdateIgnore" data-en="Ignore Version">忽略此版本</button>
+      <button type="button" class="btn btn-secondary modal-btn-lead" id="btnUpdateIgnore" data-en="Ignore">忽略此版本</button>
       <a class="btn btn-secondary" id="btnUpdateRelease" target="_blank" rel="noopener noreferrer" data-en="Release Page">查看发布页</a>
       <a class="btn btn-primary" id="btnUpdateDownload" target="_blank" rel="noopener noreferrer" data-en="Download">前往下载</a>
     </div>

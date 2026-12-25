@@ -3,4 +3,6 @@
     <!-- 启动为品牌蓝、停止为警示红，随服务状态切换 -->
     <color name="daemon_btn_start">#4f8cff</color>
     <color name="daemon_btn_stop">#e5484d</color>
+    <color name="ic_launcher_background">#FA233B</color>
+    <color name="ic_launcher_foreground">#FFFFFF</color>
 </resources>

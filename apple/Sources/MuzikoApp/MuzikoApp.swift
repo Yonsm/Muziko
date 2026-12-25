@@ -26,6 +26,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        pruneMainMenu()
         Task { @MainActor in self.pruneMainMenu() }
     }
 
@@ -91,7 +92,7 @@ private final class MuzikoMacAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @MainActor
-private final class MainWindowFrameController {
+final class MainWindowFrameController {
     static let shared = MainWindowFrameController()
     static let minSize = NSSize(width: 360, height: 480)
     static let defaultSize = NSSize(width: 1140, height: 740)
@@ -120,9 +121,10 @@ private final class MainWindowFrameController {
         installObservers(on: win)
     }
 
-    func saveNow() {
+    func saveNow(force: Bool = false) {
+        let pending = saveWork != nil
         saveWork?.cancel(); saveWork = nil
-        guard let win = window, isRestored, !didClose else { return }
+        guard (force || pending), let win = window, isRestored, !didClose else { return }
         persistFrame(of: win)
     }
 
@@ -132,20 +134,36 @@ private final class MainWindowFrameController {
         if !win.frameAutosaveName.isEmpty { win.setFrameAutosaveName("") }
     }
 
+    private static func applyResolvedFrame(to win: NSWindow, saved: DeviceConfig.WindowFrame, display: Bool) {
+        guard !win.styleMask.contains(.fullScreen),
+              let target = resolveFrame(saved, fallbackScreen: win.screen)?.rect else { return }
+        if abs(win.frame.origin.x - target.origin.x) > 1 || abs(win.frame.origin.y - target.origin.y) > 1 ||
+           abs(win.frame.width - target.width) > 1 || abs(win.frame.height - target.height) > 1 {
+            win.setFrame(target, display: display)
+        }
+    }
+
     private func restore(_ win: NSWindow) {
         isRestored = false
+        let saved = DeviceConfig.shared.windowFrame
+        if let saved, !win.isVisible { Self.applyResolvedFrame(to: win, saved: saved, display: false) }
         DispatchQueue.main.async { [weak self, weak win] in
             guard let self, let win, self.window === win, !self.didClose else { return }
             self.configure(win)
-            if !win.styleMask.contains(.fullScreen) {
-                let target = Self.resolvedFrame(for: win)
-                if abs(win.frame.origin.x - target.origin.x) > 1 || abs(win.frame.origin.y - target.origin.y) > 1 ||
-                   abs(win.frame.width - target.width) > 1 || abs(win.frame.height - target.height) > 1 {
-                    win.setFrame(target, display: true)
-                }
-            }
+            if let saved { Self.applyResolvedFrame(to: win, saved: saved, display: true) }
             self.isRestored = true
         }
+    }
+
+    static func initialScenePlacement() -> (size: CGSize, position: UnitPoint) {
+        guard let saved = DeviceConfig.shared.windowFrame else { return (Self.defaultSize, .center) }
+        guard let (f, vis, hasOrigin) = resolveFrame(saved, fallbackScreen: nil) else {
+            return (CGSize(width: saved.width, height: saved.height), .center)
+        }
+        guard hasOrigin else { return (f.size, .center) }
+        let ux = vis.width > f.width ? (f.origin.x - vis.minX) / (vis.width - f.width) : 0.5
+        let uy = vis.height > f.height ? 1.0 - (f.origin.y - vis.minY) / (vis.height - f.height) : 0.5
+        return (f.size, UnitPoint(x: min(max(0, ux), 1), y: min(max(0, uy), 1)))
     }
 
     private func installObservers(on win: NSWindow) {
@@ -153,15 +171,15 @@ private final class MainWindowFrameController {
         let schedule: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleSave() }
         }
-        let flush: @Sendable (Notification) -> Void = { [weak self] _ in
-            MainActor.assumeIsolated { self?.saveNow() }
-        }
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
             observers.append(nc.addObserver(forName: name, object: win, queue: .main, using: schedule))
         }
-        for name in [NSWindow.didEndLiveResizeNotification, NSWindow.willEnterFullScreenNotification] {
-            observers.append(nc.addObserver(forName: name, object: win, queue: .main, using: flush))
-        }
+        observers.append(nc.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: win, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow(force: true) }
+        })
+        observers.append(nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: win, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow() }
+        })
         observers.append(nc.addObserver(forName: NSWindow.willCloseNotification, object: win, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.saveNow()
@@ -175,7 +193,7 @@ private final class MainWindowFrameController {
               !win.styleMask.contains(.fullScreen), !win.isMiniaturized, win.isVisible, !win.inLiveResize else { return }
         saveWork?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.saveNow() }
+            MainActor.assumeIsolated { self?.saveNow(force: true) }
         }
         saveWork = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
@@ -188,10 +206,8 @@ private final class MainWindowFrameController {
         DeviceConfig.shared.windowFrame = .init(x: f.origin.x, y: f.origin.y, width: f.width, height: f.height)
     }
 
-    private static func resolvedFrame(for win: NSWindow) -> NSRect {
-        let saved = DeviceConfig.shared.windowFrame
-        let rawSize = saved.map { NSSize(width: $0.width, height: $0.height) } ?? Self.defaultSize
-        let rawRect = saved.flatMap { s in s.x.flatMap { x in s.y.map { y in NSRect(x: x, y: y, width: s.width, height: s.height) } } }
+    private static func resolveFrame(_ saved: DeviceConfig.WindowFrame, fallbackScreen: NSScreen?) -> (rect: NSRect, visible: NSRect, hasOrigin: Bool)? {
+        let rawRect = saved.x.flatMap { x in saved.y.map { y in NSRect(x: x, y: y, width: saved.width, height: saved.height) } }
         var matchedScreen: NSScreen?
         if let rect = rawRect {
             var bestArea: CGFloat = 0
@@ -201,28 +217,47 @@ private final class MainWindowFrameController {
                 if area > bestArea { bestArea = area; matchedScreen = s }
             }
         }
-        let screen = matchedScreen ?? win.screen ?? NSScreen.main ?? NSScreen.screens.first
-        guard let vis = screen?.visibleFrame else {
-            return rawRect ?? NSRect(origin: win.frame.origin, size: rawSize)
+        guard let vis = (matchedScreen ?? fallbackScreen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else {
+            return nil
         }
-        let w = min(max(Self.minSize.width, rawSize.width), vis.width)
-        let h = min(max(Self.minSize.height, rawSize.height), vis.height)
+        let w = min(max(Self.minSize.width, saved.width), vis.width)
+        let h = min(max(Self.minSize.height, saved.height), vis.height)
         let ox = rawRect.map { min(max(vis.minX, $0.origin.x), max(vis.minX, vis.maxX - w)) } ?? (vis.minX + max(0, (vis.width - w) / 2))
         let oy = rawRect.map { min(max(vis.minY, $0.origin.y), max(vis.minY, vis.maxY - h)) } ?? (vis.minY + max(0, (vis.height - h) / 2))
-        return NSRect(x: ox.rounded(), y: oy.rounded(), width: w.rounded(), height: h.rounded())
+        return (NSRect(x: ox.rounded(), y: oy.rounded(), width: w.rounded(), height: h.rounded()), vis, rawRect != nil)
     }
 }
 
 private struct MainWindowFrameAccessor: NSViewRepresentable {
+    let state: AppState
+
     final class HostView: NSView {
+        weak var state: AppState?
+        override var acceptsFirstResponder: Bool { true }
+        override var focusRingType: NSFocusRingType {
+            get { .none }
+            set {}
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let w = window { MainWindowFrameController.shared.attach(to: w) }
+            guard let w = window else { return }
+            w.initialFirstResponder = self
+            if !w.isVisible { w.makeFirstResponder(self) }
+            if let state {
+                let target: NSAppearance? = state.activeTheme.isAuto ? nil : NSAppearance(named: state.activeTheme.isDark ? .darkAqua : .aqua)
+                if w.appearance?.name != target?.name { w.appearance = target }
+                let bg = NSColor(state.palette(for: state.systemColorScheme).bg)
+                if w.backgroundColor != bg { w.backgroundColor = bg }
+            }
+            MainWindowFrameController.shared.attach(to: w)
         }
     }
 
-    func makeNSView(context: Context) -> HostView { HostView() }
+    func makeNSView(context: Context) -> HostView {
+        let v = HostView(); v.state = state; return v
+    }
     func updateNSView(_ nsView: HostView, context: Context) {
+        nsView.state = state
         if let w = nsView.window { MainWindowFrameController.shared.attach(to: w) }
     }
 }
@@ -241,7 +276,7 @@ private struct MuzikoMainWindowHost: View {
             .environmentObject(playerRef.timeState)
             .frame(minWidth: 360, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
             .background(state.palette(for: colorScheme).bg.ignoresSafeArea())
-            .background(MainWindowFrameAccessor())
+            .background(MainWindowFrameAccessor(state: state))
             .onAppear { [weak playerRef] in
                 appDelegate.isPlayingProvider = { [weak playerRef] in
                     playerRef?.isPlayingOrLoading ?? false
@@ -391,7 +426,7 @@ private struct MuzikoPlaybackCommands: Commands {
             .keyboardShortcut("d", modifiers: .command)
             .disabled(player.currentTrack == nil)
 
-            Button(tr("曲目信息", "Track Info")) {
+            Button(tr("曲目详情", "Track Info")) {
                 NotificationCenter.default.post(name: .muzikoShowTrackInfo, object: nil)
             }
             .keyboardShortcut("i", modifiers: .command)
@@ -513,12 +548,13 @@ struct MuzikoApp: App {
 
     var body: some Scene {
         #if os(macOS)
-        let initialSize = DeviceConfig.shared.windowFrame.map { CGSize(width: $0.width, height: $0.height) } ?? MainWindowFrameController.defaultSize
+        let initial = MainWindowFrameController.initialScenePlacement()
         Window(tr("众乐乐", "Muziko"), id: "main") {
             MuzikoMainWindowHost(state: state, appDelegate: appDelegate)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: initialSize.width, height: initialSize.height)
+        .defaultSize(width: initial.size.width, height: initial.size.height)
+        .defaultPosition(initial.position)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button(tr("关于众乐乐", "About Muziko")) {

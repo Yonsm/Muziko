@@ -4,8 +4,8 @@
     if (!it) return '';
     if (it.kind === 'radio') return feedLabel('radio', it.source) || tr('电台', 'Radio');
     if (it.kind === 'podcast') return feedLabel('podcast', it.source) || tr('播客', 'Podcast');
-    if (it.kind === 'library') return tr('曲库', 'Lib');
-    return srcNames[it.source] || (it.source ? it.source.toUpperCase() : tr('曲库', 'Lib'));
+    if (it.kind === 'library') return tr('曲库', 'Library');
+    return srcNames[it.source] || (it.source ? it.source.toUpperCase() : tr('曲库', 'Library'));
   }
   function normalizeRadioItem(r, defSrc = '', defCountry = '') {
     const source = r.source || defSrc;
@@ -57,7 +57,7 @@
       loadFavoritesAndHistory();
       renderRadios();
       renderAllHighlights();
-      showToast((added ? tr('已收藏：', 'Added to favorites: ') : tr('已取消收藏：', 'Removed from favorites: ')) + entry.name);
+      showToast((added ? tr('已收藏：', 'Favorited: ') : tr('已取消收藏：', 'Removed favorite: ')) + entry.name);
       return true;
     } catch (err) { showToast(err.message, true); return false; }
   }
@@ -162,7 +162,7 @@
     if (!list.length) {
       const msg = state.radioList.length
         ? tr('该筛选条件下没有电台', 'No stations match this filter')
-        : (state.radioListMode === 'search' ? tr('没有找到相关电台', 'No matching stations found') : tr('暂无电台', 'No stations'));
+        : (state.radioListMode === 'search' ? tr('未发现相关电台', 'No matching stations found') : tr('暂无电台', 'No stations'));
       renderListError(box, msg);
       return;
     }
@@ -234,7 +234,7 @@
     }
   }
   async function addRadioFromPaste(q) {
-    showToast(tr('正在解析电台地址...', 'Resolving radio URL...'));
+    showToast(tr('正在解析电台地址…', 'Resolving radio URL…'));
     try {
       const data = await rpc('radio_resolve', { input: q }, undefined, getApiTimeoutMs());
       const items = (data.list || []).map((r) => normalizeRadioItem(r, 'my')).filter((r) => r.url);

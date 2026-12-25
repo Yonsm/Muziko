@@ -6,9 +6,6 @@ extension AppState {
 
     private func syncFromUserStore(applyTab: Bool) async {
         syncStoreFavorites()
-        history = (try? await client.fetchHistory()) ?? []
-        playlists = (try? await client.fetchPlaylists()) ?? []
-        progressMap = (try? await client.fetchAllProgress()) ?? [:]
         themeRaw = userStore.theme
         #if os(macOS)
         systemColorScheme = MuzikoWebTheme.currentSystemColorScheme
@@ -85,7 +82,7 @@ extension AppState {
             player.clearQueue()
             try await client.clearAllPersonalData()
             await syncFromUserStore(applyTab: false)
-            showToast(tr("已清空本机数据", "Local data cleared"))
+            showToast(tr("已清除本机数据", "Local data cleared"))
         } catch {
             showToast(error.localizedDescription.isEmpty ? tr("清空失败", "Clear failed") : error.localizedDescription, isError: true)
         }

@@ -1,4 +1,4 @@
-  let manualPlatform = '', selectedVipPlatform = '', vipAuthMode = 'qr', qrLoading = false;
+  let manualPlatform = '', selectedVipPlatform = '', vipAuthMode = 'manual', qrLoading = false;
   let qrPollTimer = null, qrPlatform = '', qrSessionId = '', qrGen = 0, qrPolling = false;
   function stopQrPoll() {
     if (qrPollTimer) { clearInterval(qrPollTimer); qrPollTimer = null; }
@@ -133,8 +133,7 @@
     const pf = acc.platform;
     selectedVipPlatform = pf;
     const supportsQr = !!sourceMetaMap[pf]?.supportsQr;
-    const mode = preferredMode ? (preferredMode === 'qr' && supportsQr ? 'qr' : 'manual')
-      : (supportsQr && (!acc.loggedIn || acc.tokenState === 'invalid') ? 'qr' : 'manual');
+    const mode = (preferredMode === 'qr' && supportsQr) ? 'qr' : 'manual';
     vipAuthMode = mode;
     renderVipPlatformSeg();
     if (mode === 'qr') void showQrPanel(pf);
@@ -172,13 +171,13 @@
     if ($('accQrPanel')) $('accQrPanel').dataset.pf = platform;
     if (img) {
       if (isRefresh) {
-        img.style.opacity = '0.35';
+        img.style.opacity = '0.25';
       } else {
         img.style.opacity = '0';
         img.removeAttribute('src');
       }
     }
-    if (st) { st.classList.remove('is-warn'); st.textContent = tr('正在获取二维码...', 'Loading QR code...'); }
+    if (st) { st.classList.remove('is-warn'); st.textContent = tr('正在获取二维码…', 'Loading QR code…'); }
     try {
       const d = await rpc('vip_qr_start', { platform });
       if (myGen !== qrGen || !$('vipModal') || !$('vipModal').classList.contains('open')) return;
@@ -198,6 +197,7 @@
             if (st) st.textContent = tr('已扫码，请在其他设备上确认登录', 'Scanned — confirm on your device');
           } else if (r.status === 'expired' || r.status === 'failed') {
             stopQrPoll();
+            if (img && img.getAttribute('src')) img.style.opacity = '0.2';
             if (st) {
               st.classList.toggle('is-warn', r.status === 'failed');
               st.textContent = r.status === 'failed'
@@ -218,8 +218,11 @@
     } catch (err) {
       if (myGen === qrGen) {
         qrLoading = false;
-        if (img && img.getAttribute('src')) img.style.opacity = '1';
-        if (st) st.textContent = err.message || tr('获取二维码失败', 'Failed to load QR code');
+        if (img && img.getAttribute('src')) img.style.opacity = '0.2';
+        if (st) {
+          st.classList.add('is-warn');
+          st.textContent = err.message || tr('获取二维码失败', 'Failed to load QR code');
+        }
       }
     }
   }
@@ -568,7 +571,10 @@
     tfQrLoading = true;
     const img = $('tfQrImg'), st = $('tfQrStatus'), openBtn = $('btnTfOpen');
     const keepPrev = refresh && !!img?.getAttribute('src');
-    if (!keepPrev) {
+    if (st) st.classList.remove('is-warn');
+    if (keepPrev) {
+      if (img) img.style.opacity = '0.25';
+    } else {
       if (img) { img.style.opacity = '0'; img.removeAttribute('src'); }
       if (openBtn) { openBtn.style.display = 'none'; openBtn.removeAttribute('href'); }
       if (st) st.textContent = tr('正在准备迁移链接…', 'Preparing transfer link…');
@@ -599,6 +605,7 @@
           if (myGen !== tfGen || !tfPollTimer) return;
           if (r.status === 'expired') {
             stopTransferSession();
+            if (img && img.getAttribute('src')) img.style.opacity = '0.2';
             if (st) st.textContent = tr('链接已过期，点击二维码刷新', 'Link expired — tap QR to refresh');
           } else if (r.received) {
             if (st) st.textContent = tr('已接收数据，可继续传输或关闭窗口', 'Data received — continue transferring or close');
@@ -620,7 +627,11 @@
     } catch (err) {
       if (myGen === tfGen) {
         tfQrLoading = false;
-        if (st) st.textContent = err.message || tr('启动迁移失败', 'Failed to start transfer');
+        if (img && img.getAttribute('src')) img.style.opacity = '0.2';
+        if (st) {
+          st.classList.add('is-warn');
+          st.textContent = err.message || tr('启动迁移失败', 'Failed to start transfer');
+        }
       }
     }
   }
@@ -639,7 +650,7 @@
     } else if (kind === 'sources') {
       closeOverlay($('srcModal'));
       if (res.health) return !!applySourcesReload(res.health);
-      showToast(tr('已更新动态音源', 'Dynamic sources updated'));
+      showToast(tr('音源配置已更新', 'Sources updated'));
     }
     return false;
   }
@@ -743,7 +754,7 @@
       showToast(formatApiError(err, tr('清除', 'Clear')), true);
       return;
     }
-    showToast(tr('已清除本地数据', 'Local data cleared'));
+    showToast(tr('已清除本机数据', 'Local data cleared'));
     setTimeout(() => location.reload(), 400);
   }
   if ($('btnMore')) $('btnMore').onclick = (e) => {
@@ -823,8 +834,8 @@
     } catch (_) {}
     renderProxyToggle();
     showToast(state.forceProxy
-      ? tr('已开启服务端代理（所有音频经服务端转发）', 'Server proxy enabled (all audio via server)')
-      : tr('已关闭服务端代理（恢复直连）', 'Server proxy disabled (direct playback)'));
+      ? tr('已开启服务端代理', 'Server proxy enabled')
+      : tr('已关闭服务端代理', 'Server proxy disabled'));
   }
   renderProxyToggle();
   if ($('btnProxyToggle')) $('btnProxyToggle').onclick = () => setForceProxy(!state.forceProxy);

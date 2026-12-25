@@ -33,7 +33,7 @@ public actor MuzikoClient {
     // MARK: - 检查更新
     public func checkUpdate(clientVersion: String = "", force: Bool = false) async throws -> UpdateCheckResult {
         #if os(macOS)
-        var args: [String: Any] = ["platform": "macos", "packageType": "dmg"]
+        var args: [String: Any] = ["platform": "macos", "packageType": "zip"]
         #else
         var args: [String: Any] = ["platform": "ios"]
         #endif
@@ -44,6 +44,12 @@ public actor MuzikoClient {
         #endif
         if !clientVersion.isEmpty { args["clientVersion"] = clientVersion }; if force { args["force"] = true }
         return UpdateCheckResult(from: try await invoke("check_update", args))
+    }
+
+    public func downloadUpdate(url: String, destPath: String, sha256: String = "") async throws {
+        var args: [String: Any] = ["url": url, "destPath": destPath]
+        if !sha256.isEmpty { args["sha256"] = sha256 }
+        _ = try await invoke("update_download", args)
     }
 
     // MARK: - 状态与曲库
@@ -421,20 +427,12 @@ public actor MuzikoClient {
         return store.toggleFavorite(favorite)
     }
 
-    public func fetchHistory() async throws -> [TrackItem] {
-        store.history
-    }
-
     public func recordHistory(_ track: TrackItem) async throws {
         store.recordHistory(track)
     }
 
     public func clearHistory() async {
         store.clearHistory()
-    }
-
-    public func fetchAllProgress() async throws -> [String: TimeInterval] {
-        store.progressPositions()
     }
 
     public func saveProgress(key: String, position: TimeInterval, duration: TimeInterval) async throws {

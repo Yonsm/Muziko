@@ -422,7 +422,7 @@ func (s *Store) Export() (string, error) {
 
 func (s *Store) Import(raw string) (map[string]any, error) {
 	var incoming map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(raw), &incoming); err != nil || incoming == nil {
+	if err := json.Unmarshal(bytes.TrimPrefix([]byte(raw), []byte{0xEF, 0xBB, 0xBF}), &incoming); err != nil || incoming == nil {
 		return nil, errors.New("无效的 JSON 对象")
 	}
 	s.mu.Lock()
@@ -465,8 +465,9 @@ func (s *Store) loadLocked() {
 	s.loaded = true
 	var obj map[string]json.RawMessage
 	if s.path != "" {
-		if b, err := os.ReadFile(s.path); err == nil && len(bytes.TrimSpace(b)) > 0 {
-			if json.Unmarshal(b, &obj) != nil {
+		if b, err := os.ReadFile(s.path); err == nil {
+			b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+			if len(bytes.TrimSpace(b)) > 0 && json.Unmarshal(b, &obj) != nil {
 				_ = os.Rename(s.path, fmt.Sprintf("%s.corrupt.%d.bak", s.path, time.Now().Unix()))
 			}
 		}
