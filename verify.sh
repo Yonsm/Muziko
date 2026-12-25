@@ -224,16 +224,35 @@ check_android() {
   local strict="${1:-1}"
   step "android: Kotlin / Java 编译检查"
   [ -f "$ROOT_DIR/android/settings.gradle" ] || { skip "未找到 android/settings.gradle"; return 0; }
-  local cmd=""
+  local cmd="" c gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
   if [ -x "$ROOT_DIR/android/gradlew" ]; then
     cmd="./gradlew"
-  elif command -v gradle >/dev/null 2>&1; then
-    cmd="gradle"
   else
-    [ "$strict" = "1" ] && { echo "ERROR: 未找到 gradle 或 android/gradlew" >&2; return 1; }
-    skip "本机未安装 gradle"; return 0
+    for c in "${GRADLE_BIN:-}" "$(command -v gradle 2>/dev/null || true)" \
+      $(ls -1d "$gradle_home"/wrapper/dists/gradle-9.*/*/gradle-9.*/bin/gradle 2>/dev/null | sort -Vr || true); do
+      [ -n "$c" ] && [ -x "$c" ] || continue
+      if "$c" --version 2>/dev/null | sed -n 's/^Gradle \([0-9]*\)\..*/\1/p' | head -n 1 | grep -qx 9; then
+        cmd="$c"; break
+      fi
+    done
   fi
-  (cd "$ROOT_DIR/android" && "$cmd" :app-player:compileReleaseKotlin :app-daemon:compileReleaseJavaWithJavac)
+  if [ -z "$cmd" ]; then
+    [ "$strict" = "1" ] && { echo "ERROR: 未找到 Gradle 9.x 或 android/gradlew" >&2; return 1; }
+    skip "本机未安装 Gradle 9.x"; return 0
+  fi
+  local jdk=""
+  for c in "${JAVA_HOME:-}" \
+    "$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    "$HOME/Library/Java/JavaVirtualMachines"/*/Contents/Home \
+    "/Library/Java/JavaVirtualMachines"/*/Contents/Home; do
+    [ -n "$c" ] && [ -x "$c/bin/java" ] && "$c/bin/java" -version 2>&1 | head -n 1 | grep -qE '"(1\.)?(1[7-9]|[2-9][0-9])(\.|")' && { jdk="$c"; break; }
+  done
+  if [ -z "$jdk" ] && ! (java -version 2>&1 | head -n 1 | grep -qE '"(1\.)?(1[7-9]|[2-9][0-9])(\.|")'); then
+    [ "$strict" = "1" ] && { echo "ERROR: 未找到 JDK 17+" >&2; return 1; }
+    skip "本机未安装 JDK 17+"; return 0
+  fi
+  (cd "$ROOT_DIR/android" && { [ -z "$jdk" ] || export JAVA_HOME="$jdk"; } && "$cmd" :app-player:compileReleaseKotlin :app-daemon:compileReleaseJavaWithJavac)
 }
 
 check_apple() {
