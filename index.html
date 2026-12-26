@@ -24,8 +24,8 @@
 <link rel="alternate" hreflang="en" href="https://muziko.me/en/">
 <link rel="alternate" hreflang="x-default" href="https://muziko.me/">
 <link rel="preload" as="image" href="assets/shots/web-now.webp">
-<link rel="stylesheet" href="style.css?v=20261221b">
-<script src="script.js?v=20261221b" defer></script>
+<link rel="stylesheet" href="style.css?v=20261226">
+<script src="script.js?v=20261226" defer></script>
 </head>
 <body>
 
@@ -40,19 +40,20 @@
     <nav class="nav" data-nav aria-label="主导航">
       <a href="#native">原生</a>
       <a href="#workflow">亮点</a>
-      <a href="#themes">五境</a>
+      <a href="#themes">六境</a>
       <a href="#screens">实机</a>
       <a href="#16384">天书</a>
       <a href="source.html">音源</a>
     </nav>
 
     <div class="topbar-actions">
-      <div class="theme-bar" role="group" aria-label="切换五套主题">
+      <div class="theme-bar" role="group" aria-label="切换六套主题">
         <button type="button" class="t-dot t-dot--porcelain" data-site-theme="porcelain" aria-label="瓷白" title="瓷白 Porcelain" aria-pressed="true"></button>
         <button type="button" class="t-dot t-dot--mint" data-site-theme="mint" aria-label="翠微" title="翠微 Mint" aria-pressed="false"></button>
         <button type="button" class="t-dot t-dot--paper" data-site-theme="paper" aria-label="素笺" title="素笺 Paper" aria-pressed="false"></button>
-        <button type="button" class="t-dot t-dot--obsidian" data-site-theme="obsidian" aria-label="暗夜" title="暗夜 Obsidian" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--obsidian" data-site-theme="obsidian" aria-label="暗夜" title="暗夜 Midnight" aria-pressed="false"></button>
         <button type="button" class="t-dot t-dot--forest" data-site-theme="forest" aria-label="森夜" title="森夜 Forest" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--gold" data-site-theme="gold" aria-label="曜石" title="曜石 Obsidian" aria-pressed="false"></button>
       </div>
       <a class="lang-link" href="en/" lang="en">EN</a>
       <a class="btn btn-primary btn-sm" href="#download">下载</a>
@@ -105,6 +106,8 @@
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="assets/shots/win-discover.webp" data-alt="Muziko Windows 原生客户端" data-halo="rgba(232,29,53,0.20)">Windows</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/android-tv.webp" data-alt="Muziko Android TV 客厅大屏客户端" data-halo="rgba(232,29,53,0.20)">Android TV</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="assets/shots/web-porcelain.webp" data-alt="Muziko 瓷白主题" data-halo="rgba(232,29,53,0.20)">瓷白</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="assets/shots/web-mint.webp" data-alt="Muziko 翠微主题" data-halo="rgba(20,168,95,0.26)">翠微</button>
@@ -114,6 +117,8 @@
             data-src="assets/shots/web-obsidian.webp" data-alt="Muziko 暗夜主题" data-halo="rgba(250,45,72,0.30)">暗夜</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="assets/shots/web-forest.webp" data-alt="Muziko 森夜主题" data-halo="rgba(29,185,84,0.30)">森夜</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="assets/shots/web-gold.webp" data-alt="Muziko 曜石主题" data-halo="rgba(223,185,118,0.30)">曜石</button>
         </div>
       </div>
     </div>
@@ -264,13 +269,13 @@
     <div class="wrap">
       <div class="section-head">
         <div>
-          <div class="kicker">Five Themes</div>
-          <h2>五境主题</h2>
+          <div class="kicker">Six Themes</div>
+          <h2>六境主题</h2>
         </div>
         <p class="section-intro">点选色板切换整站主题，点击歌词跳转对应行。</p>
       </div>
 
-      <div class="theme-dial" role="group" aria-label="切换五套主题">
+      <div class="theme-dial" role="group" aria-label="切换六套主题">
         <button type="button" class="theme-chip" data-preview-btn="porcelain" aria-pressed="true">
           <span class="theme-swatch t-dot--porcelain"></span>
           <span>瓷白</span><small>Porcelain</small>
@@ -285,11 +290,15 @@
         </button>
         <button type="button" class="theme-chip" data-preview-btn="obsidian" aria-pressed="false">
           <span class="theme-swatch t-dot--obsidian"></span>
-          <span>暗夜</span><small>Obsidian</small>
+          <span>暗夜</span><small>Midnight</small>
         </button>
         <button type="button" class="theme-chip" data-preview-btn="forest" aria-pressed="false">
           <span class="theme-swatch t-dot--forest"></span>
           <span>森夜</span><small>Forest</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="gold" aria-pressed="false">
+          <span class="theme-swatch t-dot--gold"></span>
+          <span>曜石</span><small>Obsidian</small>
         </button>
       </div>
 
@@ -390,15 +399,15 @@
           <figcaption><b>正在播放 · 同步歌词</b><span>氛围光晕</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="macos" data-featured="1">
-          <div class="shot-media"><img src="assets/shots/mac-library.webp" alt="macOS 原生客户端榜单与发现" width="2400" height="1588" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/mac-library.webp" alt="macOS 原生客户端榜单与发现" width="1964" height="1508" loading="lazy"></div>
           <figcaption><b>macOS · 发现与榜单</b><span>SwiftUI 原生</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="linux" data-featured="1">
-          <div class="shot-media"><img src="assets/shots/linux-discover.webp" alt="Linux 原生客户端榜单与发现" width="1348" height="826" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/linux-discover.webp" alt="Linux 原生客户端榜单与发现" width="1140" height="740" loading="lazy"></div>
           <figcaption><b>Linux · 发现与榜单</b><span>GTK4 · Vala</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="windows" data-featured="1">
-          <div class="shot-media"><img src="assets/shots/win-discover.webp" alt="Windows 原生客户端榜单与发现" width="1526" height="1047" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/win-discover.webp" alt="Windows 原生客户端榜单与发现" width="1200" height="780" loading="lazy"></div>
           <figcaption><b>Windows · 发现与榜单</b><span>Win32 · Direct2D</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
@@ -442,12 +451,16 @@
           <figcaption><b>Web · 扫码迁移</b><span>三类解耦 · 双向互传</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="assets/shots/web-obsidian.webp" alt="Web PWA 暗夜主题" width="2400" height="1500" loading="lazy"></div>
-          <figcaption><b>暗夜主题 · Obsidian</b><span>深色主题</span></figcaption>
+          <div class="shot-media"><img src="assets/shots/web-obsidian.webp" alt="Web PWA 暗夜主题" width="2400" height="1214" loading="lazy"></div>
+          <figcaption><b>暗夜主题 · Midnight</b><span>深色主题</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="assets/shots/web-forest.webp" alt="Web PWA 森夜主题" width="2400" height="1500" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/web-forest.webp" alt="Web PWA 森夜主题" width="2400" height="1214" loading="lazy"></div>
           <figcaption><b>森夜主题 · Forest</b><span>深绿主题</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web" hidden>
+          <div class="shot-media"><img src="assets/shots/web-gold.webp" alt="Web PWA 曜石主题" width="2400" height="1214" loading="lazy"></div>
+          <figcaption><b>曜石主题 · Obsidian</b><span>暖黑鎏金</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="macos" hidden>
           <div class="shot-media"><img src="assets/shots/mac-now.webp" alt="macOS 原生客户端正在播放" width="2400" height="1588" loading="lazy"></div>
@@ -462,7 +475,7 @@
           <figcaption><b>Windows · 正在播放</b><span>单文件 .exe · SMTC</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios" hidden>
-          <div class="shot-media"><img src="assets/shots/ios-library.webp" alt="iOS 客户端曲库列表" width="1170" height="2543" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/ios-library.webp" alt="iOS 客户端曲库列表" width="1206" height="2622" loading="lazy"></div>
           <figcaption><b>iOS · 曲库</b><span>浅色</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios" hidden>
@@ -471,18 +484,22 @@
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="android" hidden>
           <div class="shot-media"><img src="assets/shots/android-library.webp" alt="Android 客户端曲库界面" width="1080" height="2400" loading="lazy"></div>
-          <figcaption><b>Android · 曲库</b><span>手机 / TV</span></figcaption>
+          <figcaption><b>Android · 曲库</b><span>手机原生</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="android" data-featured="1">
+          <div class="shot-media"><img src="assets/shots/android-tv.webp" alt="Android TV 客厅大屏端界面" width="1920" height="1080" loading="lazy"></div>
+          <figcaption><b>Android TV · 大屏</b><span>遥控器适配</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="assets/shots/web-porcelain.webp" alt="Web PWA 瓷白主题" width="2400" height="1500" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/web-porcelain.webp" alt="Web PWA 瓷白主题" width="2400" height="1214" loading="lazy"></div>
           <figcaption><b>瓷白主题 · Porcelain</b><span>Web PWA</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="assets/shots/web-mint.webp" alt="Web PWA 翠微主题" width="2400" height="1500" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/web-mint.webp" alt="Web PWA 翠微主题" width="2400" height="1214" loading="lazy"></div>
           <figcaption><b>翠微主题 · Mint</b><span>Web PWA</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="assets/shots/web-paper.webp" alt="Web PWA 素笺主题" width="2400" height="1500" loading="lazy"></div>
+          <div class="shot-media"><img src="assets/shots/web-paper.webp" alt="Web PWA 素笺主题" width="2400" height="1214" loading="lazy"></div>
           <figcaption><b>素笺主题 · Paper</b><span>Web PWA</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
@@ -723,16 +740,6 @@
                   <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.exe">GitHub</a>
                 </div>
               </div>
-              <div class="dl-item" data-dl-file="muziko-windows-amd64.zip">
-                <div class="dl-item-meta">
-                  <div class="dl-item-name">Windows 便携压缩包 <span class="dl-tag">x64 · .zip</span></div>
-                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-amd64.zip</span><span class="dl-size" data-dl-size></span></div>
-                </div>
-                <div class="dl-item-actions">
-                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.zip">国内代理</a>
-                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.zip">GitHub</a>
-                </div>
-              </div>
               <div class="dl-item" data-dl-file="muziko-windows-arm64.exe">
                 <div class="dl-item-meta">
                   <div class="dl-item-name">Windows ARM64 单文件版 <span class="dl-tag">ARM64 · .exe</span></div>
@@ -741,16 +748,6 @@
                 <div class="dl-item-actions">
                   <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.exe">国内代理</a>
                   <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.exe">GitHub</a>
-                </div>
-              </div>
-              <div class="dl-item" data-dl-file="muziko-windows-arm64.zip">
-                <div class="dl-item-meta">
-                  <div class="dl-item-name">Windows ARM64 便携包 <span class="dl-tag">ARM64 · .zip</span></div>
-                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-arm64.zip</span><span class="dl-size" data-dl-size></span></div>
-                </div>
-                <div class="dl-item-actions">
-                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.zip">国内代理</a>
-                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.zip">GitHub</a>
                 </div>
               </div>
             </div>

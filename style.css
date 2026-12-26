@@ -1,6 +1,6 @@
 /* ==========================================================================
    Muziko · 众乐乐 — Listening Room Editorial Design System (v3)
-   5-Theme Palette: Porcelain / Mint / Paper / Obsidian / Forest
+   6-Theme Palette: Porcelain / Mint / Paper / Obsidian / Forest / Gold
    ========================================================================== */
 
 :root,
@@ -156,6 +156,37 @@
   --shadow-lg: 0 48px 130px rgba(0, 0, 0, 0.85);
   --rim: #17241d;
   --rim-hi: rgba(220, 255, 235, 0.16);
+  color-scheme: dark;
+}
+
+[data-theme="gold"] {
+  --bg: #0c0b09;
+  --bg-alt: #13110e;
+  --surface: #1b1813;
+  --surface-glass: rgba(12, 11, 9, 0.80);
+  --surface-subtle: #231f18;
+  --ink: #f5efe4;
+  --ink-2: #a89d8a;
+  --ink-3: #726859;
+  --line: rgba(235, 215, 180, 0.09);
+  --line-strong: rgba(235, 215, 180, 0.18);
+  --specular: rgba(255, 240, 210, 0.10);
+  --accent: #dfb976;
+  --accent-hover: #eccb8f;
+  --accent-soft: rgba(223, 185, 118, 0.16);
+  --accent-glow: rgba(223, 185, 118, 0.28);
+  --accent-fg: #141008;
+  --ok: #34d399;
+  --velvet: #0f0d0a;
+  --velvet-2: #191611;
+  --velvet-ink: #f5efe4;
+  --velvet-muted: #9e937f;
+  --velvet-line: rgba(235, 215, 180, 0.10);
+  --shadow-sm: 0 12px 32px rgba(0, 0, 0, 0.52);
+  --shadow-md: 0 28px 72px rgba(0, 0, 0, 0.70);
+  --shadow-lg: 0 48px 130px rgba(0, 0, 0, 0.86);
+  --rim: #241f18;
+  --rim-hi: rgba(235, 215, 180, 0.18);
   color-scheme: dark;
 }
 
@@ -352,6 +383,7 @@ s { opacity: 0.5; text-decoration-thickness: 1.5px; }
 .t-dot--paper     { background: linear-gradient(135deg, #f6f0e6 52%, #9c4716 52%); }
 .t-dot--obsidian  { background: linear-gradient(135deg, #121217 52%, #fa2d48 52%); }
 .t-dot--forest    { background: linear-gradient(135deg, #101914 52%, #1db954 52%); }
+.t-dot--gold      { background: linear-gradient(135deg, #13110e 52%, #dfb976 52%); }
 
 .lang-link {
   height: 30px;
@@ -921,7 +953,7 @@ s { opacity: 0.5; text-decoration-thickness: 1.5px; }
   line-height: 1.6;
 }
 
-/* ---------- 五境 · Listening Room Vinyl Deck ---------- */
+/* ---------- 六境 · Listening Room Vinyl Deck ---------- */
 .theme-dial {
   display: flex;
   flex-wrap: wrap;
@@ -992,6 +1024,9 @@ s { opacity: 0.5; text-decoration-thickness: 1.5px; }
 }
 .vinyl-deck[data-preview-theme="forest"] {
   --p-bg: #0f1813; --p-surface: #16241c; --p-ink: #edf6f1; --p-sub: #7d9b8b; --p-line: rgba(220, 255, 235, 0.09); --p-accent: #1db954; --p-soft: rgba(29, 185, 84, 0.18); --p-glow: rgba(29, 185, 84, 0.28);
+}
+.vinyl-deck[data-preview-theme="gold"] {
+  --p-bg: #13110e; --p-surface: #1b1813; --p-ink: #f5efe4; --p-sub: #a89d8a; --p-line: rgba(235, 215, 180, 0.10); --p-accent: #dfb976; --p-soft: rgba(223, 185, 118, 0.18); --p-glow: rgba(223, 185, 118, 0.28);
 }
 
 .deck-left {

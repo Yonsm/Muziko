@@ -24,8 +24,8 @@
 <link rel="alternate" hreflang="zh-CN" href="https://muziko.me/">
 <link rel="alternate" hreflang="x-default" href="https://muziko.me/">
 <link rel="preload" as="image" href="../assets/shots/web-now.webp">
-<link rel="stylesheet" href="../style.css?v=20261221b">
-<script src="../script.js?v=20261221b" defer></script>
+<link rel="stylesheet" href="../style.css?v=20261226">
+<script src="../script.js?v=20261226" defer></script>
 </head>
 <body>
 
@@ -51,8 +51,9 @@
         <button type="button" class="t-dot t-dot--porcelain" data-site-theme="porcelain" aria-label="Porcelain" title="Porcelain" aria-pressed="true"></button>
         <button type="button" class="t-dot t-dot--mint" data-site-theme="mint" aria-label="Mint" title="Mint" aria-pressed="false"></button>
         <button type="button" class="t-dot t-dot--paper" data-site-theme="paper" aria-label="Paper" title="Paper" aria-pressed="false"></button>
-        <button type="button" class="t-dot t-dot--obsidian" data-site-theme="obsidian" aria-label="Obsidian" title="Obsidian" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--obsidian" data-site-theme="obsidian" aria-label="Midnight" title="Midnight" aria-pressed="false"></button>
         <button type="button" class="t-dot t-dot--forest" data-site-theme="forest" aria-label="Forest" title="Forest" aria-pressed="false"></button>
+        <button type="button" class="t-dot t-dot--gold" data-site-theme="gold" aria-label="Obsidian" title="Obsidian" aria-pressed="false"></button>
       </div>
       <a class="lang-link" href="../" lang="zh-CN">中文</a>
       <a class="btn btn-primary btn-sm" href="#download">Download</a>
@@ -105,15 +106,19 @@
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="../assets/shots/win-discover.webp" data-alt="Muziko Windows native client" data-halo="rgba(232,29,53,0.20)">Windows</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/android-tv.webp" data-alt="Muziko Android TV living-room client" data-halo="rgba(232,29,53,0.20)">Android TV</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="../assets/shots/web-porcelain.webp" data-alt="Muziko Porcelain theme" data-halo="rgba(232,29,53,0.20)">Porcelain</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="../assets/shots/web-mint.webp" data-alt="Muziko Mint theme" data-halo="rgba(20,168,95,0.26)">Mint</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="../assets/shots/web-paper.webp" data-alt="Muziko Paper theme" data-halo="rgba(156,71,22,0.24)">Paper</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
-            data-src="../assets/shots/web-obsidian.webp" data-alt="Muziko Obsidian theme" data-halo="rgba(250,45,72,0.30)">Obsidian</button>
+            data-src="../assets/shots/web-obsidian.webp" data-alt="Muziko Midnight theme" data-halo="rgba(250,45,72,0.30)">Midnight</button>
           <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
             data-src="../assets/shots/web-forest.webp" data-alt="Muziko Forest theme" data-halo="rgba(29,185,84,0.30)">Forest</button>
+          <button type="button" class="stage-tab" role="tab" data-stage-tab aria-selected="false"
+            data-src="../assets/shots/web-gold.webp" data-alt="Muziko Obsidian Gold theme" data-halo="rgba(223,185,118,0.30)">Obsidian</button>
         </div>
       </div>
     </div>
@@ -264,8 +269,8 @@
     <div class="wrap">
       <div class="section-head">
         <div>
-          <div class="kicker">Five Themes</div>
-          <h2>Five themes</h2>
+          <div class="kicker">Six Themes</div>
+          <h2>Six themes</h2>
         </div>
         <p class="section-intro">Pick a swatch to switch the site theme, or click any lyric line.</p>
       </div>
@@ -285,11 +290,15 @@
         </button>
         <button type="button" class="theme-chip" data-preview-btn="obsidian" aria-pressed="false">
           <span class="theme-swatch t-dot--obsidian"></span>
-          <span>Obsidian</span><small>Dark</small>
+          <span>Midnight</span><small>Dark</small>
         </button>
         <button type="button" class="theme-chip" data-preview-btn="forest" aria-pressed="false">
           <span class="theme-swatch t-dot--forest"></span>
           <span>Forest</span><small>Night</small>
+        </button>
+        <button type="button" class="theme-chip" data-preview-btn="gold" aria-pressed="false">
+          <span class="theme-swatch t-dot--gold"></span>
+          <span>Obsidian</span><small>Gold</small>
         </button>
       </div>
 
@@ -390,15 +399,15 @@
           <figcaption><b>Now Playing · Lyrics</b><span>Ambient Glow</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="macos" data-featured="1">
-          <div class="shot-media"><img src="../assets/shots/mac-library.webp" alt="macOS native client discovery and charts" width="2400" height="1588" loading="lazy"></div>
+          <div class="shot-media"><img src="../assets/shots/mac-library.webp" alt="macOS native client discovery and charts" width="1964" height="1508" loading="lazy"></div>
           <figcaption><b>macOS · Discover</b><span>Native SwiftUI</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="linux" data-featured="1">
-          <div class="shot-media"><img src="../assets/shots/linux-discover.webp" alt="Linux native client discovery and charts" width="1167" height="960" loading="lazy"></div>
+          <div class="shot-media"><img src="../assets/shots/linux-discover.webp" alt="Linux native client discovery and charts" width="1140" height="740" loading="lazy"></div>
           <figcaption><b>Linux · Discover</b><span>GTK4 · Vala</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="windows" data-featured="1">
-          <div class="shot-media"><img src="../assets/shots/win-discover.webp" alt="Windows native client charts and discover" width="1526" height="1047" loading="lazy"></div>
+          <div class="shot-media"><img src="../assets/shots/win-discover.webp" alt="Windows native client charts and discover" width="1200" height="780" loading="lazy"></div>
           <figcaption><b>Windows · Discover</b><span>Win32 · Direct2D</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios" data-featured="1">
@@ -442,12 +451,16 @@
           <figcaption><b>Web · QR Migration</b><span>3-Way · Bidirectional</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="../assets/shots/web-obsidian.webp" alt="Web PWA Obsidian dark theme" width="2400" height="1500" loading="lazy"></div>
-          <figcaption><b>Obsidian Theme</b><span>Deep Vinyl</span></figcaption>
+          <div class="shot-media"><img src="../assets/shots/web-obsidian.webp" alt="Web PWA Midnight dark theme" width="2400" height="1214" loading="lazy"></div>
+          <figcaption><b>Midnight Theme</b><span>Deep Vinyl</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="../assets/shots/web-forest.webp" alt="Web PWA Forest dark theme" width="2400" height="1500" loading="lazy"></div>
+          <div class="shot-media"><img src="../assets/shots/web-forest.webp" alt="Web PWA Forest dark theme" width="2400" height="1214" loading="lazy"></div>
           <figcaption><b>Forest Theme</b><span>Midnight Green</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="web" hidden>
+          <div class="shot-media"><img src="../assets/shots/web-gold.webp" alt="Web PWA Obsidian Gold dark theme" width="2400" height="1214" loading="lazy"></div>
+          <figcaption><b>Obsidian Theme</b><span>Warm Gold</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="macos" hidden>
           <div class="shot-media"><img src="../assets/shots/mac-now.webp" alt="macOS native Now Playing" width="2400" height="1588" loading="lazy"></div>
@@ -462,7 +475,7 @@
           <figcaption><b>Windows · Now Playing</b><span>Single .exe · SMTC</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios" hidden>
-          <div class="shot-media"><img src="../assets/shots/ios-library.webp" alt="iOS Library light mode" width="1170" height="2543" loading="lazy"></div>
+          <div class="shot-media"><img src="../assets/shots/ios-library.webp" alt="iOS Library light mode" width="1206" height="2622" loading="lazy"></div>
           <figcaption><b>iOS · Library</b><span>Light</span></figcaption>
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="ios" hidden>
@@ -471,18 +484,22 @@
         </figure>
         <figure class="shot-card shot-card--phone" data-platform="android" hidden>
           <div class="shot-media"><img src="../assets/shots/android-library.webp" alt="Android Library screen" width="1080" height="2400" loading="lazy"></div>
-          <figcaption><b>Android · Library</b><span>Phone / TV</span></figcaption>
+          <figcaption><b>Android · Library</b><span>Phone Native</span></figcaption>
+        </figure>
+        <figure class="shot-card" data-platform="android" data-featured="1">
+          <div class="shot-media"><img src="../assets/shots/android-tv.webp" alt="Android TV living-room screen" width="1920" height="1080" loading="lazy"></div>
+          <figcaption><b>Android TV</b><span>D-Pad Ready</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="../assets/shots/web-porcelain.webp" alt="Web PWA Porcelain theme" width="2400" height="1500" loading="lazy"></div>
+          <div class="shot-media"><img src="../assets/shots/web-porcelain.webp" alt="Web PWA Porcelain theme" width="2400" height="1214" loading="lazy"></div>
           <figcaption><b>Porcelain Theme</b><span>Web PWA</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="../assets/shots/web-mint.webp" alt="Web PWA Mint theme" width="2400" height="1500" loading="lazy"></div>
+          <div class="shot-media"><img src="../assets/shots/web-mint.webp" alt="Web PWA Mint theme" width="2400" height="1214" loading="lazy"></div>
           <figcaption><b>Mint Theme</b><span>Web PWA</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
-          <div class="shot-media"><img src="../assets/shots/web-paper.webp" alt="Web PWA Paper theme" width="2400" height="1500" loading="lazy"></div>
+          <div class="shot-media"><img src="../assets/shots/web-paper.webp" alt="Web PWA Paper theme" width="2400" height="1214" loading="lazy"></div>
           <figcaption><b>Paper Theme</b><span>Web PWA</span></figcaption>
         </figure>
         <figure class="shot-card" data-platform="web" hidden>
@@ -723,16 +740,6 @@
                   <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.exe">GitHub</a>
                 </div>
               </div>
-              <div class="dl-item" data-dl-file="muziko-windows-amd64.zip">
-                <div class="dl-item-meta">
-                  <div class="dl-item-name">Windows Portable Archive <span class="dl-tag">x64 · .zip</span></div>
-                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-amd64.zip</span><span class="dl-size" data-dl-size></span></div>
-                </div>
-                <div class="dl-item-actions">
-                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.zip">CN Proxy</a>
-                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-amd64.zip">GitHub</a>
-                </div>
-              </div>
               <div class="dl-item" data-dl-file="muziko-windows-arm64.exe">
                 <div class="dl-item-meta">
                   <div class="dl-item-name">Windows ARM64 Standalone <span class="dl-tag">ARM64 · .exe</span></div>
@@ -741,16 +748,6 @@
                 <div class="dl-item-actions">
                   <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.exe">CN Proxy</a>
                   <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.exe">GitHub</a>
-                </div>
-              </div>
-              <div class="dl-item" data-dl-file="muziko-windows-arm64.zip">
-                <div class="dl-item-meta">
-                  <div class="dl-item-name">Windows ARM64 Portable <span class="dl-tag">ARM64 · .zip</span></div>
-                  <div class="dl-item-file"><span data-dl-filename>muziko-windows-arm64.zip</span><span class="dl-size" data-dl-size></span></div>
-                </div>
-                <div class="dl-item-actions">
-                  <a class="dl-btn dl-btn--proxy" data-dl-proxy rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.zip">CN Proxy</a>
-                  <a class="dl-btn dl-btn--gh" data-dl-gh rel="noopener noreferrer" href="https://github.com/Yonsm/Muziko/releases/latest/download/muziko-windows-arm64.zip">GitHub</a>
                 </div>
               </div>
             </div>

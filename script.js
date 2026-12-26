@@ -5,7 +5,7 @@
   const root = document.documentElement;
   const $ = (sel, ctx = document) => ctx.querySelector(sel);
   const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
-  const THEMES = ['porcelain', 'mint', 'paper', 'obsidian', 'forest'];
+  const THEMES = ['porcelain', 'mint', 'paper', 'obsidian', 'forest', 'gold'];
 
   const copyText = async (btn, text) => {
     if (!text) return;
@@ -17,7 +17,7 @@
     } catch (_) {}
   };
 
-  /* ---------- 1. Global 5-Theme Sync ---------- */
+  /* ---------- 1. Global 6-Theme Sync ---------- */
   const headerDots = $$('[data-site-theme]');
   const dialBtns = $$('[data-preview-btn]');
   const deck = $('[data-live-app]');
